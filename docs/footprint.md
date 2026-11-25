@@ -383,7 +383,6 @@ An adapter turns a device or a tool into "give me a PCM file for this DSD file" 
 | `dsd2pcm` | A | CLI or Rust crate; a DSD file in, a WAV or FLAC out | The DSD to PCM library under test or a reference run |
 | `scarletbook-pcm` 0.7.0 | A | its PCM output, run as a black box | Run only; its source is never read |
 | `pysacd` | A | Python library or CLI | |
-| `sacd_extract` | A | black box: run it and take the output | Run only |
 | `foobar2000-sacd` | A | import only: WAVs made elsewhere with the foobar2000 SACD plug-in are read with their provenance recorded | A manual step; the report says "imported" |
 | `sox-dsd` | A and B | black box: the pinned container through `tools/reftool.sh`, or SoX on the path | Optional; the modulator is `sdm-8`, `clans-8` or `auto` (CLANS-8, 7 and 6 for DSD64, 128 and 256, as in Archimago's 2022 tests) |
 | `cli` | A or B | a generic command template with `{input}` and `{output}` placeholders | The universal fallback |

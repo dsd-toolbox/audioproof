@@ -96,11 +96,11 @@ frequency_response.ripple_pp_db,3.954951456108802e-06
 frequency_response.minus_0p1_db_hz,21000.0
 frequency_response.minus_1p0_db_hz,21500.0
 frequency_response.minus_3p0_db_hz,
-frequency_response.at_hz.20,2.065250885863179e-07
+frequency_response.at_hz.20,2.0652508680996107e-07
 frequency_response.at_hz.1000,0.0
-frequency_response.at_hz.10000,-2.4898924095850816e-06
-frequency_response.at_hz.15000,-1.7335280723277232e-06
-frequency_response.at_hz.20000,-2.417615331040679e-06
+frequency_response.at_hz.10000,-2.4898924113614385e-06
+frequency_response.at_hz.15000,-1.73352807410408e-06
+frequency_response.at_hz.20000,-2.4176153328170358e-06
 frequency_response.method,stepped coherent tones
 frequency_response.tones,34
 latency.seconds,0.0
@@ -111,7 +111,7 @@ impulse.post_ringing_samples,236
 impulse.pre_ringing_ms,0.6689342403628118
 impulse.post_ringing_ms,0.6689342403628118
 impulse.pre_energy_fraction,0.4366939940703601
-impulse.symmetry,0.9999999999086142
+impulse.symmetry,0.9999999999086144
 impulse.floor_used_db,-60.0
 impulse.filter_type,linear phase
 impulse.output_rate,44100
@@ -168,6 +168,8 @@ multitone.analysis_rate,44100
 multitone.range_note,tones and residual up to 20 kHz; rectangular window on whole periods; every record decimated to 44.1 kHz first
 tone_15k.audio_band.db,-157.0504011650048
 tone_15k.audio_band.hz,19927.633666992188
+tone_15k.audio_band.line,False
+tone_15k.audio_band.over_median_db,7.753471169909714
 tone_15k.above_audio.db,-134.47466158409048
 tone_15k.above_audio.hz,21817.172241210938
 tone_15k.count_above,0
@@ -220,7 +222,7 @@ alias_tones.note,image level relative to the input tone; includes the device noi
 overload_recovery.burst_level_dbfs,-2.922386997509154
 overload_recovery.burst_ms,50.0
 overload_recovery.recovery_ms,7.5963718820861725
-overload_recovery.residual_peak_over_baseline_db,122.35995646315038
+overload_recovery.residual_peak_over_baseline_db,122.3599564631504
 overload_recovery.method,"1 kHz at -60 dB SACD, 50 ms burst; residual (300 Hz-20 kHz, 1 kHz fitted out) in 5 ms windows back within 3 dB of its pre-burst level; resolution about 10 ms (5 ms windows, the recovery is read to the end of the last window that is out)"
 overload_recovery.design,"order 8, max gain 1.3"
 overload_recovery.design_floor.order,8

@@ -9,7 +9,7 @@ Every command of `dsd-measure` and every key of the suite file.
 | Command | What it does |
 |---|---|
 | `dsd-measure run SUITE [-o DIR] [--profile gate\|quick\|full] [--only TEST ...] [-j N] [--no-cache] [--plan] [-v]` | Run a suite file and write the report folder. `--plan` prints what would run and exits; `-v` shows device details; `-j N` sets the number of worker processes and `--no-cache` switches the cache of encoded test signals off (see [Speed](user-guide.md#speed)) |
-| `dsd-measure quick CONVERTER [--command TEMPLATE] [--args ARGS] [--class A\|B] [-o DIR] [--profile P] [-j N] [--no-cache] [--plan] [-v]` | One device, no suite file. `CONVERTER` is a preset (`ffmpeg`, `dsd2pcm`, `sox-dsd`, `sacd_extract`), `reference` (both halves of the reference chain) or any name with `--command`. `--plan` prints what would run and exits |
+| `dsd-measure quick CONVERTER [--command TEMPLATE] [--args ARGS] [--class A\|B] [-o DIR] [--profile P] [-j N] [--no-cache] [--plan] [-v]` | One device, no suite file. `CONVERTER` is a preset (`ffmpeg`, `dsd2pcm`, `sox-dsd`), `reference` (both halves of the reference chain) or any name with `--command`. `--plan` prints what would run and exits |
 | `dsd-measure null FILE [DEVICE ...] [OPTIONS]` | The real-music null test on your own DSF or DFF file, for example `dsd-measure null track.dsf ffmpeg`; see [Null test](#null-test) |
 | `dsd-measure gate OLD NEW [--scale X] [--json FILE]` | Release gate: compare two device report folders (or `results.json` files) and exit 1 when a figure of `NEW` is worse than `OLD` beyond its repeatability; see [Release gate](#release-gate) |
 | `dsd-measure cache [--clear] [--key]` | Show the cache of encoded test signals (folder, entries, size); `--clear` empties it; `--key` prints the name to save and restore the folder under in a CI system |
@@ -28,6 +28,7 @@ Tests for `--only`: `reference_floor`, `levels`, `thdn_freq`, `frequency_respons
 | `DSD_MEASURE_JOBS` | Number of worker processes when `-j` is not given |
 | `DSD_MEASURE_NO_CACHE` | `1` switches the cache of encoded test signals off, as `--no-cache` does |
 | `DSD_MEASURE_CACHE_DIR` | Folder for the cache (an absolute path) instead of `$XDG_CACHE_HOME/dsd-measure` or `~/.cache/dsd-measure` |
+| `DSD_MEASURE_RECORD_PATHS` | `1` records the absolute path of every program and of an imported folder in the report (also `record_paths = true` in `[suite]`). Off by default: a path through the user's home folder in a shared report names the person; the name, the version and the SHA-256 of the executable are recorded either way |
 | `DSD_MEASURE_CACHE_MAX_MB` | Size limit of the cached test signals in MiB (default 4096) |
 
 ## Output of a run and of --plan
@@ -42,8 +43,8 @@ TOML. `[suite]` sets `name`, `profile` (`gate`, `quick` or `full`), `in_rate` (P
 |---|---|---|
 | `reference` | `out_rate` (class A, default 352800) | The built-in decoder (class A) or modulator (class B) |
 | `cli` | `command`, `shell` (default `false`), `input_ext` (`dsf` or `dff`), `output_ext`, `workdir`, `timeout` (seconds, default 3600), `version_command` (a command that prints the tool's version, for a command that starts a wrapper script) | `{input}` and `{output}` in the command (other braces are left alone; `{{input}}` is the literal text); run without a shell unless `shell = true`, as your user, so only use commands you trust; a timed-out command is killed with its children; class A reads WAV or FLAC, class B reads DSF. `tools/reftool-file.sh` runs a pinned container tool in the same way |
-| `dsd2pcm`, `sox-dsd`, `sacd_extract` | `command` (optional) | Presets for `cli`; the tool must be on `PATH` |
-| `sox-dsd` with `reftool` | `reftool`, `out_rate`, `modulator` (`sdm-8` by default, `clans-8`, `auto`) | The pinned container wrapper. Every report records the level mapping it used. SoX-DSD maps PCM full scale to 50 % modulation, so a -6 dBFS test tone reaches its modulator at 25 %: `input_gain_db` (class B, default 0; use 6.0206 for the footprint's 0 dB SACD) raises the PCM first, and `gain_db` restores unity gain (default `6.0206 - input_gain_db`). `trellis` is `"default"` (default, SoX's own settings) or `"32x32"` (`-t 32 -n 32`, the default before 0.1.3). Set `REFTOOL_RELABEL=1` where a confined user cannot run containers unconfined |
+| `dsd2pcm`, `sox-dsd` | `command` (optional) | Presets for `cli`; the tool must be on `PATH` |
+| `sox-dsd` with `reftool` | `reftool`, `out_rate`, `modulator` (`sdm-8` by default, `clans-8`, `auto`) | The pinned container wrapper. Every report records the level mapping it used. SoX-DSD maps PCM full scale to 50 % modulation, so a -6 dBFS test tone reaches its modulator at 25 %: `input_gain_db` (class B, default 0; use 6.0206 for the footprint's 0 dB SACD) raises the PCM first, and `gain_db` restores unity gain (default `6.0206 - input_gain_db`). `trellis` is `"default"` (default, SoX's own settings) or `"32x32"` (`-t 32 -n 32`, the default before 0.1.3). Neither is better for every modulator or figure: with `sdm-8` SoX's own settings read 2.2 dB higher SINAD and 9.0 dB lower A-weighted noise than 32x32 (140.8 against 138.6 dB, -156.5 against -147.5 dBFS), with `clans-8` they read 1.9 dB higher SINAD and 4.8 dB higher A-weighted noise (DSD64, +6.0206 dB input, built-in stimulus, 2026-11-24). The `clans-8` device of `examples/suites/sox.toml` therefore runs at the default and is one of two settings; measure both before quoting it. Set `REFTOOL_RELABEL=1` where a confined user cannot run containers unconfined |
 | `import` | `directory` | Reads `<test>.wav` or `<test>.dsf` made elsewhere |
 
 ## Null test
@@ -53,7 +54,7 @@ TOML. `[suite]` sets `name`, `profile` (`gate`, `quick` or `full`), `in_rate` (P
 | Option | Default | Meaning |
 |---|---|---|
 | `FILE` or `--source FILE` | | DSF or DFF file (not DST-compressed); read only. Given first on the command line, or with `--source` |
-| `DEVICE ...` or `--device TEXT` | | The decoders, positional or repeated with `--device`: a preset name (`ffmpeg`, `dsd2pcm`, `sox-dsd`, `sacd_extract`), `reference` or `reference@RATE` (the built-in decoder, default 352800 Hz; the rate must divide the DSD rate), `NAME=COMMAND` (a template with `{input}` and `{output}`; start the command with `dff:` to give the tool a DFF file), or the name of a `[[device]]` in `--suite` |
+| `DEVICE ...` or `--device TEXT` | | The decoders, positional or repeated with `--device`: a preset name (`ffmpeg`, `dsd2pcm`, `sox-dsd`), `reference` or `reference@RATE` (the built-in decoder, default 352800 Hz; the rate must divide the DSD rate), `NAME=COMMAND` (a template with `{input}` and `{output}`; start the command with `dff:` to give the tool a DFF file), or the name of a `[[device]]` in `--suite` |
 | `--suite FILE` | | Suite file with `[[device]]` tables and an optional `[null]` table; the options below override the table |
 | `-o`, `--out DIR` | `null-report` | Report folder |
 | `--trim-start`, `--trim-end` SECONDS | 0.5 | Cut at each end |

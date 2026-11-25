@@ -2,7 +2,34 @@
 
 All notable changes are listed here, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 0.1.4 - unreleased
+
+### Added
+
+- `requirements.lock`: NumPy, SciPy, matplotlib and their dependencies with the SHA-256 of every wheel (`pip install --require-hashes`).
+- `containers/dsd-measure/Containerfile`: dsd-measure on a Fedora 43 base named by digest, installed from the lock.
+- `dsd-measure stimuli --write|--check FILE` and `stimuli.sha256`: the SHA-256 of every test signal of the quick profile with the versions that made it. PCM signals must match on every machine; the reference modulator's DSD signals are reported and fail only with `--strict-dsd`. A `stimuli` CI workflow runs it on Linux x86-64 and on macOS.
+- [Reproduce a number](docs/reproduce.md), with what the check found: identical PCM signals everywhere checked, identical DSD signals for the locked versions, other DSD bits for other NumPy and SciPy versions.
+
+### Security
+
+- The gate action installs NumPy, SciPy and Matplotlib from `requirements.lock` (every wheel by SHA-256, `pip install --require-hashes`) and dsd-measure from its own checkout with `--no-deps`. [Install](docs/install.md) has the same hashed route for a tool install, and `pyproject.toml` names the exact NumPy, SciPy and matplotlib versions of the lock, so a plain install gets them too.
+- Every report records the NumPy, SciPy and matplotlib versions and whether they are the locked ones (`versions` in `results.json` and `provenance.json`, "Tool versions" in the details).
+- `scripts/check-install-routes.sh`, and a job of the gate self-test, check that the three ways of installing make identical test signals (the SHA-256 of every file).
+- Reports record no absolute path of a program or of an imported folder (it can name the user's home folder). They record the program's name, version and the SHA-256 of its executable. `DSD_MEASURE_RECORD_PATHS=1` or `record_paths = true` in `[suite]` records the paths again.
+
+### Changed
+
+- `docs/options.md` says that neither SoX-DSD trellis setting is better for every modulator and figure, with the measured sdm-8 and clans-8 effects, and that the `clans-8` device of `examples/suites/sox.toml` runs at the default.
+
+### Fixed
+
+- A DSF, DFF or WAV file whose header has zero channels, a zero block size or a zero rate is rejected with an error that names the header fields, and the commands report it as a bad file.
+- The release test plan called the 104 dB null depth in 18 to 20 kHz "the common-rate resampler's edge". The multitone has little energy there; a synthetic ceiling for the pair of rates is about 185 dB.
+
+- The 15 kHz tone test called the largest bin of the noise "the strongest unwanted tone". A component is now called a tone only when it stands 15 dB or more above the median of the 100 bins either side (the largest of 2^17 noise bins stands about 12 dB above, and 15 dB happens about once in 30,000 records); otherwise the sentence says it is a noise peak. `tone_15k.audio_band` in `results.json` gains `line` and `over_median_db`; no existing number changes.
+- The IMD sweep row said "worst CCIF / SMPTE". Its SMPTE figure is the highest of five levels, normally the -60 dB SACD point, where the device's noise sets it. The row is now "highest CCIF / SMPTE figure" and says so.
+- `sacd_extract` is no longer a preset. It extracts tracks from an SACD disc image and cannot convert a DSF to PCM, so measuring it as a converter measured an error path. Naming it as a converter (`quick`, a suite `adapter`, or `null`) stops with a message that says what to do instead; an explicit `--command` is still the user's call.
 
 ## 0.1.3 - 2026-11-25
 

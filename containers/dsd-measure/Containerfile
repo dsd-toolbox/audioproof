@@ -1,0 +1,20 @@
+# dsd-measure with its dependencies locked by hash, on a base image pinned by digest.
+# Build from the repository root:   podman build -f containers/dsd-measure/Containerfile -t dsd-measure:local .
+# The digest below is registry.fedoraproject.org/fedora:43 on 2026-11-24; change it deliberately, with the lock file.
+# The image digest of the result is what a published comparison names (docs/reproduce.md).
+ARG BASE=registry.fedoraproject.org/fedora@sha256:547aefa3093484ff014fe8615489d91b49056fd42caab1a0e94c84b4e6d549cf
+FROM ${BASE}
+RUN dnf -y install --setopt=install_weak_deps=False gcc python3 python3-pip python3-devel \
+    && dnf clean all
+WORKDIR /src
+COPY requirements.lock pyproject.toml README.md LICENSE-MIT LICENSE-APACHE NOTICE ./
+COPY LICENSES LICENSES
+COPY src src
+RUN python3 -m pip install --no-cache-dir --require-hashes -r requirements.lock \
+    && python3 -m pip install --no-cache-dir --no-deps .
+COPY stimuli.sha256 /opt/dsd-measure/stimuli.sha256
+LABEL org.opencontainers.image.title="dsd-measure" \
+      org.opencontainers.image.licenses="MIT OR Apache-2.0" \
+      org.opencontainers.image.source="https://github.com/dsd-toolbox/dsd-measure"
+WORKDIR /work
+ENTRYPOINT ["dsd-measure"]

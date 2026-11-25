@@ -39,9 +39,10 @@ class = "B"
 
 
 def versions():
+    from .lockstate import numeric_stack
     return {"dsd_measure": __version__, "reference_chain": REFERENCE_CHAIN_VERSION,
             "python": platform.python_version(), "numpy": numpy.__version__, "scipy": scipy.__version__,
-            "matplotlib": matplotlib.__version__}
+            "matplotlib": matplotlib.__version__, "numeric_stack": numeric_stack()}
 
 
 def _say(msg="", end="\n"):
@@ -98,6 +99,11 @@ def run_suite(path, out=None, profile=None, only=None, log=None, plan=False, ver
         raise ValueError(f"unknown profile {profile!r}: use one of {', '.join(PROFILES)}")
     if only is None and profile in PROFILE_TESTS:
         only = list(PROFILE_TESTS[profile])
+    if suite.get("record_paths"):
+        import os
+
+        from .adapters import RECORD_PATHS_ENV
+        os.environ[RECORD_PATHS_ENV] = "1"
     in_rate = int(suite.get("in_rate", 88200))
     outdir = Path(out or suite.get("out", "report"))
     from . import parallel, stimcache

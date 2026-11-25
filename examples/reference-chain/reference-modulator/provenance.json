@@ -15,12 +15,13 @@
  "in_rate": 88200,
  "reference_chain": "2",
  "versions": {
-  "dsd_measure": "0.1.3",
+  "dsd_measure": "0.1.4",
   "reference_chain": "2",
-  "python": "3.15.2",
+  "python": "3.14.10",
   "numpy": "2.5.5",
   "scipy": "1.18.1",
-  "matplotlib": "3.11.2"
+  "matplotlib": "3.11.2",
+  "numeric_stack": "locked"
  },
  "suite_sha256": "6a765f6b39fd79fbfb1f96b37afa88d1fc5e288806e6cd8eb5e0041878f21400",
  "adapter_calls": [
@@ -243,21 +244,21 @@
  "command": "dsd-measure run examples/suites/ref.toml --profile full -o examples/reference-chain",
  "timing_s": {
   "reference_floor": 0.0,
-  "levels": 7.9,
-  "thdn_freq": 1.4,
-  "frequency_response": 14.1,
-  "impulse": 1.6,
-  "noise": 5.9,
-  "imd": 0.6,
-  "multitone": 2.8,
-  "tone_15k": 0.3,
-  "jtest": 1.9,
-  "polarity": 0.0,
-  "stability": 31.1,
-  "crosstalk": 2.8,
-  "imd_sweep": 3.8,
-  "overload": 0.8,
-  "rate_table": 46.0
+  "levels": 16.4,
+  "thdn_freq": 2.7,
+  "frequency_response": 23.7,
+  "impulse": 2.3,
+  "noise": 11.0,
+  "imd": 1.3,
+  "multitone": 5.7,
+  "tone_15k": 0.6,
+  "jtest": 3.6,
+  "polarity": 0.1,
+  "stability": 54.5,
+  "crosstalk": 6.5,
+  "imd_sweep": 8.1,
+  "overload": 1.8,
+  "rate_table": 89.5
  },
  "preflight": {
   "checked": "built-in"
@@ -265,7 +266,7 @@
  "device_versions": {
   "adapter": "reference",
   "program": "dsd-measure built-in reference chain",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "reference_chain": "2"
  },
  "profile_settings": {
@@ -301,8 +302,8 @@
   "out_word": "1-bit DSD, decoded to PCM by the reference decoder and analysed in 64-bit float",
   "gain_db": 0.0,
   "profile": "full",
-  "date": "2026-11-24",
-  "generator": "dsd-measure 0.1.3, reference chain 2",
+  "date": "2026-11-25",
+  "generator": "dsd-measure 0.1.4, reference chain 2",
   "source_signal_sha256": {
    "tone_1k_0dbsacd.wav": "80d70bfdee8c9386f2f48ce778765c4f59433f62148bac1bef04447acb05fc5a",
    "tone_1k_peak.wav": "6428a12a2f4efaf6e9796e0d97f6589ded909024b3c4f69a4cf22a0ecfe85f64",
@@ -358,17 +359,18 @@
   },
   "suite": "reference chain",
   "versions": {
-   "dsd_measure": "0.1.3",
+   "dsd_measure": "0.1.4",
    "reference_chain": "2",
-   "python": "3.15.2",
+   "python": "3.14.10",
    "numpy": "2.5.5",
    "scipy": "1.18.1",
-   "matplotlib": "3.11.2"
+   "matplotlib": "3.11.2",
+   "numeric_stack": "locked"
   },
   "device_versions": {
    "adapter": "reference",
    "program": "dsd-measure built-in reference chain",
-   "version": "0.1.3",
+   "version": "0.1.4",
    "reference_chain": "2"
   }
  }

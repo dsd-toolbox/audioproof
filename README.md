@@ -14,7 +14,7 @@ A deterministic measurement kit for DSD to PCM converters and PCM to DSD modulat
 
 | System | How | Guide |
 |---|---|---|
-| Linux (x86-64, aarch64) | `pipx` from this repository; needs a C compiler for the reference modulator | [Install](docs/install.md) |
+| Linux (x86-64; aarch64 is not tested on ARM hardware) | `pipx` from this repository; needs a C compiler for the reference modulator | [Install](docs/install.md) |
 | macOS (Apple Silicon) | Homebrew, then `pipx`; steps in the guide | [Install](docs/install.md) |
 | Windows 11 | WSL with Ubuntu, then the Linux steps; steps in the guide | [Install](docs/install.md) |
 

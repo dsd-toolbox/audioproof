@@ -384,7 +384,7 @@ def measured_details(m):
     dv = m.get("device_versions") or {}
     rows += [("Device version", dv.get("version") or dv.get("declared_version") or "not found: " + (dv.get("note") or "the program did not print one")),
              ("Device executable SHA-256", dv.get("sha256") or "not recorded")]
-    rows += [("Tool versions", ", ".join(f"{k} {v}" for k, v in (m.get("versions") or {}).items()))]
+    rows += [("Tool versions", ", ".join(f"{k.replace('_', ' ')} {v}" for k, v in (m.get("versions") or {}).items()))]
     rows += [(f"SHA-256 {k}", v) for k, v in m["source_signal_sha256"].items()]
     rows += [("Hash note", f"Hashes are of five reference signals (32-bit WAV at {m['in_rate_hz']} Hz) made by the signal generator: a "
                            "fingerprint of the generator. Every run regenerates the same signals bit for bit on the same package versions; 'dsd-measure "
