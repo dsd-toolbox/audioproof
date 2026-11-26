@@ -104,7 +104,7 @@ Skip link; everything reachable by keyboard (the drop zone opens the file choose
 - End to end (`tests/e2e`, Playwright Chromium, `scripts/e2e.sh`): the three pages and arrow-key tab navigation; comparing two files (figures equal the library's, levels -20 and -26 dBFS, DR 0, the plot, the wording); one file; a file too short for DR; real drag and drop of a DSF; quick run; the UI run's `results.json` metrics equal those from `dsd-measure run` on the same suite; the figures in the report are the engine's; compare two runs; cancel a running measurement; bad input; keyboard order and labels; no horizontal scroll at 390 px; no access without token; a page on another origin can neither read nor start anything; forged POST; traversal over HTTP; non-local bind refused.
 - The e2e suite limits each run to `tone_15k` and `polarity` (a few seconds) through `dsd-measure ui --only`; the cancel test limits to `levels`. The numbers are the real engine's, only fewer tests.
 - WebKit: `DSD_E2E_BROWSERS=chromium,webkit` is supported, but the Playwright WebKit build does not launch on this RHEL 10 host, so only Chromium runs here.
-- localci: `scripts/e2e.sh` (needs `PLAYWRIGHT_BROWSERS_PATH` pointing at installed browsers; about 40 s).
+- CI: `scripts/e2e.sh` (needs `PLAYWRIGHT_BROWSERS_PATH` pointing at installed browsers; about 40 s).
 
 ## Pages (owner decision, 2026-11-24)
 

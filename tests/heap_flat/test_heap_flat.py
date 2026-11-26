@@ -1,4 +1,4 @@
-"""Memory gate of the web UI and the file analysis (lab standard of 2026-11-25, rules/memory-testing.md).
+"""Memory gate of the web UI and the file analysis (the project's memory-testing standard).
 
 Referee: ``tracemalloc`` in the process (exact; NumPy's buffers are traced, RSS is not used for any condition).
 Heap-flat: after warm-up conversions, the traced bytes at a quiescent point (after ``gc.collect()``, the
@@ -11,7 +11,7 @@ The one named cause of growth: SciPy's array-API layer retains a few bytes per c
 within ``SCIPY_NAMED_BYTES`` per conversion, a margin that is stated in bytes and fixed from calibration runs
 (``MARGIN_SOURCE``). The smallest leak per conversion this condition can detect is therefore ``MAX_GROWTH``.
 
-Sizes: N = HEAP_FLAT_N (default 12; the lab runs 1, 10 and 100 with HEAP_FLAT_N=100). Long soaks are lab jobs.
+Sizes: N = HEAP_FLAT_N (default 12; the test machine runs 1, 10 and 100 with HEAP_FLAT_N=100). Long soaks run on a dedicated test machine.
 """
 
 import array
@@ -38,10 +38,10 @@ from dsd_measure.webui.server import MAX_UPLOADS, UiServer
 N = int(os.environ.get("HEAP_FLAT_N", "12"))
 #: bytes per conversion kept by SciPy's array-API layer (named cause, see the module text)
 SCIPY_NAMED_BYTES = 1000
-#: provisional until Lab Ops has run the calibration (at least 3 runs, margin = 3 x the observed spread)
-MARGIN_SOURCE = ("provisional: 4 pytest runs of 3 files on venus (12 conversions each, slope over the second half) gave 51 to 339 "
-                 "bytes per conversion; margin = 3 x the largest observed = 1000; the lab calibration (at least 3 runs on the "
-                 "lab host, N = 100, which averages the noise down) replaces it before any gate run")
+#: provisional until the calibration has been run (at least 3 runs, margin = 3 x the observed spread)
+MARGIN_SOURCE = ("provisional: 4 pytest runs of 3 files on the development machine (12 conversions each, slope over the second half) gave 51 to 339 "
+                 "bytes per conversion; margin = 3 x the largest observed = 1000; the calibration (at least 3 runs on the "
+                 "test machine, N = 100, which averages the noise down) replaces it before any gate run")
 MAX_GROWTH = SCIPY_NAMED_BYTES  # bytes per conversion; a leak smaller than this is not detectable by this gate
 
 
@@ -165,7 +165,7 @@ def test_peak_is_bounded_by_the_chunk_not_the_file(files):
 
 # ----------------------------------------------------------------------------- hostile headers (fuzz)
 def test_header_parsers_survive_mutated_headers(files):
-    """Seeded mutation of real DSF and DFF headers; HEAP_FLAT_FUZZ raises the number of cases (the lab runs more)."""
+    """Seeded mutation of real DSF and DFF headers; HEAP_FLAT_FUZZ raises the number of cases (the test machine runs more)."""
     cases = int(os.environ.get("HEAP_FLAT_FUZZ", "1500"))
     rng = random.Random(20261126)
     seeds = [(files / "good.dsf").read_bytes()[:4096], (files / "good.dff").read_bytes()[:4096]]

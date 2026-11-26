@@ -2,7 +2,7 @@
 
 # Memory gate (web UI and file analysis)
 
-The memory gate of the web UI and the file analysis, following the lab standard of 2026-11-25 (`rules/memory-testing.md`). Status: tests written; margins provisional until the lab has calibrated them; no gate run has been made.
+The memory gate of the web UI and the file analysis, following the project's memory-testing standard (exact in-process referee, heap-flat after warm-up, a positive control that must fail, failure paths and hostile inputs, margins fixed from measured noise). Status: tests written; margins provisional until they have been calibrated on a dedicated test machine; no gate run has been made.
 
 ## Referee
 
@@ -25,7 +25,7 @@ The memory gate of the web UI and the file analysis, following the lab standard 
 
 ## Margins
 
-Provisional: file analysis 1000 bytes per conversion (3 times the largest of 4 runs, 339), server 120 bytes per request over the baseline. The lab replaces them: at least 3 calibration runs on the lab host with `HEAP_FLAT_N=100`, margin = 3 times the observed spread, written down before the first gate run. The smallest leak per conversion the gate can detect is the margin: 1000 bytes per file analysis, 120 bytes per request in a handler. A smaller leak is below what this gate can see; the soak (below) would show it.
+Provisional: file analysis 1000 bytes per conversion (3 times the largest of 4 runs, 339), server 120 bytes per request over the baseline. A calibration replaces them: at least 3 calibration runs on the test machine with `HEAP_FLAT_N=100`, margin = 3 times the observed spread, written down before the first gate run. The smallest leak per conversion the gate can detect is the margin: 1000 bytes per file analysis, 120 bytes per request in a handler. A smaller leak is below what this gate can see; the soak (below) would show it.
 
 ## Positive controls (must fail)
 
@@ -33,13 +33,13 @@ Provisional: file analysis 1000 bytes per conversion (3 times the largest of 4 r
 
 ## Not covered, and why
 
-- The worker process and converter programs (separate processes): bounded by an address-space limit of 75 % of the physical memory and a 12-hour limit per run, not measured by this gate. A soak of many analyses in one worker would need a lab host.
-- The soak of an hour or more with samples every N conversions, and the Valgrind and LeakSanitizer cross-checks of the C core: lab jobs.
+- The worker process and converter programs (separate processes): bounded by an address-space limit of 75 % of the physical memory and a 12-hour limit per run, not measured by this gate. A soak of many analyses in one worker would need a dedicated test machine.
+- The soak of an hour or more with samples every N conversions, and the Valgrind and LeakSanitizer cross-checks of the C core: jobs for the test machine.
 - Peak memory of the engine's measurement suite (the converter pages): not in this gate.
 
 ## Commands
 
-On a lab host: `HEAP_FLAT_N=1 pytest -q tests/heap_flat`, then 10, then 100 (`HEAP_FLAT_VERBOSE=1 pytest -q -s` prints each slope); calibration: three runs of N=100, record the slopes; fuzz: `HEAP_FLAT_FUZZ=200000 pytest -q tests/heap_flat -k mutated`.
+On the test machine: `HEAP_FLAT_N=1 pytest -q tests/heap_flat`, then 10, then 100 (`HEAP_FLAT_VERBOSE=1 pytest -q -s` prints each slope); calibration: three runs of N=100, record the slopes; fuzz: `HEAP_FLAT_FUZZ=200000 pytest -q tests/heap_flat -k mutated`.
 
 ## See also
 
