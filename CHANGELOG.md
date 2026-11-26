@@ -122,6 +122,12 @@ Usability fixes from a first-run study of 0.1.1, and the fixes a hostile methodo
 - audit-public.sh reads its private-names list from outside the repository and fails closed.
 - The compiled core is now built and loaded from a private per-user cache.
 
+### Added
+
+- `dsd-measure ui`: a local browser interface (loopback only, token and CSRF protected) with three pages: compare converters or encoders, compare two DSD files, analyse one file. Design: [docs/design/webui.md](docs/design/webui.md).
+- File analysis (`dsd_measure.fileanalysis`): level, dynamic range by the Pleasurize Music Foundation method and the bitstream spectrum with ultrasonic band levels, for DSF and DFF files read in chunks.
+- The `cli` adapter accepts `command` as a list of arguments, run without a shell.
+
 ### Fixed
 
 - Report figures that reflected the analysis, not the device (found by a separate internal review of 0.1.0, each now with a regression test): the class B multitone range (read about 30 dB low), the stopband (read -81 dB for a filter that is -156 dB; now an upper bound from tones that start 20 kHz below the output rate), overload recovery (the analysis filter spanned +-46 ms at 44.1 kHz), the ultrasonic "peak" (the band edge), the noise headline (the stimulus dither), the J-Test sideband (noise at the farthest position; each position is now compared with its own neighbours), multitone at 48 kHz-family rates (a nonsense figure with no warning), spectrum plots (tones 7.2 dB low), linearity (stopped at -123 dBFS and hid failures), THD+N against frequency (no harmonics from 10 kHz up) and the peak-level SINAD of class A devices (the reference modulator's fallback design, now named in the row with its own floor).

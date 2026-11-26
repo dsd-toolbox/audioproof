@@ -1,4 +1,4 @@
-"""Command line: ``dsd-measure run|quick|signals|init|versions``."""
+"""Command line: ``dsd-measure run|quick|ui|signals|init|versions``."""
 
 import argparse
 import json
@@ -145,6 +145,13 @@ def _main(argv=None):
     s.add_argument("--rates", type=int, nargs="*", default=[], help="extra DSD rates for the rate table, for example 5644800 11289600")
     s.add_argument("--list", action="store_true", help="print the catalogue of test signals and what each is for, then exit")
 
+    u = sub.add_parser("ui", help="open the measurement UI in your browser (local only)")
+    u.add_argument("--port", type=int, default=0, choices=range(0, 65536), metavar="PORT", help="port (default: a free one)")
+    u.add_argument("--host", default="127.0.0.1", help="loopback address only (default 127.0.0.1)")
+    u.add_argument("--no-browser", action="store_true", help="print the link, do not open a browser")
+    u.add_argument("--data-dir", help="where uploads and reports are kept")
+    u.add_argument("--only", nargs="*", help="limit every run to these tests (see docs/options.md)")
+
     sub.add_parser("versions", help="print tool versions")
     d = sub.add_parser("dr", help="dynamic range, loudness, peaks and clipping of one track (WAV or DSF)",
                        description="Content analysis of the music in one file: DR value, integrated loudness (LUFS), loudness range, "
@@ -264,6 +271,13 @@ def _main(argv=None):
         u = stimcache.usage()
         print(f"{u['directory']}: {u['entries']} test signals, {u['bytes'] / 2**20:.1f} MiB (limit {u['limit_bytes'] / 2**20:.0f} MiB)"
               + ("" if stimcache.enabled() else "; the cache is switched off (DSD_MEASURE_NO_CACHE)"))
+    elif a.cmd == "ui":
+        from .webui.server import default_data_dir, serve
+        try:
+            return serve(a.data_dir or default_data_dir(), a.host, a.port, a.only, not a.no_browser)
+        except ValueError as e:
+            print(f"dsd-measure: {e}", file=sys.stderr)
+            return EXIT_FATAL
     elif a.cmd == "versions":
         from .run import versions
         print(json.dumps(versions(), indent=1))

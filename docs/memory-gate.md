@@ -1,0 +1,49 @@
+[dsd-measure](../README.md) › [Documentation](README.md) › Memory gate
+
+# Memory gate (web UI and file analysis)
+
+The memory gate of the web UI and the file analysis, following the lab standard of 2026-11-25 (`rules/memory-testing.md`). Status: tests written; margins provisional until the lab has calibrated them; no gate run has been made.
+
+## Referee
+
+`tracemalloc` in the process: exact, and it traces NumPy's buffers. RSS and `memory.peak` are never a condition. The server's request handlers run in the same process as the test (a thread per request); the analysis worker is a separate process in production, so the file analysis is measured as the library function it is.
+
+## Conditions (`tests/heap_flat/test_heap_flat.py`)
+
+| Condition | What is measured | Limit |
+|---|---|---|
+| Heap-flat, success paths | traced bytes after each conversion of `analyse_file` on a DSF, a DFF and a one-second file (DR not measured), after three warm-up conversions, at a quiescent point (`gc.collect()`); slope over the second half | at most `MAX_GROWTH` bytes per conversion and no single conversion keeps more than 64 KiB |
+| Heap-flat, failure paths | the same for a file shorter than its header says, junk, a header with a prime rate ratio, a header that claims 2^62 samples; and an analysis stopped in the middle | the same, and a refused file allocates less than 4 MiB at its peak |
+| Peak bound | peak traced bytes of one file analysis against the chunk: at most 24 bytes per sample of the longest chunk and channel plus 48 MiB; the chunk is capped (2^26 bits per channel) whatever the header says | the bound, and the peak must exceed 8 bytes per chunk sample (the bound is not vacuous) |
+| Hostile headers | 1500 seeded mutations of real DSF and DFF headers (`HEAP_FLAT_FUZZ` raises the number): only `NotDsd`, `ValueError` or `OSError` may come out, and no parser allocates more than 2 MiB | exact |
+| Server, success and error paths | eight requests per cycle (valid upload, junk, truncated and hostile uploads, broken JSON, missing CSRF, session, unknown run) against the same pattern on a bare stdlib `ThreadingHTTPServer` measured in the same process | our handlers keep at most `SERVER_OVER_STDLIB` = 120 bytes per request more than the stdlib baseline |
+
+## Named causes of growth
+
+- SciPy's array-API layer keeps a few bytes per call of `signal.firwin` and `signal.resample_poly` (3 to 6 bytes per call alone; 50 to 340 bytes per analysed file in the runs so far). Third-party.
+- CPython's `ThreadingHTTPServer` keeps about 115 bytes per request (a stdlib-only server, no dsd-measure code, measured in the same process; the cause is inside CPython's per-request thread and `http.server` bookkeeping, not found further). That is why the server condition is a difference to the baseline and not an exact equality.
+
+## Margins
+
+Provisional: file analysis 1000 bytes per conversion (3 times the largest of 4 runs, 339), server 120 bytes per request over the baseline. The lab replaces them: at least 3 calibration runs on the lab host with `HEAP_FLAT_N=100`, margin = 3 times the observed spread, written down before the first gate run. The smallest leak per conversion the gate can detect is the margin: 1000 bytes per file analysis, 120 bytes per request in a handler. A smaller leak is below what this gate can see; the soak (below) would show it.
+
+## Positive controls (must fail)
+
+`test_positive_control_*`: a leak of 4 KiB per conversion, the same leak planted inside the real `analyse_file` path (3000 bytes per file), and a handler that keeps 1 KiB per request; each must fail its check, and a flat function must pass. The controls run in every test run, so any change to the gate's helpers that blunts it fails at once.
+
+## Not covered, and why
+
+- The worker process and converter programs (separate processes): bounded by an address-space limit of 75 % of the physical memory and a 12-hour limit per run, not measured by this gate. A soak of many analyses in one worker would need a lab host.
+- The soak of an hour or more with samples every N conversions, and the Valgrind and LeakSanitizer cross-checks of the C core: lab jobs.
+- Peak memory of the engine's measurement suite (the converter pages): not in this gate.
+
+## Commands
+
+On a lab host: `HEAP_FLAT_N=1 pytest -q tests/heap_flat`, then 10, then 100 (`HEAP_FLAT_VERBOSE=1 pytest -q -s` prints each slope); calibration: three runs of N=100, record the slopes; fuzz: `HEAP_FLAT_FUZZ=200000 pytest -q tests/heap_flat -k mutated`.
+
+## See also
+
+- [Web interface design](design/webui.md)
+- [Command line options](options.md)
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

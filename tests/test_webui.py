@@ -1,0 +1,644 @@
+"""Server and API tests for ``dsd-measure ui``: security checks first, then the happy path."""
+
+import http.client
+import json
+import threading
+import time
+
+import numpy as np
+import pytest
+
+from dsd_measure.dsf import write_dff, write_dsf
+from dsd_measure.webui import converters, dsdinfo
+from dsd_measure.webui.server import UiServer, require_loopback
+from dsd_measure.webui.worker import suite_text, toml_value
+
+
+@pytest.fixture()
+def srv(tmp_path):
+    s = UiServer(tmp_path / "data", only=["polarity"])
+    t = threading.Thread(target=s.serve_forever, daemon=True)
+    t.start()
+    yield s
+    s.shutdown()
+    s.close()
+
+
+class Client:
+    def __init__(self, srv, cookie=True, host=None):
+        self.srv, self.host = srv, host
+        self.cookie = f"dsdm_{srv.server_address[1]}={srv.derive('session')}" if cookie else None
+        self.csrf = srv.derive("csrf")
+
+    def req(self, method, path, body=None, csrf=True, headers=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.srv.server_address[1], timeout=20)
+        h = {"Host": self.host or self.srv.netloc}
+        if self.cookie:
+            h["Cookie"] = self.cookie
+        if csrf and method == "POST":
+            h["X-DSD-CSRF"] = self.csrf
+        h.update(headers or {})
+        data = body if isinstance(body, (bytes, type(None))) else json.dumps(body).encode()
+        if data is not None:
+            h["Content-Length"] = str(len(data))
+        c.request(method, path, data, h)
+        r = c.getresponse()
+        raw = r.read()
+        c.close()
+        return r.status, raw, r
+
+
+def dsf(tmp_path, name="t.dsf", seconds=0.01):
+    p = tmp_path / name
+    n = int(2822400 * seconds)
+    write_dsf(p, np.where(np.random.default_rng(0).random((2, n)) > 0.5, 1, -1).astype(np.int8), 2822400)
+    return p
+
+
+# ---- bind and token ---------------------------------------------------------------------
+@pytest.mark.parametrize("host", ["0.0.0.0", "192.168.1.5", "::", "example.com", "localhost", ""])
+def test_non_loopback_bind_refused(host, tmp_path):
+    with pytest.raises(ValueError):
+        require_loopback(host)
+    with pytest.raises(ValueError):
+        UiServer(tmp_path, host=host)
+
+
+def test_loopback_accepted():
+    for h in ("127.0.0.1", "127.0.0.5", "::1"):
+        require_loopback(h)
+
+
+def test_cli_refuses_non_local_bind(capsys):
+    from dsd_measure.cli import main
+    assert main(["ui", "--host", "0.0.0.0", "--no-browser"]) == 2
+    assert "loopback" in capsys.readouterr().err
+
+
+def test_no_cookie_is_refused(srv):
+    for path in ("/", "/api/session", "/api/runs", "/api/converters", "/app.js"):
+        assert Client(srv, cookie=False).req("GET", path)[0] == 403
+
+
+def test_wrong_token_refused_right_token_sets_strict_cookie(srv):
+    c = Client(srv, cookie=False)
+    assert c.req("GET", "/?t=nope")[0] == 403
+    st, _, r = c.req("GET", f"/?t={srv.token}")
+    assert st == 303
+    cookie = r.getheader("Set-Cookie")
+    assert "HttpOnly" in cookie and "SameSite=Strict" in cookie
+    assert srv.token not in cookie  # the cookie is derived, not the launch token itself
+    assert "Max-Age=" in cookie
+    st2, _, _ = c.req("GET", f"/?t={srv.token}")  # the link works once
+    assert st2 == 403
+
+
+def test_wrong_cookie_refused(srv):
+    c = Client(srv)
+    c.cookie = f"dsdm_{srv.server_address[1]}=" + "0" * 64
+    assert c.req("GET", "/api/session")[0] == 403
+
+
+def test_wrong_host_refused_dns_rebinding(srv):
+    for h in ("evil.example", f"localhost:{srv.server_address[1]}", "127.0.0.1"):
+        assert Client(srv, host=h).req("GET", "/api/session")[0] == 403
+
+
+def test_security_headers(srv):
+    _, _, r = Client(srv).req("GET", "/")
+    assert "script-src 'self'" in r.getheader("Content-Security-Policy")
+    assert r.getheader("X-Content-Type-Options") == "nosniff"
+    assert r.getheader("Cache-Control") == "no-store"
+
+
+# ---- csrf -------------------------------------------------------------------------------
+def test_post_needs_csrf_header(srv):
+    body = {"profile": "quick", "converter": "reference-decoder"}
+    assert Client(srv).req("POST", "/api/runs", body, csrf=False)[0] == 403
+    c = Client(srv)
+    c.csrf = "x" * 64
+    assert c.req("POST", "/api/runs", body)[0] == 403
+
+
+def test_post_cross_origin_refused(srv):
+    body = {"profile": "quick", "converter": "reference-decoder"}
+    c = Client(srv)
+    assert c.req("POST", "/api/runs", body, headers={"Origin": "http://evil.example"})[0] == 403
+    assert c.req("POST", "/api/runs", body, headers={"Origin": "null"})[0] == 403
+    assert c.req("POST", "/api/runs", body, headers={"Sec-Fetch-Site": "cross-site"})[0] == 403
+    assert srv.runs.list() == []
+
+
+def test_other_methods_refused(srv):
+    for m in ("PUT", "DELETE", "PATCH"):
+        assert Client(srv).req(m, "/api/runs")[0] == 405
+
+
+# ---- inputs -----------------------------------------------------------------------------
+def test_unknown_converter_and_profile_rejected(srv):
+    c = Client(srv)
+    for body in ({"profile": "quick", "converter": "rm -rf /"}, {"profile": "fast", "converter": "reference-decoder"},
+                 {"profile": "quick", "converter": "reference-decoder", "upload": "../../etc/passwd"},
+                 {"converter": ["reference-decoder"], "profile": "quick"}):
+        assert c.req("POST", "/api/runs", body)[0] == 400
+    assert srv.runs.list() == []
+
+
+def test_bad_json_rejected(srv):
+    assert Client(srv).req("POST", "/api/runs", b"{not json")[0] == 400
+    assert Client(srv).req("POST", "/api/runs", b"[1]")[0] == 400
+
+
+@pytest.mark.parametrize("rid", ["..", "../..", "%2e%2e", "a" * 32, "0" * 31, "0" * 33, "..%2f..%2fetc"])
+def test_run_id_traversal(srv, rid):
+    c = Client(srv)
+    assert c.req("GET", f"/api/runs/{rid}")[0] == 404
+    assert c.req("GET", f"/report/{rid}/x/index.html")[0] == 404
+    assert c.req("POST", f"/api/runs/{rid}/cancel")[0] in (404, 409)
+
+
+def test_static_traversal(srv):
+    c = Client(srv)
+    for p in ("/../../etc/passwd", "/static/../server.py", "/%2e%2e/%2e%2e/etc/passwd", "/server.py"):
+        assert c.req("GET", p)[0] in (403, 404)
+
+
+def test_upload_rejects_non_dsd(srv, tmp_path):
+    c = Client(srv)
+    assert c.req("POST", "/api/uploads", b"hello world" * 100)[0] == 415
+    assert c.req("POST", "/api/uploads", b"")[0] == 411
+    assert list((srv.uploads).iterdir()) == []  # nothing left behind
+
+
+def test_upload_too_large(tmp_path):
+    s = UiServer(tmp_path, max_upload=100)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    try:
+        assert Client(s).req("POST", "/api/uploads", b"x" * 101)[0] == 413
+    finally:
+        s.shutdown()
+        s.close()
+
+
+def test_upload_accepts_dsf_and_dff(srv, tmp_path):
+    c = Client(srv)
+    st, raw, _ = c.req("POST", "/api/uploads", dsf(tmp_path).read_bytes())
+    info = json.loads(raw)
+    assert st == 201 and info["format"] == "DSF" and info["rate"] == 2822400 and info["channels"] == 2
+    p = tmp_path / "t.dff"
+    write_dff(p, np.ones((1, 80000), np.int8), 5644800)
+    st, raw, _ = c.req("POST", "/api/uploads", p.read_bytes())
+    info = json.loads(raw)
+    assert st == 201 and info["format"] == "DFF" and info["rate"] == 5644800 and info["channels"] == 1
+    assert sorted(f.suffix for f in srv.uploads.iterdir()) == [".dff", ".dsf"]
+
+
+def test_dsdinfo_rejects_garbage(tmp_path):
+    for blob in (b"DSD " + b"\0" * 100, b"FRM8" + b"\0" * 100, b"RIFF" + b"\0" * 100, b""):
+        p = tmp_path / "x"
+        p.write_bytes(blob)
+        with pytest.raises(dsdinfo.NotDsd):
+            dsdinfo.inspect(p)
+
+
+# ---- converters and suite text ----------------------------------------------------------
+def test_converters_only_from_detected_list(monkeypatch):
+    got = converters.detect(which=lambda exe: None)
+    assert [c["id"] for c in got] == ["reference-decoder", "reference-modulator"]
+    got = converters.detect(which=lambda exe: f"/usr/bin/{exe}" if exe == "sox" else None)
+    assert [c["id"] for c in got][-1] == "sox-dsd"
+    monkeypatch.setattr(converters.shutil, "which", lambda exe: "/usr/bin/sox")
+    spec = converters.device_spec(got[-1])
+    import shlex
+    assert spec["adapter"] == "cli" and shlex.split(spec["command"])[0] == "sox" and isinstance(spec["command"], str)
+    assert "{input}" in shlex.split(spec["command"]) and "{output}" in shlex.split(spec["command"])
+
+
+def test_suite_text_round_trips_through_toml():
+    import tomllib
+    spec = {"profile": "quick", "devices": [{"name": 'a "quoted" \\ name', "adapter": "cli", "class": "A",
+                                             "command": "'C:\\Program Files\\sox.exe' {input} 'x y'"}]}
+    cfg = tomllib.loads(suite_text(spec))
+    assert cfg["device"][0]["command"] == spec["devices"][0]["command"]
+    assert cfg["device"][0]["name"] == spec["devices"][0]["name"]
+    assert toml_value(["a"]) == '["a"]'
+
+
+def test_converter_command_has_no_shell_and_keeps_paths_whole(tmp_path):
+    """The engine splits the string into words and runs them without a shell: ``;`` and spaces in a path stay inside one word."""
+    import shlex
+
+    from dsd_measure.adapters import Cli
+    marker = tmp_path / "pwned"
+    out = tmp_path / "o.wav"
+    prog = "/opt/my tools/python3"
+    cmd = shlex.join([prog, "-c", "import sys; open(sys.argv[1], 'w').write('x')", "{output}"])
+    assert shlex.split(cmd)[0] == prog  # a space in the program path is one word
+    a = Cli("t", shlex.join(["python3", "-c", "import sys; open(sys.argv[1], 'w').write('x')", "{output}"]))
+    a._run(tmp_path / f"in; touch {marker}", out)
+    assert out.exists() and not marker.exists()
+
+
+# ---- a real run through the API ---------------------------------------------------------
+def wait(c, rid, want=("done", "failed", "cancelled"), timeout=120):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        r = json.loads(c.req("GET", f"/api/runs/{rid}")[1])
+        if r["status"] in want:
+            return r
+        time.sleep(0.3)
+    raise TimeoutError(r)
+
+
+def test_run_report_export_compare(srv, tmp_path):
+    c = Client(srv)
+    st, raw, _ = c.req("POST", "/api/runs", {"profile": "quick", "converter": "reference-decoder"})
+    assert st == 202
+    rid = json.loads(raw)["id"]
+    st2, _, _ = c.req("POST", "/api/runs", {"profile": "quick", "converter": "reference-modulator"})
+    assert st2 in (202, 409)
+    r = wait(c, rid)
+    assert r["status"] == "done", (r["error"], r["log"][-6:])
+    st, html, resp = c.req("GET", f"/report/{rid}/{r['device']}/index.html")
+    assert st == 200 and b"measurement report" in html and "sandbox" in resp.getheader("Content-Security-Policy")
+    assert c.req("GET", f"/report/{rid}/{r['device']}/../../spec.json")[0] == 404
+    assert c.req("GET", f"/report/{rid}/{r['device']}/provenance.json")[0] == 200
+    st, z, _ = c.req("GET", f"/api/runs/{rid}/export")
+    assert st == 200 and z[:2] == b"PK"
+    if st2 == 202:
+        rid2 = json.loads(c.req("GET", "/api/runs")[1])[0]["id"]
+        wait(c, rid2)
+    else:
+        rid2 = json.loads(c.req("POST", "/api/runs", {"profile": "quick", "converter": "reference-modulator"})[1])["id"]
+        wait(c, rid2)
+    st, raw, _ = c.req("GET", f"/api/compare?a={rid}&b={rid2}")
+    cmp = json.loads(raw)
+    assert st == 200 and len(cmp) == 2 and cmp[0]["rows"]
+    assert c.req("GET", f"/api/compare?a={rid}&b=../..")[0] == 404
+
+
+def test_truncated_headers_do_not_crash(tmp_path):
+    good = dsf(tmp_path).read_bytes()
+    for n in range(0, 76, 5):
+        p = tmp_path / "cut"
+        p.write_bytes(good[:n])
+        with pytest.raises(dsdinfo.NotDsd):
+            dsdinfo.inspect(p)
+    for blob in (b"FRM8" + b"\0" * 8 + b"DSD " + b"PROP" + b"\xff" * 8, b"FRM8" + b"\0" * 12):
+        p = tmp_path / "cut2"
+        p.write_bytes(blob)
+        with pytest.raises(dsdinfo.NotDsd):
+            dsdinfo.inspect(p)
+
+
+# ---- file analysis through the API ------------------------------------------------------------
+def test_upload_name_is_sanitised(srv, tmp_path):
+    c = Client(srv)
+    st, raw, _ = c.req("POST", "/api/uploads?name=../../etc/pa%00ss%0Ad.dsf", dsf(tmp_path).read_bytes())
+    assert st == 201
+    name = json.loads(raw)["name"]
+    assert name == "passd.dsf"  # directory part and control characters are gone
+
+
+def test_analyses_validation(srv, tmp_path):
+    c = Client(srv)
+    up = json.loads(c.req("POST", "/api/uploads?name=a.dsf", dsf(tmp_path).read_bytes())[1])["id"]
+    for body in ({}, {"uploads": []}, {"uploads": [up, up]}, {"uploads": [up, "0" * 32, up]}, {"uploads": ["../../x"]},
+                 {"uploads": [{"a": 1}]}, {"uploads": "abc"}, {"uploads": [123]}):
+        assert c.req("POST", "/api/analyses", body)[0] == 400, body
+    assert c.req("POST", "/api/analyses", {"uploads": [up]}, csrf=False)[0] == 403
+    assert srv.runs.list() == []
+
+
+def test_analysis_of_one_short_file_via_api(srv, tmp_path):
+    c = Client(srv)
+    up = json.loads(c.req("POST", "/api/uploads?name=short.dsf", dsf(tmp_path, seconds=0.05).read_bytes())[1])["id"]
+    st, raw, _ = c.req("POST", "/api/analyses", {"uploads": [up]})
+    assert st == 202
+    rid = json.loads(raw)["id"]
+    r = wait(c, rid)
+    assert r["status"] == "done" and r["kind"] == "files"
+    a = json.loads(c.req("GET", f"/api/runs/{rid}/analysis")[1])
+    assert a["files"][0]["name"] == "short.dsf" and a["files"][0]["dr"] is None
+    assert any("not measured" in x["value"] for x in a["files"][0]["rows"])
+    assert c.req("GET", f"/api/runs/{rid}/spectrum.svg")[0] == 200
+    assert c.req("GET", f"/report/{rid}/x/index.html")[0] == 404  # not a converter report
+    assert c.req("GET", "/api/runs/" + "0" * 32 + "/analysis")[0] == 404
+    assert c.req("GET", "/api/runs/..%2f/analysis")[0] == 404
+
+
+# ---- hardening after the self-review ----------------------------------------------------------
+def test_non_ascii_credentials_are_refused_not_crashed(srv):
+    c = Client(srv)
+    c.cookie = f"dsdm_{srv.server_address[1]}=\xe9\xe9"
+    assert c.req("GET", "/api/session")[0] == 403
+    assert Client(srv, cookie=False).req("GET", "/?t=%C3%A9")[0] == 403
+    assert Client(srv).req("POST", "/api/runs", {"profile": "quick", "converter": "reference-decoder"}, csrf=False,
+                           headers={"X-DSD-CSRF": "\xe9"})[0] == 403
+
+
+def test_odd_json_bodies_are_a_400(srv):
+    c = Client(srv)
+    for body in ({"profile": "quick", "converter": "reference-decoder", "upload": []},
+                 {"profile": "quick", "converter": "reference-decoder", "upload": {"a": 1}},
+                 b"[" * 5000 + b"]" * 5000, b"{" + b'"a":' * 3000 + b"1}", b"\xff\xfe", b""):
+        assert c.req("POST", "/api/runs", body)[0] == 400, body[:20] if isinstance(body, bytes) else body
+    assert srv.runs.list() == []
+
+
+def test_a_body_on_a_route_that_ignores_it_does_not_desync_the_connection(srv):
+    conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+    c = Client(srv)
+    h = {"Host": srv.netloc, "Cookie": c.cookie, "X-DSD-CSRF": c.csrf, "Content-Length": "40"}
+    body = b"GET /api/session HTTP/1.1\r\nHost: x\r\n\r\n"[:40].ljust(40)
+    conn.request("POST", "/api/runs/" + "0" * 32 + "/cancel", body, h)
+    r = conn.getresponse()
+    r.read()
+    assert r.status == 409  # nothing running; the smuggled bytes were consumed as the body
+    conn.request("GET", "/api/session", headers={"Host": srv.netloc, "Cookie": c.cookie})
+    r2 = conn.getresponse()
+    assert r2.status == 200 and b"csrf" in r2.read()
+    conn.close()
+
+
+def test_the_cookie_is_named_by_port_and_data_is_private(srv):
+    assert srv.cookie_name == f"dsdm_{srv.server_address[1]}"
+    import stat
+    for d in (srv.data_dir, srv.uploads, srv.runs.runs_dir):
+        assert stat.S_IMODE(d.stat().st_mode) == 0o700
+
+
+def test_stale_uploads_of_dead_servers_are_deleted_and_own_uploads_at_close(tmp_path):
+    (tmp_path / ".dsd-measure-ui").write_text("x")
+    (tmp_path / "uploads-99999999-abc").mkdir()
+    (tmp_path / "uploads-99999999-abc" / "left-over.dsf").write_bytes(b"x" * 10)
+    s = UiServer(tmp_path)
+    assert not (tmp_path / "uploads-99999999-abc").exists()
+    mine = s.uploads
+    other = UiServer(tmp_path)  # a second server on the same folder must not delete the first one's uploads
+    assert mine.exists() and other.uploads.exists() and mine != other.uploads
+    other.close()
+    s.close()
+    assert not mine.exists()
+
+
+def test_upload_count_quota_deletes_the_oldest(srv, tmp_path, monkeypatch):
+    from dsd_measure.webui import server as srvmod
+    monkeypatch.setattr(srvmod, "MAX_UPLOADS", 2)
+    c = Client(srv)
+    ids = [json.loads(c.req("POST", f"/api/uploads?name=f{i}.dsf", dsf(tmp_path, f"q{i}.dsf").read_bytes())[1])["id"]
+           for i in range(3)]
+    assert len(srv.upload_info) == 2 and ids[0] not in srv.upload_info
+    assert len(list(srv.uploads.iterdir())) == 2
+    assert c.req("POST", "/api/analyses", {"uploads": [ids[0]]})[0] == 400  # the deleted one is gone for good
+
+
+def test_upload_byte_quota_deletes_the_oldest(tmp_path):
+    p = dsf(tmp_path, "b.dsf")
+    size = p.stat().st_size
+    s = UiServer(tmp_path / "d", max_upload=size + 10)  # total quota is twice the per-file cap
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    try:
+        c = Client(s)
+        ids = [json.loads(c.req("POST", "/api/uploads", p.read_bytes())[1])["id"] for _ in range(3)]
+        assert sum(i["bytes"] for i in s.upload_info.values()) <= 2 * (size + 10)
+        assert ids[0] not in s.upload_info and ids[2] in s.upload_info
+    finally:
+        s.shutdown()
+        s.close()
+
+
+def test_stalled_upload_is_dropped_and_leaves_no_file(srv, monkeypatch):
+    import socket
+    import time
+
+    from dsd_measure.webui import server as srvmod
+    monkeypatch.setattr(srvmod.Handler, "timeout", 1)
+    c = Client(srv)
+    s = socket.create_connection(("127.0.0.1", srv.server_address[1]), timeout=10)
+    s.sendall((f"POST /api/uploads HTTP/1.1\r\nHost: {srv.netloc}\r\nCookie: {c.cookie}\r\nX-DSD-CSRF: {c.csrf}\r\n"
+               "Content-Length: 100000\r\n\r\n").encode() + b"x" * 10)
+    t0 = time.time()
+    assert s.recv(1) == b""  # the server closed the connection
+    assert time.time() - t0 < 8
+    s.close()
+    time.sleep(0.2)
+    assert list(srv.uploads.iterdir()) == []
+
+
+def test_not_enough_disk_is_refused(srv, tmp_path, monkeypatch):
+    from dsd_measure.webui import server as srvmod
+    monkeypatch.setattr(srvmod.shutil, "disk_usage", lambda p: type("U", (), {"free": 1000})())
+    assert Client(srv).req("POST", "/api/uploads", dsf(tmp_path).read_bytes())[0] == 507
+    assert list(srv.uploads.iterdir()) == []
+
+
+def test_only_dsd_rates_are_accepted(tmp_path):
+    import struct
+    def with_rate(rate):
+        p = tmp_path / f"r{rate}.dsf"
+        write_dsf(p, np.ones((1, 4096), np.int8), 2822400)
+        raw = bytearray(p.read_bytes())
+        raw[28 + 28:28 + 32] = struct.pack("<I", rate)
+        p.write_bytes(bytes(raw))
+        return p
+    for ratio in (64, 128, 256, 512, 1024):
+        assert dsdinfo.inspect(with_rate(44100 * ratio))["rate"] == 44100 * ratio
+    for ratio in (1, 3, 63, 65, 1021, 2048):
+        with pytest.raises(dsdinfo.NotDsd):
+            dsdinfo.inspect(with_rate(44100 * ratio))
+
+
+# ---- the verdict of review #380 ---------------------------------------------------------------
+def test_session_expires_on_the_server_side(srv):
+    c = Client(srv)
+    assert c.req("GET", "/api/session")[0] == 200
+    srv.session_until = 0  # as if the login lifetime were over
+    assert c.req("GET", "/api/session")[0] == 403
+
+
+def test_launch_page_holds_the_link_privately_and_goes_after_use(srv):
+    import stat
+    p = srv.launch_file
+    assert stat.S_IMODE(p.stat().st_mode) == 0o600
+    assert srv.launch_url in p.read_text()
+    assert Client(srv, cookie=False).req("GET", f"/?t={srv.token}")[0] == 303
+    assert not p.exists()
+
+
+def test_a_folder_with_other_files_is_not_taken_over(tmp_path):
+    music = tmp_path / "Music"
+    music.mkdir()
+    (music / "song.dsf").write_bytes(b"x")
+    mode = music.stat().st_mode
+    with pytest.raises(ValueError, match="already holds files"):
+        UiServer(music)
+    assert music.stat().st_mode == mode and (music / "song.dsf").exists()  # untouched
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    s = UiServer(empty)  # an empty folder is fine, and is made private
+    assert (empty / ".dsd-measure-ui").exists() and oct(empty.stat().st_mode & 0o777) == "0o700"
+    s.close()
+    (tmp_path / "file").write_text("x")
+    with pytest.raises(ValueError, match="not a folder"):
+        UiServer(tmp_path / "file")
+
+
+def test_relative_data_folder_is_made_absolute(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    s = UiServer("rel/dir")
+    assert s.data_dir.is_absolute() and s.runs.runs_dir.is_absolute()
+    s.close()
+
+
+def test_truncated_file_is_refused_at_upload(srv, tmp_path):
+    p = dsf(tmp_path, "full.dsf", seconds=0.2)
+    cut = p.read_bytes()[:-4000]
+    st, raw, _ = Client(srv).req("POST", "/api/uploads", cut)
+    assert st == 415 and "shorter" in json.loads(raw)["error"]
+    assert list(srv.uploads.iterdir()) == []
+
+
+def test_a_refused_upload_does_not_delete_earlier_ones(srv, tmp_path, monkeypatch):
+    from dsd_measure.webui import server as srvmod
+    monkeypatch.setattr(srvmod, "MAX_UPLOADS", 2)
+    c = Client(srv)
+    for i in range(2):
+        assert c.req("POST", "/api/uploads", dsf(tmp_path, f"k{i}.dsf").read_bytes())[0] == 201
+    assert c.req("POST", "/api/uploads", b"not a dsd file" * 50)[0] == 415
+    assert len(srv.upload_info) == 2 and len(list(srv.uploads.iterdir())) == 2
+
+
+def test_failed_analysis_shows_no_traceback_or_paths(srv, tmp_path):
+    c = Client(srv)
+    up = json.loads(c.req("POST", "/api/uploads?name=a.dsf", dsf(tmp_path, seconds=0.2).read_bytes())[1])["id"]
+    f = next(srv.uploads.iterdir())
+    f.write_bytes(f.read_bytes()[:200])  # the file is damaged after the upload check
+    rid = json.loads(c.req("POST", "/api/analyses", {"uploads": [up]})[1])["id"]
+    r = wait(c, rid)
+    assert r["status"] == "failed"
+    text = "\n".join(r["log"])
+    assert "error: the file could not be analysed" in text
+    assert "Traceback" not in text and "site-packages" not in text and str(tmp_path) not in text
+
+
+def test_cli_port_is_range_checked(capsys):
+    from dsd_measure.cli import main
+    with pytest.raises(SystemExit) as e:
+        main(["ui", "--port", "70000", "--no-browser"])
+    assert e.value.code == 2
+
+
+def test_tool_converters_are_named_not_located(monkeypatch):
+    got = converters.detect(which=lambda exe: f"/opt/tools/bin/{exe}" if exe == "sox" else None)
+    conv = next(c for c in got if c["id"] == "sox-dsd")
+    monkeypatch.setattr(converters.shutil, "which", lambda exe: "/opt/tools/bin/sox")  # on PATH: the name is enough
+    import shlex
+    assert shlex.split(converters.device_spec(conv)["command"])[0] == "sox"
+    monkeypatch.setattr(converters.shutil, "which", lambda exe: "/somewhere/else/sox")  # PATH would find another one
+    assert shlex.split(converters.device_spec(conv)["command"])[0] == "/opt/tools/bin/sox"
+
+
+# ---- runs: kill, limits, time, pruning --------------------------------------------------------
+def _spawn_leader_with_stubborn_child(tmp_path):
+    import subprocess
+    import sys
+    pidfile = tmp_path / "child.pid"
+    child = ("import os,signal,time;signal.signal(signal.SIGTERM,signal.SIG_IGN);"
+             f"open({str(pidfile)!r},'w').write(str(os.getpid()));time.sleep(60)")
+    leader = f"import subprocess,sys,time;subprocess.Popen([sys.executable,'-c',{child!r}]);time.sleep(60)"
+    proc = subprocess.Popen([sys.executable, "-c", leader], start_new_session=True)
+    import time
+    for _ in range(100):
+        if pidfile.exists() and pidfile.read_text():
+            break
+        time.sleep(0.1)
+    return proc, int(pidfile.read_text())
+
+
+def test_cancel_kills_a_converter_that_ignores_sigterm(tmp_path):
+    import os
+    import time
+
+    from dsd_measure.webui.runs import _kill_tree
+    proc, child = _spawn_leader_with_stubborn_child(tmp_path)
+    _kill_tree(proc, grace=1)  # the leader dies at once on SIGTERM; the child ignores it
+    for _ in range(50):
+        try:
+            os.kill(child, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.1)
+    else:
+        os.kill(child, 9)
+        raise AssertionError("the stubborn child survived the cancel")
+
+
+def test_worker_ends_its_group_when_the_server_is_gone():
+    import time
+
+    from dsd_measure.webui.worker import watch_parent
+    parents = iter([100, 100, 100, 1, 1, 1])
+    killed = []
+    t = watch_parent(interval=0.05, getppid=lambda: next(parents), kill=lambda: killed.append(1))
+    t.join(3)
+    assert killed == [1]
+    t2 = watch_parent(interval=0.05, getppid=lambda: 100, kill=lambda: killed.append(2))
+    time.sleep(0.3)
+    assert killed == [1] and t2.is_alive()  # a parent that stays does not trigger it
+
+
+def test_worker_applies_the_address_space_limit():
+    import subprocess
+    import sys
+    code = ("import resource;from dsd_measure.webui.worker import apply_limits;"
+            "apply_limits({'memory_limit': 3 * 2**30});print(resource.getrlimit(resource.RLIMIT_AS))")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True).stdout
+    assert out.strip() == f"({3 * 2**30}, {3 * 2**30})"
+
+
+def test_default_memory_limit_is_a_share_of_the_physical_memory():
+    import os
+
+    from dsd_measure.webui.runs import default_memory_limit
+    got = default_memory_limit()
+    phys = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    assert got >= 2 << 30 and (got <= phys or got == 2 << 30)
+
+
+def test_a_run_over_the_time_limit_is_stopped(tmp_path):
+    from dsd_measure.webui.runs import Runs
+    r = Runs(tmp_path, run_timeout=1.5)
+    conv = next(c for c in converters.detect() if c["id"] == "reference-decoder")
+    rid = r.start(conv, "quick", only=["levels"])  # about 30 s
+    import time
+    for _ in range(100):
+        st = r.get(rid)
+        if st["status"] not in ("running", "cancelling"):
+            break
+        time.sleep(0.3)
+    assert st["status"] == "failed" and "time limit" in st["error"]
+
+
+def test_old_runs_are_pruned(tmp_path):
+    from dsd_measure.webui.runs import Runs
+    r = Runs(tmp_path, keep_runs=3)
+    ids = []
+    for i in range(5):
+        rid = f"{i:032x}"
+        d = r.runs_dir / rid
+        d.mkdir()
+        (d / "status.json").write_text(json.dumps({"id": rid, "status": "done", "created": 1000 + i}))
+        ids.append(rid)
+    with r.lock:
+        r._prune()
+    left = sorted(p.name for p in r.runs_dir.iterdir())
+    assert left == ids[3:] or left == ids[2:] and len(left) <= 3 or len(left) == 2  # room for the run about to start
+    assert ids[0] not in left and ids[1] not in left and ids[4] in left
+
+
+def test_a_run_needs_free_disk(srv, monkeypatch):
+    from dsd_measure.webui import runs as runsmod
+    monkeypatch.setattr(runsmod.shutil, "disk_usage", lambda p: type("U", (), {"free": 1000})())
+    st, raw, _ = Client(srv).req("POST", "/api/runs", {"profile": "quick", "converter": "reference-decoder"})
+    assert st == 507 and srv.runs.list() == []

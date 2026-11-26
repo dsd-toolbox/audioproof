@@ -15,6 +15,7 @@ The documentation index for dsd-measure, the deterministic measurement kit for D
 - [User guide](user-guide.md): measure a converter, read the report, troubleshooting.
 - [Command line options](options.md): commands, the suite file and the null test.
 - [Use dsd-measure in your project's CI](ci-gate.md): the release gate as a GitHub Actions step, with worked examples.
+- [Web interface](web-ui.md): `dsd-measure ui`, compare converters, compare and analyse files in the browser.
 
 ## Reference
 

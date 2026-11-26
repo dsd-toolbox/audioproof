@@ -1,0 +1,120 @@
+"""Child process that runs one measurement through the library API (``run_suite``).
+
+``python -m dsd_measure.webui.worker RUNDIR``: reads ``RUNDIR/spec.json`` (written by the server
+from validated fields), writes a suite file, runs it and prints progress lines. It is a separate
+process so a run can be cancelled by ending the process.
+"""
+
+import json
+import os
+import signal
+import sys
+import threading
+import time
+from pathlib import Path
+
+from ..run import run_suite
+
+
+def toml_value(v):
+    if isinstance(v, (list, tuple)):
+        return "[" + ", ".join(toml_value(x) for x in v) + "]"
+    if isinstance(v, str):
+        return json.dumps(v)  # JSON string escapes are valid TOML basic-string escapes
+    return str(int(v))
+
+
+def suite_text(spec):
+    lines = ["[suite]", f"profile = {toml_value(spec['profile'])}"]
+    for d in spec["devices"]:
+        lines += ["", "[[device]]"] + [f"{k} = {toml_value(v)}" for k, v in d.items()]
+    return "\n".join(lines) + "\n"
+
+
+def analyse_files(rundir, spec):
+    from ..fileanalysis import analyse_file, plot_spectra
+    items, results = spec["files"], []
+    for i, it in enumerate(items):
+        print(f"analysing {it['name']}", flush=True)
+
+        def progress(frac, text, i=i):
+            print(f"PROGRESS {int(100 * (i + frac) / len(items))} 100 {text}", flush=True)
+
+        res = analyse_file(it["path"], progress=progress, name=it["name"])
+        (rundir / f"file{i}.json").write_text(json.dumps(res))
+        results.append(res)
+    if all("spectrum" in r for r in results):
+        (rundir / "spectrum.svg").write_text(plot_spectra(results))
+    (rundir / "analysis.done").write_text("ok")
+
+
+def apply_limits(spec):
+    """Address-space limit from the server (POSIX); a worker that needs more fails instead of taking the machine."""
+    limit = spec.get("memory_limit")
+    if not limit:
+        return
+    try:
+        import resource
+        resource.setrlimit(resource.RLIMIT_AS, (int(limit), int(limit)))
+    except (ImportError, ValueError, OSError):
+        pass
+
+
+def watch_parent(interval=2.0, getppid=os.getppid, kill=None):
+    """End this process group if the server that started it is gone (it was killed, or its terminal closed)."""
+    parent = getppid()
+
+    def loop():
+        while True:
+            time.sleep(interval)
+            if getppid() != parent:
+                (kill or _kill_own_group)()
+                return
+
+    t = threading.Thread(target=loop, daemon=True)
+    t.start()
+    return t
+
+
+def _kill_own_group():
+    if hasattr(os, "killpg"):
+        os.killpg(os.getpgrp(), signal.SIGKILL)
+    os._exit(1)
+
+
+def failure_line(exc):
+    """One fixed line for the run log: no traceback (it would show install paths), no path from a message."""
+    from ..webui.dsdinfo import NotDsd
+    detail = f": {exc}" if isinstance(exc, NotDsd) else f" ({type(exc).__name__})"
+    return f"error: the file could not be analysed{detail}"
+
+
+def main(argv):
+    rundir = Path(argv[0])
+    spec = json.loads((rundir / "spec.json").read_text())
+    apply_limits(spec)
+    watch_parent()
+    try:
+        return _run(rundir, spec)
+    except Exception as e:  # noqa: BLE001
+        if os.environ.get("DSD_MEASURE_UI_DEBUG"):  # for developers: the traceback (it shows install paths)
+            import traceback
+            traceback.print_exc()
+        print(failure_line(e) if spec.get("kind") == "files" else f"error: the measurement stopped ({type(e).__name__})",
+              flush=True)
+        return 1
+
+
+def _run(rundir, spec):
+    if spec.get("kind") == "files":
+        analyse_files(rundir, spec)
+        return 0
+    suite = rundir / "suite.toml"
+    suite.write_text(suite_text(spec))
+    run_suite(suite, rundir / "report", spec["profile"], spec.get("only") or None,
+              log=lambda m="", end="\n": print(m, end=end, flush=True))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

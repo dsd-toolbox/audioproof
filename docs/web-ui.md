@@ -1,0 +1,56 @@
+[dsd-measure](../README.md) › [Documentation](README.md) › Web interface
+
+# Web interface
+
+Measure and compare in your browser, without editing any file. The interface runs on your own computer and is the same engine as the command line, so the numbers are the same.
+
+## Start
+
+```sh
+dsd-measure ui
+```
+
+Your browser opens on a page at `http://127.0.0.1:<port>/`. If it does not, open the link printed in the terminal; it contains a token, works once and only on this computer, and the login lasts 8 hours. On a computer shared with other people, treat the printed link as a password. Keep the terminal open while you use the page and press Ctrl+C to stop. Uploaded files and reports are kept in a folder in your user data directory (`--data-dir` changes it; it must be a new or empty folder, never one that already holds your files).
+
+`dsd-measure ui` listens on the loopback address only and refuses any other `--host`. Other computers on your network cannot reach it.
+
+## Three pages
+
+Choose one with the tabs at the top (arrow keys work too).
+
+### Compare converters / encoders
+
+Measures a converter or encoder with dsd-measure's own test signals. Pick one from the list (the built-in reference decoder and modulator, plus dsd2pcm, SoX and sacd_extract when they are installed), pick **Quick check** (minutes) or **Full analysis** (much longer) and press **Run measurement**. Progress is shown; **Cancel** stops the run. The report appears in the page, with **Save report (zip)**. Tick two earlier measurements and press **Compare the two selected** to see their figures side by side; the better figure in a row is marked, and a figure within 6 dB of the reference floor may be limited by the measurement. These figures are properties of the converter.
+
+### Compare two files
+
+Drop two DSD files (DSF or DFF) into the two boxes, or press Enter in a box to choose a file, then press **Compare the two files**. dsd-measure analyses each file itself and shows peak and RMS level, dynamic range and the level of the bitstream spectrum in four bands, with a spectrum plot of both. These figures are properties of the files, not of a converter. Use it to compare two releases of one album.
+
+### Analyse one file
+
+The same analysis for one file. SACD ISO images, per track and per album, are not available yet.
+
+## What the file figures mean
+
+- **Peak and RMS** are of the file decoded to 44.1 kHz PCM by the reference decoder, in dBFS and in dB SACD (0 dB SACD is -6.02 dBFS).
+- **DR** is the Pleasurize Music Foundation dynamic range method (3 s blocks, the loudest 20 % of them, the second-highest peak). dsd-measure's implementation is written from the published description and has not been checked against the original meter, so it can differ by one step on real music. A file shorter than one 3 s block gets no DR.
+- **Spectrum bands** are the power of the DSD bitstream in 20 Hz to 20 kHz, 20 to 50 kHz, 50 to 100 kHz and above 100 kHz, in dB relative to the power of a 0 dB SACD sine. Noise shaping moves quantisation noise up in frequency, so the upper bands are higher.
+
+The definitions are in the [design](design/webui.md).
+
+## Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| "wrong or used link" or "open the link printed by dsd-measure ui" | Use the link in the terminal, not a saved bookmark: the link works once and changes at every start. Start `dsd-measure ui` again for a new one. |
+| "a measurement is already running" | One measurement runs at a time. Wait, or press Cancel. |
+| "Not accepted: not a DSF or DFF file" | Only uncompressed DSF and DFF files work; DST-compressed DFF is not supported. |
+| DR "not measured" | The file is shorter than 3 seconds. |
+
+## See also
+
+- [User guide](user-guide.md)
+- [Web interface design](design/webui.md)
+- [Command line options](options.md)
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
