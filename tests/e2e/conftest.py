@@ -49,6 +49,23 @@ def ui(tmp_path):
 
 
 @pytest.fixture()
+def ui_plots(tmp_path):
+    u = Ui(tmp_path / "ui", ["frequency_response", "polarity"])  # frequency_response makes a plot, so there is something to overlay
+    yield u
+    u.stop()
+
+
+@pytest.fixture()
+def page_plots(browser, ui_plots):
+    ctx = browser.new_context()
+    p = ctx.new_page()
+    p.goto(ui_plots.url)
+    p.wait_for_selector("#converters input")
+    yield p
+    ctx.close()
+
+
+@pytest.fixture()
 def slow_ui(tmp_path):
     u = Ui(tmp_path, ["levels"])  # about 30 s: long enough to cancel
     yield u

@@ -70,7 +70,8 @@ def test_report_page_shows_cli_summary_values(page, ui, tmp_path):
         assert str(value) in shown, (label, value)
 
 
-def test_compare_two_runs_side_by_side(page, ui):
+def test_compare_two_runs_side_by_side(page_plots):
+    page = page_plots
     for label in ("Reference decoder (DSD to PCM)", "Reference modulator (PCM to DSD)"):
         run_ui(page, label)
         page.wait_for_selector(DONE, timeout=120000)
@@ -87,6 +88,15 @@ def test_compare_two_runs_side_by_side(page, ui):
     assert any("decoder" in h for h in head) and any("modulator" in h for h in head)
     assert table.locator("tr").count() >= 3
     assert table.locator("td.v").count() >= 2  # a figure for each run
+    imgs = page.locator("#compare-out img.overlay")
+    expect(imgs.first).to_be_visible(timeout=60000)  # the overlay of both runs is drawn
+    for _ in range(300):  # the first request draws the figures; the picture may still be loading
+        if imgs.first.evaluate("i => i.complete && i.naturalWidth > 0"):
+            break
+        time.sleep(0.2)
+    else:
+        raise AssertionError("the overlay picture did not load")
+    assert "Overlay of both runs" in imgs.first.get_attribute("alt")
 
 
 def test_bad_input_is_refused_politely(page):

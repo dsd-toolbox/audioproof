@@ -642,3 +642,55 @@ def test_a_run_needs_free_disk(srv, monkeypatch):
     monkeypatch.setattr(runsmod.shutil, "disk_usage", lambda p: type("U", (), {"free": 1000})())
     st, raw, _ = Client(srv).req("POST", "/api/runs", {"profile": "quick", "converter": "reference-decoder"})
     assert st == 507 and srv.runs.list() == []
+
+
+# ---- overlay plots of two compared runs ----------------------------------------------------------
+def test_plot_data_round_trip_draws_the_same_plots(tmp_path):
+    """A run writes ``plot-data.json``; drawing from it gives the very SVG that drawing from the live result gives."""
+    from dsd_measure.adapters import make_adapter
+    from dsd_measure.measure import measure_device
+    from dsd_measure.report import device_plots, load_plot_data, plot_data
+    from dsd_measure.run import run_suite
+    suite = tmp_path / "s.toml"
+    suite.write_text('[suite]\nname = "t"\n[[device]]\nname = "d"\nadapter = "reference"\nclass = "A"\nout_rate = 44100\n')
+    run_suite(suite, tmp_path / "o", only=["frequency_response"], log=lambda *a, **k: None, jobs=1, cache=False)
+    written = list((tmp_path / "o").glob("*/plot-data.json"))
+    assert len(written) == 1  # the engine wrote it next to results.json
+    ad = make_adapter({"name": "t", "adapter": "reference", "class": "A", "out_rate": 44100})
+    res = measure_device(ad, "quick", 88200, log=lambda *a, **k: None, only=["frequency_response"])
+    back = load_plot_data(written[0])
+    assert back["plots"].keys() == plot_data(res)["plots"].keys()
+    live = device_plots([("A", res), ("B", res)])
+    again = device_plots([("A", back), ("B", back)])
+    assert [p[1] for p in live] == [p[1] for p in again] and live
+    assert all(a[2] == b[2] for a, b in zip(live, again, strict=True))
+
+
+@pytest.fixture()
+def srv_fr(tmp_path):
+    s = UiServer(tmp_path / "data", only=["frequency_response", "tone_15k"])
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    yield s
+    s.shutdown()
+    s.close()
+
+
+def test_two_runs_can_be_overlaid(srv_fr):
+    c = Client(srv_fr)
+    ids = []
+    for conv in ("reference-decoder", "reference-modulator"):
+        rid = json.loads(c.req("POST", "/api/runs", {"profile": "quick", "converter": conv})[1])["id"]
+        assert wait(c, rid)["status"] == "done"
+        ids.append(rid)
+    a, b = ids
+    st, raw, _ = c.req("GET", f"/api/compare/overlays?a={a}&b={b}")
+    plots = json.loads(raw)
+    assert st == 200 and plots and any(p["kind"] == "key" for p in plots)
+    key = plots[0]["key"]
+    st, svg, resp = c.req("GET", f"/api/compare/overlay.svg?a={a}&b={b}&key={key}")
+    assert st == 200 and svg.startswith(b"<svg") and resp.getheader("Content-Type") == "image/svg+xml"
+    assert b"A: Reference decoder" in svg and b"B: Reference modulator" in svg  # both runs are in the picture
+    assert c.req("GET", f"/api/compare/overlay.svg?a={a}&b={b}&key=../../x")[0] == 404
+    assert c.req("GET", f"/api/compare/overlays?a={a}&b={a}")[0] == 404  # a run with itself is no comparison
+    assert c.req("GET", f"/api/compare/overlays?a={a}&b=../..")[0] == 404
+    assert Client(srv_fr, cookie=False).req("GET", f"/api/compare/overlays?a={a}&b={b}")[0] == 403

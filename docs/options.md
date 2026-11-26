@@ -114,7 +114,7 @@ When you give a `results.json` file, or a folder without `provenance.json`, only
 ## Report folder
 
 ```text
-report/<device>/index.html, index.md, results.csv, results.json, provenance.json, plots/*.svg      (each opens with "What was measured")
+report/<device>/index.html, index.md, results.csv, results.json, plot-data.json, provenance.json, plots/*.svg      (each opens with "What was measured")
 report/comparison/index.html, index.md, results.csv, plots/*.svg      (two or more devices)
 ```
 

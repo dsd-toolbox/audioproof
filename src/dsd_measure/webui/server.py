@@ -76,6 +76,8 @@ class UiServer(ThreadingHTTPServer):
         self.only = list(only or [])
         self.max_upload = max_upload
         self.upload_info = {}
+        self.plot_lock = threading.Lock()
+        self.plot_cache = {}
         self.lock = threading.Lock()
 
     @property
@@ -271,6 +273,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._analysis(parts[2], svg=True)
         if u.path == "/api/compare":
             return self._compare(q)
+        if u.path == "/api/compare/overlays":
+            return self._overlays(q)
+        if u.path == "/api/compare/overlay.svg":
+            return self._overlays(q, svg=True)
         if parts[0] == "report" and len(parts) >= 3:
             return self._report(parts[1], parts[2:])
         return self._err(404, "not found")
@@ -341,6 +347,44 @@ class Handler(BaseHTTPRequestHandler):
                         "rows": [{k: x[k] for k in ("section", "label", "value", "num", "better", "flag")}
                                  for x in summary_rows(m)]})
         self._json(200, out)
+
+    def _overlay_set(self, q):
+        """The engine's own overlay plots of two finished runs (cached; matplotlib draws one figure at a time)."""
+        ids = [(q.get(k) or [""])[0] for k in ("a", "b")]
+        if ids[0] == ids[1]:
+            return None
+        with self.server.plot_lock:
+            hit = self.server.plot_cache.get(tuple(ids))
+            if hit is not None:
+                return hit
+            from ..report import device_plots, load_plot_data
+            results = []
+            for label, rid in zip("AB", ids, strict=True):
+                base, r = self._report_dir(rid)
+                if not base:
+                    return None
+                f = base / r["device"] / "plot-data.json"
+                if not f.is_file():
+                    return None
+                results.append((f"{label}: {r['converter']} ({r['profile']})", load_plot_data(f)))
+            plots = [{"kind": k, "key": key, "svg": svg_, "take": take, "detail": detail}
+                     for k, key, svg_, take, detail in device_plots(results)]
+            self.server.plot_cache[tuple(ids)] = plots
+            while len(self.server.plot_cache) > 6:
+                self.server.plot_cache.pop(next(iter(self.server.plot_cache)))
+            return plots
+
+    def _overlays(self, q, svg=False):
+        plots = self._overlay_set(q)
+        if plots is None:
+            return self._err(404, "no overlays for these runs")
+        if svg:
+            key = (q.get("key") or [""])[0]
+            hit = next((p for p in plots if p["key"] == key), None)
+            if hit is None:
+                return self._err(404, "no such plot")
+            return self._send(200, hit["svg"].encode(), "image/svg+xml")
+        self._json(200, [{k: p[k] for k in ("kind", "key", "take", "detail")} for p in plots])
 
     # -- POST --------------------------------------------------------------------------------
     do_PUT = do_DELETE = do_PATCH = lambda self: self._err(405, "method not allowed")

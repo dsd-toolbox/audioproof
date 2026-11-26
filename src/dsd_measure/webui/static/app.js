@@ -131,13 +131,16 @@
     const conv = document.querySelector("input[name=converter]:checked");
     const profile = document.querySelector("input[name=profile]:checked").value;
     if (!conv) return showError("No converter is available.");
+    // at once, not after the answer: the finished text of the last run must not stay on the page while this one starts
+    $("run").disabled = true; $("progress-box").hidden = false; $("progress").value = 0;
+    $("progress-text").textContent = "Starting ..."; $("log").textContent = "";
     try {
       const r = await api("/api/runs", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ converter: conv.value, profile }) });
       current = r.id; $("result-sec").hidden = true;
       $("progress").value = 0; $("progress-text").textContent = "Starting ..."; $("log").textContent = "";
       setBusy(true); poll();
-    } catch (e) { showError(e.message); }
+    } catch (e) { showError(e.message); $("run").disabled = false; $("progress-box").hidden = true; }
   }
   async function poll() {
     clearTimeout(polling);
@@ -209,8 +212,21 @@
       out.append(el("div", { class: "tablewrap" }, tbl),
         el("p", { class: "hint", text: "Green marks the better figure in a row. Figures within 6 dB of a device's reference floor may be limited by the measurement; see each report." }));
       out.focus();
+      showOverlays(out, a, b);
     } catch (e) { out.append(el("p", { class: "error", text: e.message })); }
   });
+
+  async function showOverlays(out, a, b) {
+    let list = [];
+    try { list = await api(`/api/compare/overlays?a=${a}&b=${b}`); } catch (e) { return; }  // older runs have no plot data
+    if (!list.length) return;
+    const img = (p) => el("figure", {}, el("img", { class: "overlay fileplot", alt: `Overlay of both runs: ${p.key}`,
+      src: `/api/compare/overlay.svg?a=${a}&b=${b}&key=${encodeURIComponent(p.key)}` }), el("figcaption", { class: "hint", text: p.take || "" }));
+    const key = list.filter((p) => p.kind === "key"), rest = list.filter((p) => p.kind !== "key");
+    out.append(el("h3", { text: "Overlays of the two runs" }));
+    key.forEach((p) => out.append(img(p)));
+    if (rest.length) { const d = el("details", {}, el("summary", { text: "More overlays" })); rest.forEach((p) => d.append(img(p))); out.append(d); }
+  }
 
   // ---- start ---------------------------------------------------------------------------
   (async () => {
