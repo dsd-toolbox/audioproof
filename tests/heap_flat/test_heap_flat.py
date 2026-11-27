@@ -351,6 +351,33 @@ def test_positive_control_a_leaking_handler_fails_the_server_gate(files, tmp_pat
     assert excess > SERVER_OVER_STDLIB, f"the planted leak was not seen (excess {excess:.0f} bytes per request)"
 
 
+needs_calibrated_n = pytest.mark.skipif(N < 100, reason="the margins are calibrated at N >= 100; run with HEAP_FLAT_N=100")
+
+
+@needs_calibrated_n
+def test_control_near_the_file_threshold(files, monkeypatch):
+    """A leak of about 400 bytes per analysis (2.5 x the margin of 160) must fail the gate, not only a leak of KiB."""
+    from dsd_measure import fileanalysis as fa
+    kept = []
+    real = fa.sha256_file
+    monkeypatch.setattr(fa, "sha256_file", lambda p: (kept.append(bytearray(344)), real(p))[1])  # 344 + 56 header = 400 bytes
+    levels = heap_levels(_analyse(files / "good.dsf"), N)
+    assert growth_per_conversion(levels) > MAX_GROWTH
+    with pytest.raises(AssertionError, match="the heap grows"):
+        assert_flat(levels, "analyse_file with a leak of about 400 bytes")
+
+
+@needs_calibrated_n
+def test_control_near_the_server_threshold(files, tmp_path, monkeypatch):
+    """A handler leak of about 120 bytes per request (2.7 x the margin of 45) must fail the server gate."""
+    from dsd_measure.webui import server as srvmod
+    kept = []
+    real = srvmod.Handler._json
+    monkeypatch.setattr(srvmod.Handler, "_json", lambda self, code, obj: (kept.append(bytearray(64)), real(self, code, obj))[1])  # 64 + 56 = 120
+    excess, _, _ = _server_excess(files, tmp_path)
+    assert excess > SERVER_OVER_STDLIB, f"a leak of about 120 bytes per request was not seen (excess {excess:.0f})"
+
+
 def test_gate_is_written_with_its_margin_source():
     assert MAX_GROWTH == SCIPY_NAMED_BYTES and MARGIN_SOURCE
     json.dumps({"max_growth_bytes": MAX_GROWTH, "source": MARGIN_SOURCE})

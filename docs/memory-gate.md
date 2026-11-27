@@ -33,7 +33,13 @@ The tests use 160 only when `HEAP_FLAT_N` is at least 100; with fewer conversion
 
 The smallest leak per conversion the gate can detect is the margin: 160 bytes per file analysis; for a handler the margin of 45 bytes per request over the stdlib baseline.
 
+## Policy for the stdlib's per-request growth on a long-running server
+
+CPython's per-request thread and `http.server` bookkeeping keep about 100 to 115 bytes per request (a bare stdlib server shows it at small N; about 2 to 5 bytes per request in the calibration runs at N=100, so most of it is cache filling). The UI is a local tool for one user; a page that stays open polls once per second only while a run is going. The worst case, 115 bytes per request with the page polling every second for 24 hours (86,400 requests), is about 10 MB; stopping and starting the UI clears it. It is not a leak of ours, nothing in the code works around it, and the gate does not count it (it measures the excess over the same stdlib server). If a deployment ever keeps the server up for weeks, the restart is the remedy.
+
 ## Positive controls (must fail)
+
+Near each threshold too (run only at `HEAP_FLAT_N` of 100 or more, where the margins hold): a leak of about 400 bytes per analysis (2.5 times the 160) and one of about 120 bytes per request (2.7 times the 45) must each fail the gate.
 
 `test_positive_control_*`: a leak of 4 KiB per conversion, the same leak planted inside the real `analyse_file` path (3000 bytes per file), and a handler that keeps 1 KiB per request; each must fail its check, and a flat function must pass. The controls run in every test run, so any change to the gate's helpers that blunts it fails at once.
 
