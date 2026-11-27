@@ -36,12 +36,17 @@ from dsd_measure.webui import dsdinfo
 from dsd_measure.webui.server import MAX_UPLOADS, UiServer
 
 N = int(os.environ.get("HEAP_FLAT_N", "12"))
-#: bytes per conversion kept by SciPy's array-API layer (named cause, see the module text)
-SCIPY_NAMED_BYTES = 1000
-#: provisional until the calibration has been run (at least 3 runs, margin = 3 x the observed spread)
-MARGIN_SOURCE = ("provisional: 4 pytest runs of 3 files on the development machine (12 conversions each, slope over the second half) gave 51 to 339 "
-                 "bytes per conversion; margin = 3 x the largest observed = 1000; the calibration (at least 3 runs on the "
-                 "test machine, N = 100, which averages the noise down) replaces it before any gate run")
+#: Margin of the file-analysis conditions, bytes per conversion. CALIBRATED on an idle test machine (Python 3.15.2,
+#: NumPy 2.5.5, SciPy 1.18.1, tracemalloc), head a1add61, three runs of HEAP_FLAT_N=100: the largest normal slope was
+#: 71.8 bytes, the spread between runs up to 53 bytes (an analysis stopped in the middle: 6.2, 9.4, 53.0); margin = 3 x the
+#: spread = 159, fixed at 160 before any gate run. The planted leaks measured 3131 to 4200 bytes: far above it.
+CALIBRATED_MARGIN = 160
+#: With fewer conversions (the default N = 12 of a development machine) the slope is noisier (51 to 339 bytes seen
+#: in 4 runs of 3 files): the quick check there uses 3 x the largest of those, 1000. It is not the gate.
+PROVISIONAL_MARGIN = 1000
+SCIPY_NAMED_BYTES = CALIBRATED_MARGIN if N >= 100 else PROVISIONAL_MARGIN
+MARGIN_SOURCE = ("calibrated margin 160 bytes per conversion at N >= 100 (3 runs on the test machine, 3 x the spread of 53 bytes); "
+                 "1000 at smaller N (development machine, noisier). The server condition's margin is calibrated separately.")
 MAX_GROWTH = SCIPY_NAMED_BYTES  # bytes per conversion; a leak smaller than this is not detectable by this gate
 
 
@@ -298,6 +303,9 @@ def _server_excess(files, tmp_path, leak=None):
         s.shutdown()
         s.close()
     assert len(s.upload_info) <= MAX_UPLOADS
+    if os.environ.get("HEAP_FLAT_VERBOSE"):
+        print(f"HEAP_FLAT server: {ours:.1f} bytes per request ours, {base:.1f} stdlib baseline, excess {ours - base:.1f}, "
+              f"over {N} cycles of {REQUESTS_PER_CYCLE} requests")
     return ours - base, base, ours
 
 

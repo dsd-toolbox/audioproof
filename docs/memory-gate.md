@@ -2,7 +2,7 @@
 
 # Memory gate (web UI and file analysis)
 
-The memory gate of the web UI and the file analysis, following the project's memory-testing standard (exact in-process referee, heap-flat after warm-up, a positive control that must fail, failure paths and hostile inputs, margins fixed from measured noise). Status: tests written; margins provisional until they have been calibrated on a dedicated test machine; no gate run has been made.
+The memory gate of the web UI and the file analysis, following the project's memory-testing standard (exact in-process referee, heap-flat after warm-up, a positive control that must fail, failure paths and hostile inputs, margins fixed from measured noise). Status: tests written; the file-analysis margin is calibrated (three runs on the test machine), the server margin is not yet; no gate run has been made.
 
 ## Referee
 
@@ -25,7 +25,13 @@ The memory gate of the web UI and the file analysis, following the project's mem
 
 ## Margins
 
-Provisional: file analysis 1000 bytes per conversion (3 times the largest of 4 runs, 339), server 120 bytes per request over the baseline. A calibration replaces them: at least 3 calibration runs on the test machine with `HEAP_FLAT_N=100`, margin = 3 times the observed spread, written down before the first gate run. The smallest leak per conversion the gate can detect is the margin: 1000 bytes per file analysis, 120 bytes per request in a handler. A smaller leak is below what this gate can see; the soak (below) would show it.
+**File analysis: calibrated.** Three runs of `HEAP_FLAT_N=100` on an idle test machine (head `a1add61`, Python 3.15.2, NumPy 2.5.5, SciPy 1.18.1, `tracemalloc`; 213, 214 and 216 s per run) gave these slopes in bytes per conversion (run 1 / 2 / 3): `good.dsf` 71.8 / 50.2 / 43.8; `good.dff` 36.3 / 4.2 / 6.2; the one-second file 4.2 / 0.0 / 5.4; an analysis stopped in the middle 6.2 / 9.4 / 53.0; the four refused files 0.0 in all runs (500 conversions each). The largest spread between runs is 53 bytes, so the margin is 3 x 53 = 159, fixed at **160 bytes per conversion** before any gate run. The planted leaks measured 4200 (4 KiB per conversion) and 3131 to 3150 bytes (inside `analyse_file`); the negative control 0.0. A 200000-case header mutation run passed in 8.6 s.
+
+The tests use 160 only when `HEAP_FLAT_N` is at least 100; with fewer conversions (the default 12 of a development machine) the slope is noisier (51 to 339 bytes in four runs) and the quick check uses 1000. That is not the gate.
+
+**Server handlers: not yet calibrated.** `SERVER_OVER_STDLIB` = 120 bytes per request over the stdlib baseline is provisional. Development-machine runs at N=12: 22 bytes excess normally, 1210 with a planted 1 KiB leak per request. The calibration (three runs of the server condition at N=100 on the test machine, `HEAP_FLAT_VERBOSE=1` prints the excess) is pending; the margin is then 3 x the observed spread, written down here before the first gate run.
+
+The smallest leak per conversion the gate can detect is the margin: 160 bytes per file analysis; for a handler the margin of the server condition once it is calibrated.
 
 ## Positive controls (must fail)
 
