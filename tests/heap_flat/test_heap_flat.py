@@ -46,7 +46,8 @@ CALIBRATED_MARGIN = 160
 PROVISIONAL_MARGIN = 1000
 SCIPY_NAMED_BYTES = CALIBRATED_MARGIN if N >= 100 else PROVISIONAL_MARGIN
 MARGIN_SOURCE = ("calibrated margin 160 bytes per conversion at N >= 100 (3 runs on the test machine, 3 x the spread of 53 bytes); "
-                 "1000 at smaller N (development machine, noisier). The server condition's margin is calibrated separately.")
+                 "1000 at smaller N (development machine, noisier). Server condition: 45 bytes per request over the stdlib baseline at N >= 100 "
+                 "(3 x the spread of 14.4), 120 at smaller N.")
 MAX_GROWTH = SCIPY_NAMED_BYTES  # bytes per conversion; a leak smaller than this is not detectable by this gate
 
 
@@ -231,8 +232,13 @@ def _quiet():
 
 REQUESTS_PER_CYCLE = 8
 #: bytes per request that our handlers may keep beyond what a bare stdlib ThreadingHTTPServer keeps (named cause of the
-#: baseline itself: CPython's per-request thread and http.server bookkeeping, measured in this process)
-SERVER_OVER_STDLIB = 120
+#: baseline itself: CPython's per-request thread and http.server bookkeeping, measured in this process).
+#: CALIBRATED on the idle test machine (head 267938f, three runs of HEAP_FLAT_N=100): the honest excess was -0.4, 2.6 and
+#: 14.0 bytes per request (spread 14.4); margin = 3 x 14.4 = 43.2, fixed at 45 before any gate run. The planted handler
+#: leak of 1 KiB per request showed as 1140 to 1154 bytes of excess in all three runs.
+SERVER_CALIBRATED = 45
+SERVER_PROVISIONAL = 120  # fewer cycles (the default N = 12 of a development machine) are noisier: 22 to 120 bytes seen
+SERVER_OVER_STDLIB = SERVER_CALIBRATED if N >= 100 else SERVER_PROVISIONAL
 
 
 def _stdlib_baseline_cycle():

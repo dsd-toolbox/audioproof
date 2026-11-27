@@ -2,7 +2,7 @@
 
 # Memory gate (web UI and file analysis)
 
-The memory gate of the web UI and the file analysis, following the project's memory-testing standard (exact in-process referee, heap-flat after warm-up, a positive control that must fail, failure paths and hostile inputs, margins fixed from measured noise). Status: tests written; the file-analysis margin is calibrated (three runs on the test machine), the server margin is not yet; no gate run has been made.
+The memory gate of the web UI and the file analysis, following the project's memory-testing standard (exact in-process referee, heap-flat after warm-up, a positive control that must fail, failure paths and hostile inputs, margins fixed from measured noise). Status: tests written; both margins are calibrated (three runs each on the test machine); no gate run has been made.
 
 ## Referee
 
@@ -16,7 +16,7 @@ The memory gate of the web UI and the file analysis, following the project's mem
 | Heap-flat, failure paths | the same for a file shorter than its header says, junk, a header with a prime rate ratio, a header that claims 2^62 samples; and an analysis stopped in the middle | the same, and a refused file allocates less than 4 MiB at its peak |
 | Peak bound | peak traced bytes of one file analysis against the chunk: at most 24 bytes per sample of the longest chunk and channel plus 48 MiB; the chunk is capped (2^26 bits per channel) whatever the header says | the bound, and the peak must exceed 8 bytes per chunk sample (the bound is not vacuous) |
 | Hostile headers | 1500 seeded mutations of real DSF and DFF headers (`HEAP_FLAT_FUZZ` raises the number): only `NotDsd`, `ValueError` or `OSError` may come out, and no parser allocates more than 2 MiB | exact |
-| Server, success and error paths | eight requests per cycle (valid upload, junk, truncated and hostile uploads, broken JSON, missing CSRF, session, unknown run) against the same pattern on a bare stdlib `ThreadingHTTPServer` measured in the same process | our handlers keep at most `SERVER_OVER_STDLIB` = 120 bytes per request more than the stdlib baseline |
+| Server, success and error paths | eight requests per cycle (valid upload, junk, truncated and hostile uploads, broken JSON, missing CSRF, session, unknown run) against the same pattern on a bare stdlib `ThreadingHTTPServer` measured in the same process | our handlers keep at most 45 bytes per request more than the stdlib baseline (120 with fewer than 100 cycles) |
 
 ## Named causes of growth
 
@@ -29,9 +29,9 @@ The memory gate of the web UI and the file analysis, following the project's mem
 
 The tests use 160 only when `HEAP_FLAT_N` is at least 100; with fewer conversions (the default 12 of a development machine) the slope is noisier (51 to 339 bytes in four runs) and the quick check uses 1000. That is not the gate.
 
-**Server handlers: not yet calibrated.** `SERVER_OVER_STDLIB` = 120 bytes per request over the stdlib baseline is provisional. Development-machine runs at N=12: 22 bytes excess normally, 1210 with a planted 1 KiB leak per request. The calibration (three runs of the server condition at N=100 on the test machine, `HEAP_FLAT_VERBOSE=1` prints the excess) is pending; the margin is then 3 x the observed spread, written down here before the first gate run.
+**Server handlers: calibrated.** Three runs of the server condition at `HEAP_FLAT_N=100` on the idle test machine (head `267938f`, Python 3.15.2; 92 s per run), bytes per request kept by our handlers beyond the bare stdlib server over 100 cycles of 8 requests: honest excess -0.4, 2.6 and 14.0 (spread 14.4), so the margin is 3 x 14.4 = 43.2, fixed at **45 bytes per request**. The planted handler leak (1 KiB per request) showed as 1140.2, 1154.3 and 1141.6 bytes of excess, far above it. With fewer cycles (the default 12 of a development machine) the limit stays at the provisional 120.
 
-The smallest leak per conversion the gate can detect is the margin: 160 bytes per file analysis; for a handler the margin of the server condition once it is calibrated.
+The smallest leak per conversion the gate can detect is the margin: 160 bytes per file analysis; for a handler the margin of 45 bytes per request over the stdlib baseline.
 
 ## Positive controls (must fail)
 
