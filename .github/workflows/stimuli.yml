@@ -2,10 +2,13 @@
 # PCM signals must match. The reference modulator's DSD bitstream is chaotic: a difference is listed in the job summary.
 name: stimuli
 
+# Long job (macOS legs, minutes): runs on a release tag, nightly and by hand, not on every push or pull request.
 on:
   push:
-    branches: [main]
-  pull_request:
+    tags: ["v*"]
+  schedule:
+    - cron: "31 3 * * *"  # nightly
+  workflow_dispatch:
 
 permissions:
   contents: read

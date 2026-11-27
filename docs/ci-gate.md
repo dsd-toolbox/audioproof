@@ -122,7 +122,7 @@ Device names may hold letters, digits, dash and underscore only. The action refu
 - **Memory.** The gate profile of two devices peaked at 3.4 GiB with four jobs when it was measured (see [Performance](performance.md#memory-and-disk)). The figure the run plans with is higher, 1.6 GiB plus 0.6 GiB per job, which is 4.0 GiB for four jobs; the default number of jobs is lowered when less memory is available than that.
 - **Network.** pip downloads the NumPy, SciPy and Matplotlib wheels named, with their SHA-256, in `requirements.lock` (installed with `--require-hashes`), and the cache service restores the cache. Nothing else is fetched. The pin of the action fixes dsd-measure itself; these three packages are installed from PyPI at their current versions, so the pin does not cover them.
 
-This repository's own workflow (`gate-selftest`) runs the action on `ubuntu-24.04` and `macos-15` for every pull request and push. How long a gate takes on a hosted runner has not been measured yet; the times in [Performance](performance.md) are from a desktop machine.
+This repository's own workflow (`gate-selftest`) runs the action on `ubuntu-24.04` and `macos-15` on a release tag, nightly and by hand (it is a long job, so not on every push). How long a gate takes on a hosted runner has not been measured yet; the times in [Performance](performance.md) are from a desktop machine.
 
 ## Choose OLD and NEW
 

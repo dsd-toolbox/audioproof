@@ -17,7 +17,7 @@ What it takes to get a published figure again, and what is checked for you.
 - **PCM signals** (sines, noise, two-tone and multitone signals from fixed seeds) must be identical on every machine. A difference is a failure.
 - **DSD signals** are the bitstream of the reference modulator, which is chaotic: one part in 10^14 at its input writes another stream with the same statistics ([Accuracy](accuracy.md#repeatability)). Another SciPy, compiler or CPU may write other bits. A difference is reported, and fails the check only with `--strict-dsd`. It means that the figures of a class A device that are read near the floor are another draw from the same distribution, within the repeatability, not that they are wrong.
 
-The CI workflow `stimuli` runs the check on Linux x86-64 and macOS with Python 3.11 and 3.13 and writes which signals differ into the job summary. Until a platform has been run, "the same signals on any machine" is not claimed for it.
+The CI workflow `stimuli` (on a release tag, nightly and by hand) runs the check on Linux x86-64 and macOS with Python 3.11 and 3.13 and writes which signals differ into the job summary. Until a platform has been run, "the same signals on any machine" is not claimed for it.
 
 ## What the check found
 
