@@ -33,6 +33,12 @@ The tests use 160 only when `HEAP_FLAT_N` is at least 100; with fewer conversion
 
 The smallest leak per conversion the gate can detect is the margin: 160 bytes per file analysis; for a handler the margin of 45 bytes per request over the stdlib baseline.
 
+## Gate run (2026-11-27, test machine, head `122bd6d1`)
+
+The gate is the run at **N = 100**: 17 tests passed (378 s). File analysis slopes: `good.dsf` 25.1, `good.dff` 21.4, the one-second file 44.7, a stopped analysis 0.0, the four refused files 0.0 over 500 conversions each, all under 160; server excess -4.0 bytes per request, under 45; positive control 4200.2, leak planted inside `analyse_file` 3131.5, planted handler leak 1142.2 of excess, the two near-threshold controls 525.0 bytes per conversion and 175.9 bytes per request of excess: all fail the gate as they must; negative control 0.0. The 200000-case header mutation run passed (11 s).
+
+Runs at N = 10 (15 passed, 2 skipped) and N = 1 are smoke runs and not the gate: below 100 conversions the slope is dominated by cache filling (330.8 bytes for `good.dsf` at N = 10), so the provisional limits (1000 and 120) apply there, and the two near-threshold controls are skipped. The first N = 1 run failed 8 tests, because the slope of a single conversion is undefined (a division by zero in the test code) and the controls and the server condition cannot work on one conversion; it was reported as failed. Since then N = 1 checks only the one-shot bound (the conversion after warm-up keeps at most 4096 bytes; 600 to 1570 observed) and skips the controls and the server condition with that reason. Nothing changed for N of 3 or more.
+
 ## Policy for the stdlib's per-request growth on a long-running server
 
 CPython's per-request thread and `http.server` bookkeeping keep about 100 to 115 bytes per request (a bare stdlib server shows it at small N; about 2 to 5 bytes per request in the calibration runs at N=100, so most of it is cache filling). The UI is a local tool for one user; a page that stays open polls once per second only while a run is going. The worst case, 115 bytes per request with the page polling every second for 24 hours (86,400 requests), is about 10 MB; stopping and starting the UI clears it. It is not a leak of ours, nothing in the code works around it, and the gate does not count it (it measures the excess over the same stdlib server). If a deployment ever keeps the server up for weeks, the restart is the remedy.

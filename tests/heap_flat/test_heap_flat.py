@@ -51,6 +51,10 @@ MARGIN_SOURCE = ("calibrated margin 160 bytes per conversion at N >= 100 (3 runs
 MAX_GROWTH = SCIPY_NAMED_BYTES  # bytes per conversion; a leak smaller than this is not detectable by this gate
 
 
+needs_calibrated_n = pytest.mark.skipif(N < 100, reason="the margins are calibrated at N >= 100; run with HEAP_FLAT_N=100")
+needs_slope = pytest.mark.skipif(N < 3, reason="a single conversion gives no slope: N = 1 is a smoke run of the one-shot bound only")
+
+
 def heap_levels(fn, n, warmups=3):
     """Traced bytes at a quiescent point after each of ``n`` conversions (after ``warmups`` untraced ones: three, because SciPy's and NumPy's caches fill over the first conversions).
 
@@ -73,17 +77,29 @@ def heap_levels(fn, n, warmups=3):
     return list(buf)
 
 
+#: Fewer than three conversions give no slope. N = 1 is a smoke run: the one conversion after warm-up may keep this many
+#: bytes (observed 600 to 1570 bytes of cache filling); it makes no claim about small leaks. The gate is N = 100.
+ONE_SHOT_BYTES = 4096
+
+
 def growth_per_conversion(levels):
-    """Bytes kept per conversion: the slope over the second half of the conversions (cache filling is over by then)."""
-    mid = 1 + (len(levels) - 1) // 2
-    return (levels[-1] - levels[mid]) / (len(levels) - 1 - mid)
+    """Bytes kept per conversion: the slope over the second half of the conversions (cache filling is over by then).
+
+    With fewer than three conversions there is no slope: the bytes the conversions kept in all are returned.
+    """
+    n = len(levels) - 1
+    if n < 3:
+        return float(levels[-1] - levels[0])
+    mid = 1 + n // 2
+    return (levels[-1] - levels[mid]) / (n - mid)
 
 
 def assert_flat(levels, what):
     g = growth_per_conversion(levels)
     if os.environ.get("HEAP_FLAT_VERBOSE"):
         print(f"HEAP_FLAT {what}: {g:.1f} bytes per conversion over {len(levels) - 1} conversions")
-    assert g <= MAX_GROWTH, f"{what}: the heap grows {g:.0f} bytes per conversion (limit {MAX_GROWTH}); levels {levels[:6]} ..."
+    limit = MAX_GROWTH if len(levels) - 1 >= 3 else ONE_SHOT_BYTES
+    assert g <= limit, f"{what}: the heap grows {g:.0f} bytes per conversion (limit {limit}); levels {levels[:6]} ..."
     assert max(b - a for a, b in zip(levels, levels[1:], strict=False)) <= 64 * 1024, f"{what}: a conversion kept more than 64 KiB"
 
 
@@ -315,6 +331,7 @@ def _server_excess(files, tmp_path, leak=None):
     return ours - base, base, ours
 
 
+@needs_slope
 def test_server_handlers_keep_nothing_beyond_the_stdlib_baseline(files, tmp_path):
     excess, base, ours = _server_excess(files, tmp_path)
     assert excess <= SERVER_OVER_STDLIB, (f"our handlers keep {excess:.0f} bytes per request more than a bare stdlib server "
@@ -322,6 +339,7 @@ def test_server_handlers_keep_nothing_beyond_the_stdlib_baseline(files, tmp_path
 
 
 # ---------------------------------------------------------------------------- positive controls
+@needs_slope
 def test_positive_control_a_leak_per_conversion_fails_the_gate():
     """A deliberate leak of a few KiB per conversion must make ``assert_flat`` fail (and a flat function must pass)."""
     kept = []
@@ -331,6 +349,7 @@ def test_positive_control_a_leak_per_conversion_fails_the_gate():
     assert_flat(heap_levels(lambda: bytearray(4096), N), "negative control (no leak)")
 
 
+@needs_slope
 def test_positive_control_through_the_real_function(files, monkeypatch):
     """The same leak planted inside ``analyse_file``'s own path (a few KiB per file, one block left at the end)."""
     from dsd_measure import fileanalysis as fa
@@ -341,6 +360,7 @@ def test_positive_control_through_the_real_function(files, monkeypatch):
         assert_flat(heap_levels(_analyse(files / "good.dsf"), N), "analyse_file with a planted leak")
 
 
+@needs_slope
 def test_positive_control_a_leaking_handler_fails_the_server_gate(files, tmp_path, monkeypatch):
     """A handler that keeps 1 KiB per request (planted in the JSON answer) must fail the server gate."""
     from dsd_measure.webui import server as srvmod
@@ -349,9 +369,6 @@ def test_positive_control_a_leaking_handler_fails_the_server_gate(files, tmp_pat
     monkeypatch.setattr(srvmod.Handler, "_json", lambda self, code, obj: (kept.append(bytearray(1024)), real(self, code, obj))[1])
     excess, _, _ = _server_excess(files, tmp_path)
     assert excess > SERVER_OVER_STDLIB, f"the planted leak was not seen (excess {excess:.0f} bytes per request)"
-
-
-needs_calibrated_n = pytest.mark.skipif(N < 100, reason="the margins are calibrated at N >= 100; run with HEAP_FLAT_N=100")
 
 
 @needs_calibrated_n
