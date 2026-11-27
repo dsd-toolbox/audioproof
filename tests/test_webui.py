@@ -202,16 +202,17 @@ def test_dsdinfo_rejects_garbage(tmp_path):
 
 
 # ---- converters and suite text ----------------------------------------------------------
-def test_converters_only_from_detected_list(monkeypatch):
+def test_converters_only_from_detected_list():
+    from dsd_measure.adapters import PRESETS
     got = converters.detect(which=lambda exe: None)
     assert [c["id"] for c in got] == ["reference-decoder", "reference-modulator"]
-    got = converters.detect(which=lambda exe: f"/usr/bin/{exe}" if exe == "sox" else None)
-    assert [c["id"] for c in got][-1] == "sox-dsd"
-    monkeypatch.setattr(converters.shutil, "which", lambda exe: "/usr/bin/sox")
-    spec = converters.device_spec(got[-1])
-    import shlex
-    assert spec["adapter"] == "cli" and shlex.split(spec["command"])[0] == "sox" and isinstance(spec["command"], str)
-    assert "{input}" in shlex.split(spec["command"]) and "{output}" in shlex.split(spec["command"])
+    got = converters.detect(which=lambda exe: f"/usr/bin/{exe}")
+    assert [c["id"] for c in got][2:] == list(PRESETS)  # exactly the engine's presets, in its order
+    assert "sacd_extract" not in {c["id"] for c in got}  # an ISO extractor is not a converter
+    assert {"ffmpeg", "sox-dsd", "dsd2pcm"} <= {c["id"] for c in got}
+    for c in got[2:]:
+        spec = converters.device_spec(c)
+        assert spec == {"name": c["label"], "adapter": c["id"], "class": "A"}  # a preset by name; no command from the UI
 
 
 def test_suite_text_round_trips_through_toml():
@@ -529,14 +530,19 @@ def test_cli_port_is_range_checked(capsys):
     assert e.value.code == 2
 
 
-def test_tool_converters_are_named_not_located(monkeypatch):
-    got = converters.detect(which=lambda exe: f"/opt/tools/bin/{exe}" if exe == "sox" else None)
-    conv = next(c for c in got if c["id"] == "sox-dsd")
-    monkeypatch.setattr(converters.shutil, "which", lambda exe: "/opt/tools/bin/sox")  # on PATH: the name is enough
-    import shlex
-    assert shlex.split(converters.device_spec(conv)["command"])[0] == "sox"
-    monkeypatch.setattr(converters.shutil, "which", lambda exe: "/somewhere/else/sox")  # PATH would find another one
-    assert shlex.split(converters.device_spec(conv)["command"])[0] == "/opt/tools/bin/sox"
+def test_tool_converter_runs_through_the_engine_preset_without_a_path(tmp_path):
+    """The suite the worker writes names the preset only; the engine builds the adapter, and a report holds no program path."""
+    import tomllib
+
+    from dsd_measure.adapters import make_adapter
+    conv = next(c for c in converters.detect(which=lambda exe: f"/usr/bin/{exe}") if c["id"] == "sox-dsd")
+    spec = {"profile": "quick", "devices": [converters.device_spec(conv)]}
+    cfg = tomllib.loads(suite_text(spec))
+    dev = dict(cfg["device"][0])
+    assert dev == {"name": conv["label"], "adapter": "sox-dsd", "class": "A"}
+    a = make_adapter({**dev, "workdir": str(tmp_path / "work")}) if __import__("shutil").which("sox") else None
+    if a:
+        assert a.command.startswith("sox ") and "/" not in a.command.split()[0]
 
 
 # ---- runs: kill, limits, time, pruning --------------------------------------------------------
@@ -694,3 +700,13 @@ def test_two_runs_can_be_overlaid(srv_fr):
     assert c.req("GET", f"/api/compare/overlays?a={a}&b={a}")[0] == 404  # a run with itself is no comparison
     assert c.req("GET", f"/api/compare/overlays?a={a}&b=../..")[0] == 404
     assert Client(srv_fr, cookie=False).req("GET", f"/api/compare/overlays?a={a}&b={b}")[0] == 403
+
+
+def test_engine_user_messages_reach_the_run_log_but_no_traceback(tmp_path):
+    """A tool that cannot read the test files gives the engine's own sentence (what to do), not a traceback or a bare type name."""
+    from dsd_measure.errors import UserError
+    from dsd_measure.webui.worker import failure_line
+    line = failure_line(UserError("SoX: could not convert a 0.5 s test signal: no handler for file extension `dsf'"))
+    assert line.startswith("error: the measurement stopped: SoX: could not convert") and "Traceback" not in line
+    assert failure_line(RuntimeError("secret /home/u/x")) == "error: the measurement stopped (RuntimeError)"
+    assert "\n" not in failure_line(UserError("a\nb\n" + "x" * 1000)) and len(failure_line(UserError("x" * 1000))) < 450

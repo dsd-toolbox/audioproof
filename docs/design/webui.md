@@ -138,7 +138,7 @@ Read through the toolbox's own library, pysacd, not new parsing code. Status: no
 
 - Overlay plots in compare (needs the engine to persist plot arrays, for example as `.npz`, not pickles).
 - Dynamic range comparison of files (depends on the open question).
-- ffmpeg as a detected converter: needs a verified level convention before it is offered (the engine presets exist only for dsd2pcm, SoX and sacd_extract).
+- Converters come from the engine's own presets (FFmpeg, dsd2pcm, SoX), so the UI and `dsd-measure quick` agree; sacd_extract is not a converter and is never offered. A tool that cannot read the test files (for example a SoX without DSF support) stops the run with its message.
 - Packaging and installers (issue #2): the UI starts with one command and needs no extra files beyond the package data.
 - The report footer says "Made with dsd-measure"; the UI adds the "Measured with dsd-measure x.y.z" line itself. Moving it into the report is a small engine change.
 

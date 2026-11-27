@@ -82,11 +82,15 @@ def _kill_own_group():
     os._exit(1)
 
 
-def failure_line(exc):
-    """One fixed line for the run log: no traceback (it would show install paths), no path from a message."""
+def failure_line(exc, what="the measurement stopped"):
+    """One line for the run log: no traceback (it would show install paths). The engine's own user messages
+    (``UserError``: a tool that is missing or cannot read the test files, a bad name) and the parser's refusals
+    say what to do and are shown; any other error shows only its type."""
+    from ..errors import UserError
     from ..webui.dsdinfo import NotDsd
-    detail = f": {exc}" if isinstance(exc, NotDsd) else f" ({type(exc).__name__})"
-    return f"error: the file could not be analysed{detail}"
+    if isinstance(exc, (NotDsd, UserError)):
+        return f"error: {what}: " + " ".join(str(exc).split())[:400]
+    return f"error: {what} ({type(exc).__name__})"
 
 
 def main(argv):
@@ -100,7 +104,7 @@ def main(argv):
         if os.environ.get("DSD_MEASURE_UI_DEBUG"):  # for developers: the traceback (it shows install paths)
             import traceback
             traceback.print_exc()
-        print(failure_line(e) if spec.get("kind") == "files" else f"error: the measurement stopped ({type(e).__name__})",
+        print(failure_line(e, "the file could not be analysed" if spec.get("kind") == "files" else "the measurement stopped"),
               flush=True)
         return 1
 

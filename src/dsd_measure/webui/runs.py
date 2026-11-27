@@ -123,7 +123,7 @@ class Runs:
             rd = self.runs_dir / rid
             rd.mkdir(mode=0o700)
             for d in spec.get("devices", []):
-                if d.get("adapter") == "cli":
+                if d.get("adapter") != "reference":  # a converter program: its temporary files go in the run folder
                     d["workdir"] = str(rd / "work")
             (rd / "spec.json").write_text(json.dumps(spec))
             st = {"id": rid, "status": "running", "version": __version__, "created": time.time(), "steps": 0,
@@ -215,7 +215,8 @@ class Runs:
                 if not reps:
                     st["status"], st["error"] = "failed", "no report was written"
             else:
-                st["status"], st["error"] = "failed", f"measurement stopped (exit code {code})"
+                last = next((ln[7:] for ln in reversed(st["log"]) if ln.startswith("error: ")), None)
+                st["status"], st["error"] = "failed", last or f"measurement stopped (exit code {code})"
             st["steps"] = st["total"] if st["status"] == "done" else st["steps"]
             self._write_status(rid, st)
 

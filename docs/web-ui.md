@@ -20,7 +20,7 @@ Choose one with the tabs at the top (arrow keys work too).
 
 ### Compare converters / encoders
 
-Measures a converter or encoder with dsd-measure's own test signals. Pick one from the list (the built-in reference decoder and modulator, plus dsd2pcm, SoX and sacd_extract when they are installed), pick **Quick check** (minutes) or **Full analysis** (much longer) and press **Run measurement**. Progress is shown; **Cancel** stops the run. The report appears in the page, with **Save report (zip)**. Tick two earlier measurements and press **Compare the two selected** to see their figures side by side; the better figure in a row is marked, and a figure within 6 dB of the reference floor may be limited by the measurement. These figures are properties of the converter.
+Measures a converter or encoder with dsd-measure's own test signals. Pick one from the list (the built-in reference decoder and modulator, plus FFmpeg, dsd2pcm and SoX when they are installed; they run with the same settings as `dsd-measure quick ffmpeg` and the like. A tool that cannot read the test files stops the run with the tool's own message), pick **Quick check** (minutes) or **Full analysis** (much longer) and press **Run measurement**. Progress is shown; **Cancel** stops the run. The report appears in the page, with **Save report (zip)**. Tick two earlier measurements and press **Compare the two selected** to see their figures side by side; the better figure in a row is marked, and a figure within 6 dB of the reference floor may be limited by the measurement. These figures are properties of the converter.
 
 ### Compare two files
 

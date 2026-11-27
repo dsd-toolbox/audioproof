@@ -1,19 +1,17 @@
-"""Converters the UI offers: the built-in reference chain plus tools found on PATH.
+"""Converters the UI offers: the built-in reference chain plus the tools the engine has presets for, found on PATH.
 
-Only entries of this fixed table can be run, always as argument vectors. A request names an
-entry by id; no part of a command ever comes from the browser.
+The list is the engine's own ``adapters.PRESETS`` (so the UI and the command line agree, and a tool that is
+not a converter, such as ``sacd_extract``, is never offered). A request names an entry by id; no part of a
+command ever comes from the browser, and the engine runs a preset without a shell.
 """
 
 import os
 import shlex
 import shutil
 
-#: id -> (label, class, adapter spec). ``exe`` is replaced by the resolved path.
-_TOOLS = {
-    "dsd2pcm": ("dsd2pcm", "dsd2pcm", ["{exe}", "{input}", "-o", "{output}"]),
-    "sox-dsd": ("SoX", "sox", ["{exe}", "{input}", "-b", "32", "-e", "floating-point", "{output}", "rate", "-v", "352800"]),
-    "sacd_extract": ("sacd_extract", "sacd_extract", ["{exe}", "-i", "{input}", "-p", "-o", "{output}"]),
-}
+from ..adapters import PRESETS
+
+LABELS = {"ffmpeg": "FFmpeg", "dsd2pcm": "dsd2pcm", "sox-dsd": "SoX"}
 
 
 def detect(which=shutil.which):
@@ -22,11 +20,11 @@ def detect(which=shutil.which):
             "class": "A", "path": None},
            {"id": "reference-modulator", "label": "Reference modulator (PCM to DSD)", "kind": "reference",
             "class": "B", "path": None}]
-    for cid, (label, exe, _argv) in _TOOLS.items():
-        p = which(exe)
-        if p:
-            p = os.path.abspath(p)  # the worker runs in the run folder: a relative PATH entry must not follow it
-            out.append({"id": cid, "label": f"{label} (DSD to PCM)", "kind": "tool", "class": "A", "path": p})
+    for cid, command in PRESETS.items():
+        found = which(shlex.split(command)[0])
+        if found:
+            out.append({"id": cid, "label": f"{LABELS.get(cid, cid)} (DSD to PCM)", "kind": "tool", "class": "A",
+                        "path": os.path.abspath(found)})
     return out
 
 
@@ -37,9 +35,4 @@ def device_spec(conv):
         if conv["class"] == "A":
             spec["out_rate"] = 44100
         return spec
-    # the program is named, not located: reports then hold no path of the user's machine (the worker has the same PATH)
-    exe = os.path.basename(conv["path"])
-    prog = exe if os.path.abspath(shutil.which(exe) or "") == conv["path"] else conv["path"]
-    argv = [a.replace("{exe}", prog) for a in _TOOLS[conv["id"]][2]]
-    # one command string, split into words by the engine without a shell; each word is quoted, so a path with a space is one word
-    return {"name": conv["label"], "adapter": "cli", "class": "A", "command": shlex.join(argv)}
+    return {"name": conv["label"], "adapter": conv["id"], "class": "A"}  # the engine's preset: command, options, gain
