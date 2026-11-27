@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: gate-selftest-${{ github.ref }}
+  group: gate-selftest-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
