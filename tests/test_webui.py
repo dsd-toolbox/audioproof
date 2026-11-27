@@ -710,3 +710,34 @@ def test_engine_user_messages_reach_the_run_log_but_no_traceback(tmp_path):
     assert line.startswith("error: the measurement stopped: SoX: could not convert") and "Traceback" not in line
     assert failure_line(RuntimeError("secret /home/u/x")) == "error: the measurement stopped (RuntimeError)"
     assert "\n" not in failure_line(UserError("a\nb\n" + "x" * 1000)) and len(failure_line(UserError("x" * 1000))) < 450
+
+
+def test_pid_alive_never_signals_a_process_on_windows(monkeypatch):
+    """On Windows ``os.kill`` ends the process whatever the signal, so the liveness check must not call it there."""
+    import os
+
+    from dsd_measure.webui import server as srvmod
+
+    def boom(*a):
+        raise AssertionError("os.kill was called")
+    monkeypatch.setattr(os, "kill", boom)
+    monkeypatch.setattr(os, "name", "nt")
+    assert srvmod.pid_alive(os.getpid()) is True
+    # no ctypes.windll on this system: the answer is "alive" (unknown), and nothing is signalled
+    assert srvmod.pid_alive(2**22 + 1) is True
+
+
+def test_pid_alive_on_posix(monkeypatch):
+    import os
+    import subprocess
+    import sys
+
+    from dsd_measure.webui import server as srvmod
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        assert srvmod.pid_alive(p.pid) is True
+    finally:
+        p.kill()
+        p.wait()
+    assert srvmod.pid_alive(p.pid) is False  # reaped: no such process
+    assert srvmod.pid_alive(os.getpid()) is True

@@ -487,6 +487,37 @@ class Handler(BaseHTTPRequestHandler):
 MARKER = ".dsd-measure-ui"
 
 
+def pid_alive(pid):
+    """Is there a process with this id? When that cannot be told, say yes (nothing is deleted on a guess).
+
+    POSIX: signal 0. Windows: ``os.kill`` must NOT be used (any signal there ends the process), so the process is
+    opened and its exit code read.
+    """
+    if pid == os.getpid():
+        return True
+    if os.name == "nt":  # pragma: no cover - Windows
+        try:
+            import ctypes
+            k32 = ctypes.windll.kernel32
+            handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not handle:
+                return k32.GetLastError() != 87  # 87: invalid parameter, there is no such process
+            try:
+                code = ctypes.c_ulong()
+                return bool(k32.GetExitCodeProcess(handle, ctypes.byref(code))) and code.value == 259  # STILL_ACTIVE
+            finally:
+                k32.CloseHandle(handle)
+        except (AttributeError, OSError):
+            return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
 def prepare_data_dir(d):
     """Use ``d`` as the UI's folder: create it private, or accept one this program made earlier. Never take over
     (chmod, empty) a folder that holds something else, such as ``~/Music``. Uploads of dead servers are removed."""
@@ -503,13 +534,10 @@ def prepare_data_dir(d):
     for old in d.glob("uploads-*"):  # left by a server that is gone (killed), not by a live one
         try:
             pid = int(old.name.split("-")[1])
-            if pid != os.getpid():
-                os.kill(pid, 0)  # raises if no such process
-            continue  # alive (this process, or another one)
-        except PermissionError:
-            continue  # exists, owned by someone else: alive
-        except (ValueError, IndexError, ProcessLookupError):
-            pass
+        except (ValueError, IndexError):
+            pid = None
+        if pid is not None and pid_alive(pid):
+            continue
         shutil.rmtree(old, ignore_errors=True)
 
 
