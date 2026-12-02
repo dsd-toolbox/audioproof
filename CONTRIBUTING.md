@@ -8,10 +8,10 @@ Bug reports, new adapters and new measurements are welcome. Please open an issue
 ```sh
 python3 -m venv .venv
 .venv/bin/pip install -e '.[dev]'
-PYTHON=.venv/bin/python scripts/ci.sh
+PYTHON=.venv/bin/python make check
 ```
 
-`scripts/ci.sh` runs the lint (ruff) and the tests under a memory cap when `systemd-run` exists. The same checks run on GitHub in `.github/workflows/ci.yml` (Python 3.11 and 3.13).
+`make check` (which `scripts/ci.sh` calls) runs the lint (ruff) and the tests under a memory cap when `systemd-run` exists. The same checks run on GitHub in `.github/workflows/ci.yml` (Python 3.11 and 3.13).
 
 ## Rules
 

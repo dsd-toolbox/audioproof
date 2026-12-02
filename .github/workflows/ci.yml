@@ -34,7 +34,7 @@ jobs:
         env:
           PRIVATE_NAMES: ${{ vars.PRIVATE_NAMES }}
         run: sh scripts/audit-public.sh
-      - name: Lint
-        run: python -m ruff check src tests
+      - name: Check (lint and fast tests)
+        run: make check PYTHON=python
       - name: Test
         run: python -m pytest -q tests

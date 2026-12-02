@@ -3,10 +3,11 @@
 Facts taken from this repository's own CONTRIBUTING.md; read it first.
 
 ## Build and test
+Before every push run `make check`. CI also runs the full test suite including slow tests, the public-text audit, the candidate gate and the docs audit.
 ```
-PYTHON=.venv/bin/python scripts/ci.sh
+make check                       # PYTHON=.venv/bin/python make check to pick the interpreter
 ```
-`scripts/ci.sh` runs ruff and the tests under a memory cap when `systemd-run` exists. Update the README and `docs/` in the same pull request.
+`make check` runs ruff and the fast tests (not marked slow) under a memory cap when `systemd-run` exists; `scripts/ci.sh` just calls it. Update the README and `docs/` in the same pull request.
 
 ## Quality gates and where they run
 Per change: `.forgejo/workflows/ci.yml` on the lab runners. Before a release: `.forgejo/workflows/candidate-gate.yml` on a `v*-rc*` tag (the tag job makes it); `candidate-gate / verdict` must be green for the exact tagged commit. The plan is docs/release-test-plan.md; what the lab cannot run is in docs/lab-ci.md.
