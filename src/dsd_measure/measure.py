@@ -298,8 +298,13 @@ def measure_device(adapter, profile="quick", in_rate=88200, log=None, only=None,
         _design("levels_peak", M["tone_peak"])
         M["gain_error_db"] = ref["error_db"]
         low = min(rows, key=lambda r: abs(r["level_dbfs"] - (REF_DBFS - 60)))
-        seg60 = _tail(y[int(marks[rows.index(low)][1] * scale) : int(marks[rows.index(low)][2] * scale)], n)
-        M["dynamic_range"] = an.dynamic_range(seg60, fs, f_tone, n)
+        seg60 = y[int(marks[rows.index(low)][1] * scale) : int(marks[rows.index(low)][2] * scale)]
+        M["dynamic_range"] = an.dynamic_range_windows(seg60, fs, f_tone, n)
+        if M["dynamic_range"]["dr_spread_flag"]:
+            res["notes"].append(
+                f"The -60 dB step gave dynamic-range figures that differ by {M['dynamic_range']['dr_spread_db']:.1f} dB "
+                "between windows of one run (A-weighted). The device's low-level noise may depend on its recent "
+                "history, so a single figure can differ between runs; the headline is the last window.")
         # walk down from the top and stop at the first level that is out: a pass below a failure
         # (noise happening to line up) does not count
         lowest = None

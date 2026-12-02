@@ -4,6 +4,10 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
+### Added
+
+- Dynamic range is read over up to three non-overlapping windows of the -60 dB step. `dynamic_range.dr_a_windows_db` and `dr_spread_db` give the figures and their spread; above 1 dB a note in the report says the noise may depend on the device's recent history. The headline figure is unchanged (the last window). Refs the twin of GitHub issue 8.
+
 ## 0.1.3 - 2026-11-25
 
 A faster run, the release gate as a step for GitHub Actions, and fixes to the null test, the long records of the full profile and class B devices fed at 48 kHz-family rates. The faster interpolator changes the reference modulator's bitstream, so every figure read at the noise floor is a new draw from the same distribution (see Changed).
