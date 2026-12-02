@@ -83,6 +83,8 @@ A tool that writes integer PCM adds rounding noise whatever its decoder does. At
 
 Pick the class. A DSD to PCM converter (class A) is given DSD files made by the reference modulator and its PCM output is analysed. A PCM to DSD modulator (class B) is given PCM files and its DSD output is decoded by the reference decoder and analysed.
 
+A DSD to DSD converter (class C, DSD rate conversion such as DSD64 to DSD256) is set up in a suite file with `class = "C"` and `target_rate` (the DSD rate it writes; default 11289600). Its input is the same DSD a class A device gets, and its DSD output is decoded by the reference decoder and analysed with the class A tests. For class C the extra test `rate_null` runs the 32-tone multitone through the device and through the reference converter (reference decoder, then reference modulator at `target_rate`), aligns both decoded outputs in delay and gain, subtracts them and reports the residual from 20 Hz to 20 kHz. The residual includes the in-band noise of both modulators, so it cannot fall below those two noise floors. `adapter = "reference"` measures the built-in converter; `adapter = "cli"` with `command = "tool {input} {output}"` measures a tool that reads and writes DSF files. `quick --class C`, `signals --class C` and the `import` adapter do not support class C yet.
+
 Any command-line tool works through a template with `{input}` and `{output}`:
 
 <!-- docs-run: skip="needs dsd2pcm installed" -->

@@ -153,7 +153,7 @@ def reference_floor(dsd_rate=2822400, in_rate=88200):
 
 def limit_for(klass, floor):
     """The floor that limits a device of this class."""
-    return floor["chain"] if klass == "A" else floor["decoder_alone"]
+    return floor["chain"] if klass in ("A", "C") else floor["decoder_alone"]
 
 
 def flags(klass, M):

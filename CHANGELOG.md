@@ -4,6 +4,10 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
+### Added
+
+- Class C, a device with DSD in and DSD out (DSD rate conversion, for example DSD64 to DSD256). Set `class = "C"` in a `[[device]]` table with `target_rate` (default 11289600, DSD256). `adapter = "reference"` is the built-in reference rate converter; `adapter = "cli"` with a `command` containing `{input}` and `{output}` (both DSF files) measures a tool. The device is fed the DSD that class A devices get; its DSD output is decoded by the reference decoder and analysed with the class A tests. The new test `rate_null` runs the 32-tone multitone through the device and through the reference converter, aligns the two decoded outputs in delay and gain and reports the residual in 20 Hz to 20 kHz. Not yet available: `quick --class C`, `signals --class C` and the `import` adapter for class C.
+
 ## 0.1.3 - 2026-11-25
 
 A faster run, the release gate as a step for GitHub Actions, and fixes to the null test, the long records of the full profile and class B devices fed at 48 kHz-family rates. The faster interpolator changes the reference modulator's bitstream, so every figure read at the noise floor is a new draw from the same distribution (see Changed).

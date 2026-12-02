@@ -841,7 +841,7 @@ def comparison_conclusions(entries):
         for n, M, d in entries:
             groups.setdefault(M.get("device_class", (d or {}).get("class", "A")), []).append((n, M))
         if len(groups) > 1:
-            kinds = {"A": "DSD to PCM converter", "B": "PCM to DSD modulator"}
+            kinds = {"A": "DSD to PCM converter", "B": "PCM to DSD modulator", "C": "DSD to DSD rate converter"}
             ev = [_ev("device_class", "class", k, n) for k, g in groups.items() for n, _ in g]
             desc = _join([f"{n} is a {kinds.get(k, k)}" for k, g in groups.items() for n, _ in g])
             out.append(_c("cmp-classes", "not-comparable", f"Different jobs: {desc}. Converters and modulators are not "
