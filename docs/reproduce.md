@@ -6,7 +6,7 @@ What it takes to get a published figure again, and what is checked for you.
 
 ## What is pinned
 
-- **Python dependencies.** `requirements.lock` holds NumPy, SciPy, matplotlib and their dependencies with the SHA-256 of every wheel, for Python 3.11 and newer on every platform. Install with `pip install --require-hashes -r requirements.lock` and then `pip install --no-deps .`.
+- **Python dependencies.** `requirements.lock` holds NumPy, SciPy, matplotlib and their dependencies with the SHA-256 of every wheel, for Python 3.11 and newer on every platform. Install with `pip install --require-hashes -r requirements.lock` and then `pip install --no-deps .`. The build of dsd-measure itself downloads its build backend (setuptools 77 or newer) without a pin or hash; that one download is not locked.
 - **The base image.** `containers/dsd-measure/Containerfile` starts from a Fedora 43 image named by digest and installs from the lock. A published comparison names the digest of the image it ran in.
 - **The test signals.** `stimuli.sha256` lists the SHA-256 of every file of the quick profile's signal set (the WAV files that go to a class B device and the DSF files the reference modulator makes for a class A device), with the versions and the machine that made it.
 
@@ -43,7 +43,7 @@ The competitor tools are pinned in their own images ([Reference tools](reference
 
 ## Limits
 
-The image digest of a rebuilt image changes with the build date; what is pinned is its inputs. Hashes of device outputs are in `provenance.json`; the outputs themselves are only kept if you ask. This page does not claim that any figure is the same on any machine.
+The image digest of a rebuilt image changes with the build date; what is pinned is its inputs. Hashes of device outputs are in `provenance.json`; the outputs themselves are only kept if you ask. The image's `gcc`, `python3` and `python3-devel` come from dnf and are not version-pinned. This page does not claim that any figure is the same on any machine.
 
 ## See also
 
