@@ -23,12 +23,12 @@ from .measure import PROFILE_TESTS, PROFILES, rate_name
 #: The device's own run time is on top of this; each extra DSD rate adds ``RATE_S``.
 SECONDS = {
     "quick": {
-        "A": {'reference_floor': 8, 'levels': 7, 'thdn_freq': 2, 'frequency_response': 5, 'impulse': 1, 'noise': 1, 'imd': 1, 'multitone': 3, 'tone_15k': 0, 'jtest': 4, 'polarity': 0, 'stability': 0, 'crosstalk': 5, 'imd_sweep': 5, 'alias_tones': 3, 'overload': 1, 'rate_table': 0},
-        "B": {'reference_floor': 8, 'levels': 8, 'thdn_freq': 2, 'frequency_response': 9, 'impulse': 2, 'noise': 4, 'imd': 1, 'multitone': 4, 'tone_15k': 0, 'jtest': 4, 'polarity': 0, 'stability': 5, 'crosstalk': 6, 'imd_sweep': 7, 'alias_tones': 0, 'overload': 1, 'rate_table': 0},
+        "A": {'reference_floor': 8, 'levels': 7, 'thdn_freq': 2, 'frequency_response': 5, 'impulse': 1, 'noise': 1, 'imd': 1, 'multitone': 3, 'tone_15k': 0, 'jtest': 4, 'polarity': 0, 'stability': 0, 'crosstalk': 5, 'imd_sweep': 5, 'alias_tones': 3, 'image_rejection': 0, 'overload': 1, 'rate_table': 0},
+        "B": {'reference_floor': 8, 'levels': 8, 'thdn_freq': 2, 'frequency_response': 9, 'impulse': 2, 'noise': 4, 'imd': 1, 'multitone': 4, 'tone_15k': 0, 'jtest': 4, 'polarity': 0, 'stability': 5, 'crosstalk': 6, 'imd_sweep': 7, 'alias_tones': 0, 'image_rejection': 3, 'overload': 1, 'rate_table': 0},
     },
     "full": {
-        "A": {'reference_floor': 8, 'levels': 20, 'thdn_freq': 3, 'frequency_response': 9, 'impulse': 1, 'noise': 3, 'imd': 1, 'multitone': 5, 'tone_15k': 1, 'jtest': 8, 'polarity': 0, 'stability': 0, 'crosstalk': 7, 'imd_sweep': 9, 'alias_tones': 3, 'overload': 1, 'rate_table': 0},
-        "B": {'reference_floor': 8, 'levels': 23, 'thdn_freq': 4, 'frequency_response': 13, 'impulse': 2, 'noise': 10, 'imd': 2, 'multitone': 7, 'tone_15k': 1, 'jtest': 9, 'polarity': 0, 'stability': 52, 'crosstalk': 8, 'imd_sweep': 11, 'alias_tones': 0, 'overload': 1, 'rate_table': 0},
+        "A": {'reference_floor': 8, 'levels': 20, 'thdn_freq': 3, 'frequency_response': 9, 'impulse': 1, 'noise': 3, 'imd': 1, 'multitone': 5, 'tone_15k': 1, 'jtest': 8, 'polarity': 0, 'stability': 0, 'crosstalk': 7, 'imd_sweep': 9, 'alias_tones': 3, 'image_rejection': 0, 'overload': 1, 'rate_table': 0},
+        "B": {'reference_floor': 8, 'levels': 23, 'thdn_freq': 4, 'frequency_response': 13, 'impulse': 2, 'noise': 10, 'imd': 2, 'multitone': 7, 'tone_15k': 1, 'jtest': 9, 'polarity': 0, 'stability': 52, 'crosstalk': 8, 'imd_sweep': 11, 'alias_tones': 0, 'image_rejection': 3, 'overload': 1, 'rate_table': 0},
     },
 }
 
@@ -120,6 +120,11 @@ TESTS = {
         detail=lambda p, r: "tones 2 to 10 kHz above half the device's output rate (skipped at 352.8 kHz or more), 0 dB SACD",
         what="Tones too high for the device's output rate to carry.",
         why="A filter with a deep stopband removes them; otherwise they fold back into the 20 Hz to 20 kHz band as false tones."),
+    "image_rejection": _t(
+        klass="B", sig="tones just below the input Nyquist", level="0 dB SACD",
+        detail=lambda p, r: "tones at 80, 90, 95 and 99 % of half the input rate, read at the input rate minus the tone, at the device's DSD rate",
+        what="Tones close to the highest pitch the input can carry.",
+        why="The device's upsampling filter must remove the mirror image of each tone just above the input's limit; a weak filter leaves false high tones."),
     "overload": _t(
         klass="AB", sig="quiet tone with a loud burst", level="-60 dB SACD, burst at the peak",
         detail=lambda p, r: "1 kHz at -60 dB SACD with a 50 ms burst at the peak level (class B: digital full scale)",
