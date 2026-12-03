@@ -29,6 +29,7 @@ The documentation index for dsd-measure, the deterministic measurement kit for D
 ## Internals
 
 - [Design](design.md): modules and decisions.
+- [Reconcile survey](internal/RECONCILE-SURVEY.md): the machine-made survey of open work.
 
 ## Project
 
