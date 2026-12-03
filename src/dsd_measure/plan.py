@@ -23,11 +23,11 @@ from .measure import PROFILE_TESTS, PROFILES, rate_name
 #: The device's own run time is on top of this; each extra DSD rate adds ``RATE_S``.
 SECONDS = {
     "quick": {
-        "A": {'reference_floor': 8, 'levels': 7, 'thdn_freq': 2, 'frequency_response': 5, 'impulse': 1, 'noise': 1, 'imd': 1, 'multitone': 3, 'tone_15k': 0, 'jtest': 4, 'polarity': 0, 'stability': 0, 'crosstalk': 5, 'imd_sweep': 5, 'alias_tones': 3, 'image_rejection': 0, 'overload': 1, 'rate_table': 0},
+        "A": {'reference_floor': 8, 'levels': 7, 'thdn_freq': 2, 'frequency_response': 5, 'impulse': 1, 'noise': 1, 'imd': 1, 'multitone': 3, 'tone_15k': 0, 'jtest': 4, 'polarity': 0, 'stability': 0, 'crosstalk': 5, 'imd_sweep': 5, 'alias_tones': 3, 'image_rejection': 0, 'overload': 1, 'rate_table': 0, 'rate_null': 6},
         "B": {'reference_floor': 8, 'levels': 8, 'thdn_freq': 2, 'frequency_response': 9, 'impulse': 2, 'noise': 4, 'imd': 1, 'multitone': 4, 'tone_15k': 0, 'jtest': 4, 'polarity': 0, 'stability': 5, 'crosstalk': 6, 'imd_sweep': 7, 'alias_tones': 0, 'image_rejection': 3, 'overload': 1, 'rate_table': 0},
     },
     "full": {
-        "A": {'reference_floor': 8, 'levels': 20, 'thdn_freq': 3, 'frequency_response': 9, 'impulse': 1, 'noise': 3, 'imd': 1, 'multitone': 5, 'tone_15k': 1, 'jtest': 8, 'polarity': 0, 'stability': 0, 'crosstalk': 7, 'imd_sweep': 9, 'alias_tones': 3, 'image_rejection': 0, 'overload': 1, 'rate_table': 0},
+        "A": {'reference_floor': 8, 'levels': 20, 'thdn_freq': 3, 'frequency_response': 9, 'impulse': 1, 'noise': 3, 'imd': 1, 'multitone': 5, 'tone_15k': 1, 'jtest': 8, 'polarity': 0, 'stability': 0, 'crosstalk': 7, 'imd_sweep': 9, 'alias_tones': 3, 'image_rejection': 0, 'overload': 1, 'rate_table': 0, 'rate_null': 10},
         "B": {'reference_floor': 8, 'levels': 23, 'thdn_freq': 4, 'frequency_response': 13, 'impulse': 2, 'noise': 10, 'imd': 2, 'multitone': 7, 'tone_15k': 1, 'jtest': 9, 'polarity': 0, 'stability': 52, 'crosstalk': 8, 'imd_sweep': 11, 'alias_tones': 0, 'image_rejection': 3, 'overload': 1, 'rate_table': 0},
     },
 }
