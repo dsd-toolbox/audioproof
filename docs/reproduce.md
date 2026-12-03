@@ -34,6 +34,7 @@ So the PCM signals are the same everywhere checked, and the reference modulator'
 
 ## Reproduce
 
+<!-- docs-run: skip="builds a container image with Podman" -->
 ```sh
 podman build -f containers/dsd-measure/Containerfile -t dsd-measure:local .
 podman run --rm dsd-measure:local stimuli --check /opt/dsd-measure/stimuli.sha256
