@@ -9,8 +9,8 @@ check: lint test
 lint:
 	@out=$$($(PYTHON) -m ruff check src tests 2>&1) && echo "lint: ok" || { echo "$$out"; echo "lint: FAILED"; exit 1; }
 
-# Fast tests only (not marked slow), under a memory cap when systemd-run exists.
+# Fast tests only (not marked slow), under a memory cap when a systemd user session works.
 test:
-	@if command -v systemd-run >/dev/null 2>&1; then \
+	@if command -v systemd-run >/dev/null 2>&1 && systemd-run --user --scope -q true >/dev/null 2>&1; then \
 	  run="systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0"; else run=""; fi; \
 	out=$$($$run $(PYTHON) -m pytest -q -m "not slow" tests 2>&1) && echo "test: ok ($$(echo "$$out" | tail -1))" || { echo "$$out"; echo "test: FAILED"; exit 1; }
