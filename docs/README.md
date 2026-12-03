@@ -34,6 +34,8 @@ The documentation index for dsd-measure, the deterministic measurement kit for D
 
 - [Roadmap](roadmap.md): what is planned and what has been done.
 - [Reconcile survey](internal/RECONCILE-SURVEY.md): the maintainers' working notes on branches and open work (machine-made).
+- [Reconcile decisions, December 2026](internal/reconcile-2026-12.md): what was decided about branches and repositories.
+- [Parked work](internal/parked-work.md): branches kept for later.
 - [Release test plan](release-test-plan.md): the repeatable checks that run before every release.
 - [Release](release.md): how a release is gated, tagged and audited.
 - [Lab CI](lab-ci.md): the same checks on the maintainer's own runners.
