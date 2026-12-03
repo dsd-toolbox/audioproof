@@ -169,7 +169,7 @@ def list_signals():
     out = ["Test signals made by dsd-measure. All are synthetic and deterministic; none is music.",
            "0 dB SACD is half of full modulation (-6.02 dBFS); +3.1 dB SACD is the loudest level (-2.92 dBFS).", ""]
     for name, t in TESTS.items():
-        who = {"AB": "both classes", "A": "class A only", "B": "class B only"}[t["klass"]]
+        who = {"AB": "both classes", "A": "class A only", "B": "class B only", "C": "class C only"}[t["klass"]]
         out.append(f"{name} ({who}): {t['sig']}, {t['level']}")
         out.append(f"    {t['what']} {t['why']}")
     out += ["", "'dsd-measure signals DIR [--class A|B]' writes every one of these as the file a run feeds the device "

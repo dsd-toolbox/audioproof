@@ -1,7 +1,8 @@
 """Class C: a device with DSD in and DSD out (rate conversion)."""
 
 from dsd_measure.adapters import RateConverter, make_adapter
-from dsd_measure.plan import TESTS, applies, device_facts, tests_for
+from dsd_measure import plan
+from dsd_measure.plan import TESTS, applies, device_facts
 
 
 def test_class_c_adapter_from_suite_table():
@@ -17,8 +18,8 @@ def test_class_c_runs_class_a_tests_and_its_own_null():
     for t in TESTS:
         if "A" in TESTS[t]["klass"]:
             assert applies(t, "C"), t
-    assert "stability" not in tests_for("C")  # a class B only test
-    assert "rate_null" in tests_for("C")
+    assert "stability" not in plan.tests_for("C")  # a class B only test
+    assert "rate_null" in plan.tests_for("C")
 
 
 def test_class_c_facts():
@@ -62,7 +63,7 @@ def test_class_c_conclusion_cites_the_chain_floor():
     floor = {"chain": _floor_entry(), "decoder_alone": {**_floor_entry(), "sinad_db": 50.0, "thdn_db": -50.0,
                                                           "thd_db": -50.0}, "margin_db": 6.0, "dsd_rate": 2822400}
     M = {"device_class": "C", "reference_floor": floor,
-         "tone_0dbsacd": {"sinad_db": 99.0, "thdn_db": -99.0, "thd_db": -99.0}}
+         "tone_0dbsacd": {"sinad_db": 99.0, "thdn_db": -99.0, "thd_db": -99.0, "thdn_a_db": -99.0}}
     assert limit_for("C", floor) is floor["chain"]
     assert "sinad" in flags("C", M)
     c = C._limits(M)
@@ -84,7 +85,7 @@ def test_class_c_command_summary_says_dsd_out():
     m = {"device": {"name": "conv", "class": "C", "kind": "DSD to DSD rate converter", "adapter": "cli",
                     "command": "conv a b", "command_template": "conv {input} {output}", "dsd_rate": 2822400,
                     "target_rate": 11289600},
-         "out_rate_hz": 352800, "in_rate_hz": 88200, "gain_db": 0, "floor": None}
+         "profile": "quick", "date": "2026-01-01", "generator": "test", "out_rate_hz": 352800, "in_rate_hz": 88200, "gain_db": 0, "floor": None}
     text = " ".join(t for _, t in measured_summary(m)[:1])
     assert "{output} the DSF the tool writes" in text
     assert "out: DSD at 11289600" in text and "decoded by the reference decoder" in text
