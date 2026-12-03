@@ -211,6 +211,29 @@ def dynamic_range(x, fs, f0, nfft=2**18, band=(20.0, 20000.0)):
     }
 
 
+DR_SPREAD_FLAG_DB = 1.0
+
+
+def dynamic_range_windows(x, fs, f0, nfft=2**18, max_windows=3, band=(20.0, 20000.0)):
+    """The -60 dB method over several non-overlapping windows of one stretch.
+
+    The last window (the one a single-window run uses) gives the headline figures; the others
+    show whether the noise depends on the device's recent history. ``dr_spread_db`` is the largest
+    difference of the A-weighted figure between windows and ``dr_spread_flag`` is set above
+    ``DR_SPREAD_FLAG_DB``. With room for one window only, the spread is None.
+    """
+    x = np.asarray(x)
+    k = int(max(1, min(max_windows, len(x) // nfft)))
+    wins = [x[len(x) - (i + 1) * nfft : len(x) - i * nfft] for i in range(k)] if len(x) >= nfft else [x]
+    rs = [dynamic_range(w, fs, f0, nfft, band) for w in wins]
+    out = dict(rs[0])
+    vals = [r["dr_a_db"] for r in rs[::-1]]  # in time order
+    out["dr_a_windows_db"] = vals
+    out["dr_spread_db"] = float(max(vals) - min(vals)) if len(vals) > 1 else None
+    out["dr_spread_flag"] = bool(out["dr_spread_db"] is not None and out["dr_spread_db"] > DR_SPREAD_FLAG_DB)
+    return out
+
+
 def noise_floor(x, fs, nfft=2**18, nseg=8, bands=((20, 20000), (20000, 40000), (40000, 96000))):
     """Noise in dBFS (rms, re a full-scale sine) over bands, A-weighted 20 Hz..20 kHz, and density.
 
