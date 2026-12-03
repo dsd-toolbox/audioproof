@@ -4,6 +4,7 @@ Facts taken from this repository's own CONTRIBUTING.md; read it first.
 
 ## Build and test
 Before every push run `make check`. CI also runs the full test suite including slow tests, the public-text audit, the candidate gate and the docs audit.
+<!-- docs-run: skip="needs a development checkout with the Makefile and a Python environment" -->
 ```
 make check                       # PYTHON=.venv/bin/python make check to pick the interpreter
 ```
