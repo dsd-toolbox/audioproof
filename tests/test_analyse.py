@@ -230,3 +230,19 @@ def test_standard_multitone_matches_definition():
     assert 20 * np.log10(np.max(np.abs(x))) == pytest.approx(REF_DBFS, abs=1e-6)
     r = an.multitone_metrics(np.tile(x, 2), 352800, 2**20, bins, nseg=2)
     assert r["headline"]["distortion_free_range_db"] > 200
+
+
+def test_dynamic_range_windows_flags_history_dependent_noise():
+    rng = np.random.default_rng(5)
+    f0 = sg.coherent_freq(1000, FS, NFFT)
+    tone = sg.sine(f0, -66.0206, FS, 3 * NFFT)
+    quiet = 1e-5 * rng.standard_normal(3 * NFFT)
+    steady = an.dynamic_range_windows(tone + quiet, FS, f0, NFFT)
+    assert len(steady["dr_a_windows_db"]) == 3 and not steady["dr_spread_flag"]
+    noisy = quiet.copy()
+    noisy[:NFFT] *= 4  # first window 12 dB noisier
+    r = an.dynamic_range_windows(tone + noisy, FS, f0, NFFT)
+    assert r["dr_spread_flag"] and r["dr_spread_db"] > 6
+    assert r["dr_a_db"] == pytest.approx(steady["dr_a_db"], abs=0.01)  # headline is the last window
+    one = an.dynamic_range_windows((tone + quiet)[:NFFT], FS, f0, NFFT)
+    assert one["dr_spread_db"] is None and not one["dr_spread_flag"]

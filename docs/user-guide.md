@@ -205,7 +205,7 @@ Some terms:
 
 - **Reference floor**: what the measurement itself cannot see below. A figure marked "at the reference floor" is within 6 dB of it and may be limited by the tool, not the device. At DSD64 the floor is about -147 dB THD+N; use `dsd_rate = 5644800` for class A devices that accept DSD128 and the floor drops to about -176 dB.
 - **SINAD** and **THD+N**: how far everything that is not the 1 kHz tone is below it, in dB.
-- **Dynamic range**: the noise floor measured with a quiet -60 dB tone, a -60 dB-method figure referred to 0 dB SACD, not the AES17 dynamic range.
+- **Dynamic range**: the noise floor measured with a quiet -60 dB tone, a -60 dB-method figure referred to 0 dB SACD, not the AES17 dynamic range. It is read over up to three windows of the step (fewer in the quick profile); if they differ by more than 1 dB a note says so, because some devices settle into different idle noise states.
 - **Multitone distortion-free range**: the range between the tones and the highest residual with 32 tones at once.
 - **Ultrasonic noise** (modulators): the shaped noise above 20 kHz; the level is reported, with no verdict.
 

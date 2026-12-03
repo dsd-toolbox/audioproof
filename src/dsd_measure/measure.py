@@ -298,8 +298,13 @@ def measure_device(adapter, profile="quick", in_rate=88200, log=None, only=None,
         _design("levels_peak", M["tone_peak"])
         M["gain_error_db"] = ref["error_db"]
         low = min(rows, key=lambda r: abs(r["level_dbfs"] - (REF_DBFS - 60)))
-        seg60 = _tail(y[int(marks[rows.index(low)][1] * scale) : int(marks[rows.index(low)][2] * scale)], n)
-        M["dynamic_range"] = an.dynamic_range(seg60, fs, f_tone, n)
+        seg60 = y[int(marks[rows.index(low)][1] * scale) : int(marks[rows.index(low)][2] * scale)]
+        M["dynamic_range"] = an.dynamic_range_windows(seg60, fs, f_tone, n)
+        if M["dynamic_range"]["dr_spread_flag"]:
+            res["notes"].append(
+                f"The -60 dB step gave dynamic-range figures that differ by {M['dynamic_range']['dr_spread_db']:.1f} dB "
+                "between windows of one run (A-weighted). The device's low-level noise may depend on its recent "
+                "history, so a single figure can differ between runs; the headline is the last window.")
         # walk down from the top and stop at the first level that is out: a pass below a failure
         # (noise happening to line up) does not count
         lowest = None
@@ -771,6 +776,43 @@ def measure_device(adapter, profile="quick", in_rate=88200, log=None, only=None,
                             "worst_image_hz": worst["alias_hz"], "rows": rows,
                             "note": "image level relative to the input tone; includes the device noise floor"}
 
+    # ---------------------------------------------------------------- image rejection (class B)
+    def image_rejection():
+        if A:
+            res["not_run"]["image_rejection"] = "class B only (class A devices have the alias tones)"
+            return
+        if 0.6 * in_rate >= 0.4 * REF_FS:  # the farthest image, of the 80 % tone, must lie inside the decoder's flat band
+            res["not_run"]["image_rejection"] = (f"input rate {in_rate / 1000:g} kHz: its images lie above the "
+                                                 "reference decoder's analysis band")
+            return
+        nyq = in_rate / 2
+        # A PCM input cannot carry a tone above its Nyquist frequency, so the device's upsampler is
+        # probed with tones just below it: each leaves an image at the input rate minus the tone,
+        # just above Nyquist, that the device's interpolation filter has to remove.
+        tones = []
+        for frac in (0.80, 0.90, 0.95, 0.99):
+            fc = sg.coherent_freq(frac * nyq, REF_FS, REF_NFFT)
+            if fc < nyq and fc not in tones:
+                tones.append(fc)
+        rows = []
+        ref_rms = REF_DBFS - 3.0103
+        for ft in tones:
+            y, fs, _ = ch.run(sg.sine(ft, REF_DBFS, in_rate, int(2.2 * in_rate)), f"image_{int(ft)}")
+            n = nfft_for(fs)
+            p = an.power_spectrum(_tail(y, n), n)
+            f = an.freqs(n, fs)
+            i = an.tone_bin(in_rate - ft, n, fs)
+            rows.append({"tone_hz": float(ft), "image_hz": float(f[i]),
+                         "image_db": float(an.db(an.lobe_power(p, i)) - ref_rms)})
+        worst = max(rows, key=lambda r: r["image_db"])
+        P["image_rejection"] = {"tone": [r["tone_hz"] for r in rows], "image_db": [r["image_db"] for r in rows], "nyquist": nyq}
+        M["image_rejection"] = {"input_rate": float(in_rate), "output_rate": float(adapter.dsd_rate),
+                                "output_rate_name": rate_name(adapter.dsd_rate),
+                                "worst_image_db": worst["image_db"], "worst_tone_hz": worst["tone_hz"],
+                                "worst_image_hz": worst["image_hz"], "rows": rows,
+                                "note": ("image level relative to the input tone, read at the input rate minus the tone; "
+                                         "includes the device's own noise floor, so it is an upper bound on the image")}
+
     # ---------------------------------------------------------------- overload recovery (test 18)
     def overload():
         f0 = sg.coherent_freq(1000, REF_FS, REF_NFFT)
@@ -857,7 +899,7 @@ def measure_device(adapter, profile="quick", in_rate=88200, log=None, only=None,
     steps = (("reference_floor", floor), ("levels", levels), ("thdn_freq", thdn_freq), ("frequency_response", fr), ("impulse", impulse), ("noise", noise),
              ("imd", imd), ("multitone", multitone), ("tone_15k", tone15), ("jtest", jtest),
              ("polarity", polarity), ("stability", stability), ("crosstalk", crosstalk),
-             ("imd_sweep", imd_sweep), ("alias_tones", alias_tones), ("overload", overload),
+             ("imd_sweep", imd_sweep), ("alias_tones", alias_tones), ("image_rejection", image_rejection), ("overload", overload),
              ("rate_table", rate_table))
     from .plan import SECONDS
     prog["order"] = [n for n, _ in steps if not only or n in only]

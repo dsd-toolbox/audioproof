@@ -29,12 +29,16 @@ The documentation index for dsd-measure, the deterministic measurement kit for D
 ## Internals
 
 - [Design](design.md): modules and decisions.
+- [Reconcile survey](internal/RECONCILE-SURVEY.md): the machine-made survey of open work.
+- [Reconcile decisions, December 2026](internal/reconcile-2026-12.md): what was decided about branches and repositories.
+- [Parked work](internal/parked-work.md): branches kept for later.
 
 ## Project
 
 - [Roadmap](roadmap.md): what is planned and what has been done.
 - [Release test plan](release-test-plan.md): the repeatable checks that run before every release.
 - [Release](release.md): how a release is gated, tagged and audited.
+- [Lab CI](lab-ci.md): the same checks on the maintainer's own runners.
 - [Changelog](../CHANGELOG.md), [contributing](../CONTRIBUTING.md) and [security](../SECURITY.md).
 
 ## See also
