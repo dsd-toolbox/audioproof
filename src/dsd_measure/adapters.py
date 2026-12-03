@@ -690,6 +690,12 @@ def make_adapter(spec):
         if kind not in ("reference", "cli", "rate-converter"):
             raise UserError("a class C device (DSD in, DSD out) is the built-in reference converter or a command: "
                             "adapter = \"reference\" or \"cli\" with a command that reads a DSF file and writes a DSF file")
+        if kind == "cli" and not spec.get("command"):
+            raise UserError("a class C device with adapter = \"cli\" needs a command (reading a DSF file, writing a DSF file); "
+                            "without one, use adapter = \"reference\" for the built-in reference converter")
+        if kind == "reference" and spec.get("command"):
+            raise UserError("a class C device with a command must say adapter = \"cli\"; adapter = \"reference\" "
+                            "is the built-in reference converter and takes no command")
         return RateConverter(name, **spec)
     if kind == "reference":
         return Reference(name, klass=klass, **spec)

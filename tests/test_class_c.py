@@ -33,3 +33,59 @@ def test_class_c_command_needs_dsf_output(tmp_path):
     import pytest
     with pytest.raises(RuntimeError, match="wrote no file"):
         a.dsd_to_dsd(np.ones(64, dtype=np.int8), 2822400)
+
+
+def test_class_c_cli_needs_a_command():
+    import pytest
+
+    from dsd_measure.errors import UserError
+    with pytest.raises(UserError, match="needs a command"):
+        make_adapter({"class": "C", "name": "conv", "adapter": "cli"})
+
+
+def test_class_c_reference_refuses_a_command():
+    import pytest
+
+    from dsd_measure.errors import UserError
+    with pytest.raises(UserError, match="adapter = \"cli\""):
+        make_adapter({"class": "C", "name": "conv", "adapter": "reference", "command": "conv {input} {output}"})
+
+
+def _floor_entry():
+    return {"thdn_db": -100.0, "thd_db": -100.0, "sinad_db": 100.0, "dr_a_db": 120.0, "noise_a_dbfs": -120.0,
+            "thdn_a_db": -100.0}
+
+
+def test_class_c_conclusion_cites_the_chain_floor():
+    from dsd_measure import conclusions as C
+    from dsd_measure.floor import flags, limit_for
+    floor = {"chain": _floor_entry(), "decoder_alone": {**_floor_entry(), "sinad_db": 50.0, "thdn_db": -50.0,
+                                                          "thd_db": -50.0}, "margin_db": 6.0, "dsd_rate": 2822400}
+    M = {"device_class": "C", "reference_floor": floor,
+         "tone_0dbsacd": {"sinad_db": 99.0, "thdn_db": -99.0, "thd_db": -99.0}}
+    assert limit_for("C", floor) is floor["chain"]
+    assert "sinad" in flags("C", M)
+    c = C._limits(M)
+    paths = [e["metric"] for e in c["evidence"]]
+    assert any(p.startswith("reference_floor.chain.") for p in paths)
+    assert not any(p.startswith("reference_floor.decoder_alone.") for p in paths)
+
+
+def test_class_c_tone_peak_uses_the_design_floor():
+    from dsd_measure.floor import flags
+    ch = _floor_entry()
+    floor = {"chain": ch, "decoder_alone": {**ch, "peak": {"sinad_db": 10.0}}, "margin_db": 6.0}
+    M = {"reference_floor": floor, "tone_peak": {"sinad_db": 95.0, "design_floor": {"sinad_db": 96.0}}}
+    assert "peak_sinad" in flags("C", M)
+
+
+def test_class_c_command_summary_says_dsd_out():
+    from dsd_measure.plan import measured_summary
+    m = {"device": {"name": "conv", "class": "C", "kind": "DSD to DSD rate converter", "adapter": "cli",
+                    "command": "conv a b", "command_template": "conv {input} {output}", "dsd_rate": 2822400,
+                    "target_rate": 11289600},
+         "out_rate_hz": 352800, "in_rate_hz": 88200, "gain_db": 0, "floor": None}
+    text = " ".join(t for _, t in measured_summary(m)[:1])
+    assert "{output} the DSF the tool writes" in text
+    assert "out: DSD at 11289600" in text and "decoded by the reference decoder" in text
+    assert "WAV the tool writes" not in text

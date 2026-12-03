@@ -299,7 +299,7 @@ def plan_text(suite_path, out=None, profile=None, only=None, source=None):
         t_est = estimate_s(profile, a.klass, tl, len(a.rates))
         total += t_est
         L += [f"Device {n}: {a.name}",
-              f"  class {a.klass}: {fa['kind']}",
+              f"  class {fa['class']}: {fa['kind']}",
               f"  adapter: {a.kind}" + (f", gain applied to its output: {a.gain_db:+g} dB" if a.gain_db else ", no gain applied"),
               f"  command (example for the 1 kHz tone; the file names are made up here, the run makes its own): {fa['command']}",
               f"  fed with: {fed}",
@@ -374,13 +374,17 @@ def measured_summary(m):
     """The few visible lines of "What was measured": (label, text) pairs."""
     d = m["device"]
     out_rate = f"{m['out_rate_hz']} Hz" if m.get("out_rate_hz") else "its own rate"
-    if d["class"] in ("A", "C"):
+    if d["class"] == "C":
+        io = (f"in: DSD {d['dsd_rate']} Hz, 1 bit; out: DSD at {d.get('target_rate')} Hz, 1 bit, "
+              f"decoded by the reference decoder to PCM at {out_rate}")
+    elif d["class"] == "A":
         io = f"in: DSD {d['dsd_rate']} Hz, 1 bit; out: PCM at {out_rate}"
     else:
         io = f"in: PCM {m['in_rate_hz']} Hz, 32-bit integer WAV; out: DSD at {out_rate}, 1 bit"
     files = ""
     if d.get("command_template"):
-        files = (" ({input} is the DSD file made for each test signal, {output} the WAV the tool writes)" if d["class"] in ("A", "C")
+        files = (" ({input} is the DSD file made for each test signal, {output} the DSF the tool writes)" if d["class"] == "C"
+                 else " ({input} is the DSD file made for each test signal, {output} the WAV the tool writes)" if d["class"] == "A"
                  else " ({input} is the WAV made for each test signal, {output} the DSF the tool writes)")
     gain = f"gain applied to its output: {m['gain_db']:+g} dB" if m["gain_db"] else "no gain applied"
     return [

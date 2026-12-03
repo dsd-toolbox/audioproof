@@ -179,7 +179,7 @@ def flags(klass, M):
         out.add("noise")
     pk = M.get("tone_peak")
     if pk:
-        fl_pk = pk.get("design_floor") if klass == "A" else lim.get("peak")
+        fl_pk = pk.get("design_floor") if klass in ("A", "C") else lim.get("peak")
         if fl_pk and pk["sinad_db"] >= fl_pk["sinad_db"] - MARGIN_DB:
             out.add("peak_sinad")
     mf = lim.get("metric_floors") or {}

@@ -397,7 +397,7 @@ def _limits(M):
         if flag in fl and group in ok:
             names.append(name)
             ev.append(_ev(path, f"{name}, this device", f"{lookup(M, path):.1f} {unit}"))
-            ev.append(_ev(f"reference_floor.{'chain' if k == 'A' else 'decoder_alone'}.{fkey}", f"{name}, reference floor",
+            ev.append(_ev(f"reference_floor.{'chain' if k in ('A', 'C') else 'decoder_alone'}.{fkey}", f"{name}, reference floor",
                           f"{lim[fkey]:.1f} {unit}"))
     if not names:
         return None
