@@ -113,7 +113,7 @@ dsd-measure signals null-source --only multitone
 dsd-measure null --source null-source/multitone.dsf --device reference@352800 --device reference@176400 -o null-report
 ```
 
-The first device is the baseline. The two devices are the same decoder at two output rates, so the difference is only the extra filtering at 176.4 kHz: `null-report/index.html` shows a null depth of more than 140 dB below 18 kHz, about 104 dB in the 18 to 20 kHz band (the common-rate resampler's edge) and the depth band "d100" (100 dB or more).
+The first device is the baseline. The two devices are the same decoder at two output rates, so the difference is only the extra filtering at 176.4 kHz: `null-report/index.html` shows a null depth of more than 140 dB below 18 kHz, about 104 dB in the 18 to 20 kHz band (the multitone holds only about -90 dBFS there, so the same small difference reads shallower; the resampler is not what limits it: the ceiling of the method for this pair of rates, measured on synthetic noise, is about 185 dB) and the depth band "d100" (100 dB or more).
 
 ## Docs checks
 

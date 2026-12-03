@@ -15,7 +15,14 @@ from pathlib import Path
 import numpy as np
 
 from .. import decode as _decode
-from ..adapters import PRESET_OPTS, PRESETS, run_checked, substitute, with_args  # noqa: E402  (one list of presets for run, quick and null)
+from ..adapters import (  # noqa: E402  (one list of presets for run, quick and null)
+    PRESET_OPTS,
+    PRESETS,
+    reject_non_converter,
+    run_checked,
+    substitute,
+    with_args,
+)
 from ..dsdstream import convert, sha256_path
 from ..errors import MissingTool, ToolFailed, UserError
 from ..outformat import audio_format
@@ -160,6 +167,7 @@ def from_suite_spec(spec):
         return ReferenceDevice(name, **spec)
     if kind == "cli":
         return FileDevice(name, **spec)
+    reject_non_converter(kind, name)
     if kind in PRESETS and "reftool" not in spec:
         cmd = with_args(spec.pop("command", PRESETS[kind]), spec.pop("args", ""))
         if "input_ext" not in spec:
@@ -177,7 +185,7 @@ def parse_device(text, suite_devices=None):
     """A device from a ``--device`` value.
 
     ``reference`` or ``reference@RATE``: the built-in decoder (default 352800 Hz).
-    A preset name (``ffmpeg``, ``dsd2pcm``, ``sox-dsd``, ``sacd_extract``): that tool with its standard command;
+    A preset name (``ffmpeg``, ``dsd2pcm``, ``sox-dsd``): that tool with its standard command;
     ``dsd2pcm:--filter pysacd`` adds arguments after the program name.
     ``NAME=COMMAND``: a command template with ``{input}`` and ``{output}``; start the command with
     ``dff:`` to give the tool a DFF file instead of a DSF file.
@@ -197,6 +205,7 @@ def parse_device(text, suite_devices=None):
         if spec.get("name") == t:
             return from_suite_spec(spec)
     name, _, args = t.partition(":")  # "dsd2pcm" or "dsd2pcm:--filter pysacd"
+    reject_non_converter(name)
     if name in PRESETS:
         return from_suite_spec({"adapter": name, "name": name if not args else f"{name} {args.strip()}", "args": args})
     raise UserError(f"unknown device {text!r}: use reference, reference@RATE, NAME=COMMAND (with {{input}} "

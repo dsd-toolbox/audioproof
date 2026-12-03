@@ -21,7 +21,7 @@ Conclusions cover the synthetic test signals and the software path measured here
 - **Device:** reference modulator: class B, PCM to DSD modulator, adapter reference. Run as: built-in (no external command). in: PCM 88200 Hz, 32-bit integer WAV; out: DSD at 2822400 Hz, 1 bit; no gain applied.
 - **Source signals:** Synthetic and deterministic test signals made by the toolkit (tones, two-tone pairs, multitone, J-Test, impulses; no music), fed to the device as PCM.
 - **Reference chain:** reference decoder alone at DSD64: THD+N -280.9 dB, dynamic range (A) 342.1 dB. A device figure within 6 dB of it is marked as limited by the measurement.
-- **Profile and date:** full, 2026-11-24, dsd-measure 0.1.3, reference chain 2.
+- **Profile and date:** full, 2026-11-25, dsd-measure 0.1.4, reference chain 2.
 
 > Levels: dBFS is relative to PCM full scale. 0 dB SACD is the reference tone level, 50 % modulation, -6.02 dBFS; noise in dBFS is referred to the rms of a full-scale sine, as in AES17. Distortion and noise figures are in dB below the 1 kHz tone unless they say dBFS. Bandwidth 20 Hz to 20 kHz, unweighted unless marked A-weighted. SINAD is THD+N turned positive. Because the tone is 6 dB below full scale, a noise-limited device would read about 6 dB higher at full scale; compare reports made at the same level. These are not AES17 measurements: only the 20 kHz band edge and the dBFS convention follow it; the tone (1 kHz, not 997 Hz), the weighting (A, not CCIR-RMS), the notch, the level and the dither differ (docs/methodology-limits.md).
 
@@ -39,7 +39,7 @@ Conclusions cover the synthetic test signals and the software path measured here
 | Integrated 20-40 / 40-96 kHz | -79 / -35 dBFS |
 | IMD SMPTE 60 Hz + 7 kHz, 0 dB SACD | -143.9 dB |
 | IMD CCIF 19 + 20 kHz | -133.3 dB |
-| IMD sweep, worst CCIF / SMPTE | -134.6 / -93.1 dB |
+| IMD sweep, highest CCIF / SMPTE figure | -134.6 / -93.1 dB |
 | Multitone distortion-free range | 154.5 dB |
 | Crosstalk, worst of 1 and 10 kHz | -179 dB |
 | Channel gain difference | +0.0000 dB, phase -0.000 deg |
@@ -69,9 +69,9 @@ Plots: see `plots/`. Raw numbers: `results.csv`, `results.json`.
 - **overload**: After a 50 ms burst above the working range a quiet tone is back to its normal noise level within about 10 ms.
 - **imd_smpte**: Mixing bass and treble creates under 0.0001 percent unwanted tones (SMPTE test).
 - **imd_ccif**: Two very high tones leave under 0.0001 percent unwanted tones in the 20 Hz to 20 kHz band (CCIF test).
-- **tone_15k**: A 15 kHz tone: the strongest unwanted tone below 20 kHz is -157 dB down at 19.9 kHz.
+- **tone_15k**: A 15 kHz tone: no unwanted tone stands out of the noise below 20 kHz; the largest component there is a noise peak -157 dB down at 19.9 kHz.
 - **jtest**: File-level J-Test: no sideband stands above the noise (noise -159 dB re the carrier in 1.35 Hz bins; arithmetic only, not a clock test).
 - **noise_wide**: Ultrasonic noise density: -88 dBFS/Hz at 50 kHz, -81 dBFS/Hz at 100 kHz, -72 dBFS/Hz at 200 kHz. The highest 1/3-octave band is -70 dBFS/Hz at 226 kHz (the band edge, not a feature of the noise).
 - **density**: At the loudest allowed level the 28-bit window reaches 78.6 percent modulation; it never saturates.
 
-Measured with dsd-measure 0.1.3, [github.com/dsd-toolbox/dsd-measure](https://github.com/dsd-toolbox/dsd-measure).
+Measured with dsd-measure 0.1.4, [github.com/dsd-toolbox/dsd-measure](https://github.com/dsd-toolbox/dsd-measure).

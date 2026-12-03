@@ -600,8 +600,22 @@ def alias_images(x, fs, f0, nfft=2**18):
     return {"image_db": float(db(q[i] / ref)), "image_hz": float(freqs(nfft, fs)[i])}
 
 
+#: A component is called a tone (a spectral line) only if it stands this far above the median of the
+#: bins around it. The largest of 2^17 noise bins stands about 12 dB above the local median and
+#: the chance of 15 dB is about 3e-5 per record (power of noise is exponentially distributed), so
+#: what stays below 15 dB is a noise maximum, not a tone.
+LINE_OVER_MEDIAN_DB = 15.0
+LINE_NEIGHBOURHOOD = 100
+
+
 def spur_report(x, fs, f0, nfft=2**18, floor_db=-100.0):
-    """Test 17: largest spur in the audio band and above it, and the count above ``floor_db``."""
+    """Test 17: largest unwanted component in the audio band and above it, and the count above ``floor_db``.
+
+    ``line`` says whether the largest component below 20 kHz is a spectral line (at least 15 dB over
+    the median of the 100 bins either side, the tone's own lobe excluded) or only the largest bin of
+    the noise; ``over_median_db`` is the margin that decided it. A noise maximum is not a tone and a
+    report must not call it one.
+    """
     p = power_spectrum(x, nfft)
     k0 = tone_bin(f0, nfft, fs)
     ref = lobe_power(p, k0)
@@ -612,10 +626,20 @@ def spur_report(x, fs, f0, nfft=2**18, floor_db=-100.0):
     def top(mask):
         qq = np.where(mask, q, 0)
         i = int(np.argmax(qq))
-        return {"db": float(db(lobe_power(qq, i) / ref)), "hz": float(f[i])}
+        return {"db": float(db(lobe_power(qq, i) / ref)), "hz": float(f[i]), "bin": i}
     # count peaks (local maxima above floor)
     pk, _ = signal.find_peaks(db(q / ref), height=floor_db)
-    return {"audio_band": top(f <= 20000), "above_audio": top(f > 20000), "count_above": int(len(pk))}
+    aud = top(f <= 20000)
+    i = aud.pop("bin")
+    lo, hi = max(1, i - LINE_NEIGHBOURHOOD), min(len(q), i + LINE_NEIGHBOURHOOD + 1)
+    around = np.concatenate([q[lo : max(lo, i - LOBE)], q[i + LOBE + 1 : hi]])
+    around = around[(around > 0)]
+    over = float(db(q[i] / np.median(around))) if len(around) and q[i] > 0 else 0.0
+    aud["line"] = bool(over >= LINE_OVER_MEDIAN_DB)
+    aud["over_median_db"] = over
+    above = top(f > 20000)
+    above.pop("bin")
+    return {"audio_band": aud, "above_audio": above, "count_above": int(len(pk))}
 
 
 # --- class B: bitstream health -----------------------------------------------------------

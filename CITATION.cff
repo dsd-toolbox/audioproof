@@ -10,7 +10,7 @@ authors:
 license: Apache-2.0
 repository-code: "https://github.com/dsd-toolbox/dsd-measure"
 url: "https://github.com/dsd-toolbox/dsd-measure"
-version: "0.1.3"
+version: "0.1.4"
 date-released: "2026-11-25"
 keywords:
   - DSD
