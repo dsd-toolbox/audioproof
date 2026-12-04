@@ -29,9 +29,6 @@ The documentation index for dsd-measure, the deterministic measurement kit for D
 ## Internals
 
 - [Design](design.md): modules and decisions.
-- [Reconcile survey](internal/RECONCILE-SURVEY.md): the machine-made survey of open work.
-- [Reconcile decisions, December 2026](internal/reconcile-2026-12.md): what was decided about branches and repositories.
-- [Parked work](internal/parked-work.md): branches kept for later.
 
 ## Project
 
