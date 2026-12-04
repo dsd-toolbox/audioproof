@@ -264,3 +264,12 @@ def test_the_measurement_output_is_printed_with_workflow_commands_switched_off()
     start, run, end = (step.index(x) for x in ('echo "::stop-commands::$token"', 'dsd-measure run "$SUITE"', 'echo "::$token::"'))
     assert "secrets.token_hex" in step and start < run < end
     assert step.index("::error title=Audio quality gate::the measurement run failed") > end  # the exit-status handling is unchanged
+
+
+def test_stimuli_check_keeps_its_exit_status():
+    """The stimuli step must not take its status from a pipe: without pipefail, `| tee` hides a failed check."""
+    text = (ROOT / ".github" / "workflows" / "stimuli.yml").read_text()
+    assert "stimuli --check" in text
+    for line in text.splitlines():
+        if "stimuli --check" in line:
+            assert "|" not in line, "the check's exit status would be lost in a pipe"

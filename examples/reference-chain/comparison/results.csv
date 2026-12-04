@@ -96,11 +96,11 @@ reference-decoder,frequency_response.ripple_pp_db,3.954951456108802e-06
 reference-decoder,frequency_response.minus_0p1_db_hz,21000.0
 reference-decoder,frequency_response.minus_1p0_db_hz,21500.0
 reference-decoder,frequency_response.minus_3p0_db_hz,
-reference-decoder,frequency_response.at_hz.20,2.065250885863179e-07
+reference-decoder,frequency_response.at_hz.20,2.0652508680996107e-07
 reference-decoder,frequency_response.at_hz.1000,0.0
-reference-decoder,frequency_response.at_hz.10000,-2.4898924095850816e-06
-reference-decoder,frequency_response.at_hz.15000,-1.7335280723277232e-06
-reference-decoder,frequency_response.at_hz.20000,-2.417615331040679e-06
+reference-decoder,frequency_response.at_hz.10000,-2.4898924113614385e-06
+reference-decoder,frequency_response.at_hz.15000,-1.73352807410408e-06
+reference-decoder,frequency_response.at_hz.20000,-2.4176153328170358e-06
 reference-decoder,frequency_response.method,stepped coherent tones
 reference-decoder,frequency_response.tones,34
 reference-decoder,latency.seconds,0.0
@@ -111,7 +111,7 @@ reference-decoder,impulse.post_ringing_samples,236
 reference-decoder,impulse.pre_ringing_ms,0.6689342403628118
 reference-decoder,impulse.post_ringing_ms,0.6689342403628118
 reference-decoder,impulse.pre_energy_fraction,0.4366939940703601
-reference-decoder,impulse.symmetry,0.9999999999086142
+reference-decoder,impulse.symmetry,0.9999999999086144
 reference-decoder,impulse.floor_used_db,-60.0
 reference-decoder,impulse.filter_type,linear phase
 reference-decoder,impulse.output_rate,44100
@@ -168,6 +168,8 @@ reference-decoder,multitone.analysis_rate,44100
 reference-decoder,multitone.range_note,tones and residual up to 20 kHz; rectangular window on whole periods; every record decimated to 44.1 kHz first
 reference-decoder,tone_15k.audio_band.db,-157.0504011650048
 reference-decoder,tone_15k.audio_band.hz,19927.633666992188
+reference-decoder,tone_15k.audio_band.line,False
+reference-decoder,tone_15k.audio_band.over_median_db,7.753471169909714
 reference-decoder,tone_15k.above_audio.db,-134.47466158409048
 reference-decoder,tone_15k.above_audio.hz,21817.172241210938
 reference-decoder,tone_15k.count_above,0
@@ -220,7 +222,7 @@ reference-decoder,alias_tones.note,image level relative to the input tone; inclu
 reference-decoder,overload_recovery.burst_level_dbfs,-2.922386997509154
 reference-decoder,overload_recovery.burst_ms,50.0
 reference-decoder,overload_recovery.recovery_ms,7.5963718820861725
-reference-decoder,overload_recovery.residual_peak_over_baseline_db,122.35995646315038
+reference-decoder,overload_recovery.residual_peak_over_baseline_db,122.3599564631504
 reference-decoder,overload_recovery.method,"1 kHz at -60 dB SACD, 50 ms burst; residual (300 Hz-20 kHz, 1 kHz fitted out) in 5 ms windows back within 3 dB of its pre-burst level; resolution about 10 ms (5 ms windows, the recovery is read to the end of the last window that is out)"
 reference-decoder,overload_recovery.design,"order 8, max gain 1.3"
 reference-decoder,overload_recovery.design_floor.order,8
@@ -285,13 +287,13 @@ reference-modulator,tone_0dbsacd.largest_harmonic.db,-166.970465197605
 reference-modulator,tone_peak.thd_db,-139.7571840045122
 reference-modulator,tone_peak.thdn_db,-129.10762018184636
 reference-modulator,tone_peak.sinad_db,129.10762018184636
-reference-modulator,gain_error_db,1.9081284676758514e-06
+reference-modulator,gain_error_db,1.9081284658994946e-06
 reference-modulator,dynamic_range.dr_db,147.03776543631196
 reference-modulator,dynamic_range.dr_a_db,150.27404259101058
 reference-modulator,dynamic_range.noise_dbfs,-153.05836539295177
 reference-modulator,dynamic_range.noise_a_dbfs,-156.2946425476504
 reference-modulator,linearity.lowest_level_within_0p5_db,-126.02059991327965
-reference-modulator,linearity.error_at.-6,1.9081284676758514e-06
+reference-modulator,linearity.error_at.-6,1.9081284658994946e-06
 reference-modulator,linearity.error_at.-66,8.291886572919793e-06
 reference-modulator,linearity.error_at.-90,-3.0994987980648148e-06
 reference-modulator,linearity.error_at.-102,0.00027681499403797716
@@ -324,11 +326,11 @@ reference-modulator,frequency_response.ripple_pp_db,3.7550783300588364e-06
 reference-modulator,frequency_response.minus_0p1_db_hz,
 reference-modulator,frequency_response.minus_1p0_db_hz,
 reference-modulator,frequency_response.minus_3p0_db_hz,
-reference-modulator,frequency_response.at_hz.20,1.8281782487861165e-07
+reference-modulator,frequency_response.at_hz.20,1.8281782665496848e-07
 reference-modulator,frequency_response.at_hz.1000,0.0
-reference-modulator,frequency_response.at_hz.10000,-2.2698183546054906e-06
-reference-modulator,frequency_response.at_hz.15000,-1.5697482935093734e-06
-reference-modulator,frequency_response.at_hz.20000,-1.9682639660345558e-06
+reference-modulator,frequency_response.at_hz.10000,-2.269818352829134e-06
+reference-modulator,frequency_response.at_hz.15000,-1.5697482917330165e-06
+reference-modulator,frequency_response.at_hz.20000,-1.968263964258199e-06
 reference-modulator,frequency_response.method,stepped coherent tones
 reference-modulator,frequency_response.tones,42
 reference-modulator,latency.seconds,-2.834467120182982e-06
@@ -384,6 +386,8 @@ reference-modulator,multitone.analysis_rate,44100
 reference-modulator,multitone.range_note,tones and residual up to 20 kHz; rectangular window on whole periods; every record decimated to 44.1 kHz first
 reference-modulator,tone_15k.audio_band.db,-157.03801273480255
 reference-modulator,tone_15k.audio_band.hz,19927.633666992188
+reference-modulator,tone_15k.audio_band.line,False
+reference-modulator,tone_15k.audio_band.over_median_db,7.695098212348743
 reference-modulator,tone_15k.above_audio.db,-35.07282137376163
 reference-modulator,tone_15k.above_audio.hz,68400.2197265625
 reference-modulator,tone_15k.count_above,18579
@@ -452,7 +456,7 @@ reference-modulator,imd_sweep.smpte_by_level_db_sacd.0,-144.71267970598933
 reference-modulator,overload_recovery.burst_level_dbfs,0.0
 reference-modulator,overload_recovery.burst_ms,50.0
 reference-modulator,overload_recovery.recovery_ms,10.002834467120136
-reference-modulator,overload_recovery.residual_peak_over_baseline_db,103.0211161937122
+reference-modulator,overload_recovery.residual_peak_over_baseline_db,103.02111619371225
 reference-modulator,overload_recovery.method,"1 kHz at -60 dB SACD, 50 ms burst; residual (300 Hz-20 kHz, 1 kHz fitted out) in 5 ms windows back within 3 dB of its pre-burst level; resolution about 10 ms (5 ms windows, the recovery is read to the end of the last window that is out)"
 reference-modulator,rates.DSD128.thdn_db,-175.8213224755304
 reference-modulator,rates.DSD128.thd_db,-184.10040445541324

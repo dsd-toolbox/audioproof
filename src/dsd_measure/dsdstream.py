@@ -34,6 +34,8 @@ class DsdFile:
         fmt = struct.unpack("<4sQIIIIIIQI", bytes(mm[28:28 + 48]))
         self.kind = "dsf"
         self.channels, self.rate, bps, self.samples, self.block = fmt[5], fmt[6], fmt[7], fmt[8], fmt[9]
+        if not 1 <= self.channels <= 255 or self.block < 1 or self.rate < 1 or bps not in (1, 8):
+            raise ValueError(f"DSF: not a usable header ({self.channels} channels, block size {self.block}, rate {self.rate}, {bps} bits per sample)")
         self._bitorder = "little" if bps == 1 else "big"
         pos = 28 + 52
         if bytes(mm[pos:pos + 4]) != b"data":

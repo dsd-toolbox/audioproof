@@ -63,6 +63,8 @@ def read_wav(path):
     if fmt is None or data is None:
         raise ValueError("missing fmt or data chunk")
     tag, ch, fs, _, _, bits = fmt
+    if ch < 1 or fs < 1:
+        raise ValueError(f"not a usable WAV header: {ch} channels, rate {fs}")
     if tag == 3 and bits == 32:
         x = np.frombuffer(data, "<f4").astype(np.float64)
     elif tag == 3 and bits == 64:
