@@ -2,16 +2,19 @@
 # decoder against a copy of itself must pass, against a noisier copy it must fail.
 name: gate-selftest
 
+# Long job (macOS legs, minutes): runs on a release tag, nightly and by hand, not on every push or pull request.
 on:
   push:
-    branches: [main]
-  pull_request:
+    tags: ["v*"]
+  schedule:
+    - cron: "11 3 * * *"  # nightly
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: gate-selftest-${{ github.ref }}
+  group: gate-selftest-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -56,3 +59,22 @@ jobs:
           test "$WORSE_OUTCOME" = failure
           grep -q '^FAIL: worse beyond repeatability' gate-worse/gate.txt
           python3 -c 'import json; d = json.load(open("gate-worse/gate.json")); assert d["pass"] is False'
+
+  install-routes:
+    # The gate action installs from requirements.lock; a user installs with pip or pipx. Both must make the same test signals.
+    name: install routes (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Both install routes make identical test signals
+        run: sh scripts/check-install-routes.sh

@@ -375,8 +375,14 @@ def takeaway(key, M):
         return f"Two very high tones leave {pct(i['imd_percent'])[:-2]} percent unwanted tones in the 20 Hz to 20 kHz band (CCIF test)." if i else ""
     if key == "tone_15k":
         t = M.get("tone_15k")
-        return (f"A 15 kHz tone: the strongest unwanted tone below 20 kHz is {t['audio_band']['db']:.0f} dB "
-                f"down at {t['audio_band']['hz'] / 1000:.1f} kHz.") if t else ""
+        if not t:
+            return ""
+        ab = t["audio_band"]
+        if ab.get("line", True):  # results from before the line test have no key: read as before
+            return (f"A 15 kHz tone: the strongest unwanted tone below 20 kHz is {ab['db']:.0f} dB "
+                    f"down at {ab['hz'] / 1000:.1f} kHz.")
+        return (f"A 15 kHz tone: no unwanted tone stands out of the noise below 20 kHz; the largest component there is a noise "
+                f"peak {ab['db']:.0f} dB down at {ab['hz'] / 1000:.1f} kHz.")
     if key == "jtest":
         j = M.get("jtest")
         if not j:
@@ -516,8 +522,10 @@ def summary_rows(M):
                       "products re the power sum of the two tones (3.01 dB higher than the IEC 60268-3 amplitude-sum value)"))
     sw = M.get("imd_sweep")
     if sw:
-        r.append(_row(O, "IMD sweep, worst CCIF / SMPTE", f"{sw['ccif_worst_db']:.1f} / {sw['smpte_worst_db']:.1f} dB",
-                      -sw["ccif_worst_db"], "higher", False, "CCIF pairs 10-19.5 kHz; SMPTE -60 to 0 dB SACD"))
+        r.append(_row(O, "IMD sweep, highest CCIF / SMPTE figure", f"{sw['ccif_worst_db']:.1f} / {sw['smpte_worst_db']:.1f} dB",
+                      -sw["ccif_worst_db"], "higher", False,
+                      "CCIF pairs 10-19.5 kHz; SMPTE -60 to 0 dB SACD. The highest SMPTE figure is normally the -60 dB SACD point, "
+                      "where the device's noise, not its distortion, sets it; the figure at every level is in results.json"))
     mt = _g(M, "multitone", "headline")
     if mt:
         r.append(_row(O, "Multitone distortion-free range", f"{mt['distortion_free_range_db']:.1f} dB", mt["distortion_free_range_db"], "higher", "multitone" in fl,
@@ -883,7 +891,7 @@ def write_device_report(outdir, name, result, meta):
     (out / "index.html").write_text(_page(f"{name}: measurement report", body, sub))
     for _kind, key_, svg, *_ in plots:
         (out / "plots" / f"{key_}.svg").write_text(svg)
-    (out / "results.json").write_text(json.dumps({"headline": headline, "conclusions": concl, "device_versions": meta.get("device_versions"), "metrics": M, "not_run": result["not_run"], "notes": result["notes"]}, indent=1, default=str))
+    (out / "results.json").write_text(json.dumps({"headline": headline, "conclusions": concl, "device_versions": meta.get("device_versions"), "versions": meta.get("versions"), "metrics": M, "not_run": result["not_run"], "notes": result["notes"]}, indent=1, default=str))
     (out / "provenance.json").write_text(json.dumps(meta, indent=1, default=str))
     with open(out / "results.csv", "w", newline="") as f:
         w = csv.writer(f)

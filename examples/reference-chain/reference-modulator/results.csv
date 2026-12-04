@@ -47,13 +47,13 @@ tone_0dbsacd.largest_harmonic.db,-166.970465197605
 tone_peak.thd_db,-139.7571840045122
 tone_peak.thdn_db,-129.10762018184636
 tone_peak.sinad_db,129.10762018184636
-gain_error_db,1.9081284676758514e-06
+gain_error_db,1.9081284658994946e-06
 dynamic_range.dr_db,147.03776543631196
 dynamic_range.dr_a_db,150.27404259101058
 dynamic_range.noise_dbfs,-153.05836539295177
 dynamic_range.noise_a_dbfs,-156.2946425476504
 linearity.lowest_level_within_0p5_db,-126.02059991327965
-linearity.error_at.-6,1.9081284676758514e-06
+linearity.error_at.-6,1.9081284658994946e-06
 linearity.error_at.-66,8.291886572919793e-06
 linearity.error_at.-90,-3.0994987980648148e-06
 linearity.error_at.-102,0.00027681499403797716
@@ -86,11 +86,11 @@ frequency_response.ripple_pp_db,3.7550783300588364e-06
 frequency_response.minus_0p1_db_hz,
 frequency_response.minus_1p0_db_hz,
 frequency_response.minus_3p0_db_hz,
-frequency_response.at_hz.20,1.8281782487861165e-07
+frequency_response.at_hz.20,1.8281782665496848e-07
 frequency_response.at_hz.1000,0.0
-frequency_response.at_hz.10000,-2.2698183546054906e-06
-frequency_response.at_hz.15000,-1.5697482935093734e-06
-frequency_response.at_hz.20000,-1.9682639660345558e-06
+frequency_response.at_hz.10000,-2.269818352829134e-06
+frequency_response.at_hz.15000,-1.5697482917330165e-06
+frequency_response.at_hz.20000,-1.968263964258199e-06
 frequency_response.method,stepped coherent tones
 frequency_response.tones,42
 latency.seconds,-2.834467120182982e-06
@@ -146,6 +146,8 @@ multitone.analysis_rate,44100
 multitone.range_note,tones and residual up to 20 kHz; rectangular window on whole periods; every record decimated to 44.1 kHz first
 tone_15k.audio_band.db,-157.03801273480255
 tone_15k.audio_band.hz,19927.633666992188
+tone_15k.audio_band.line,False
+tone_15k.audio_band.over_median_db,7.695098212348743
 tone_15k.above_audio.db,-35.07282137376163
 tone_15k.above_audio.hz,68400.2197265625
 tone_15k.count_above,18579
@@ -214,7 +216,7 @@ imd_sweep.smpte_by_level_db_sacd.0,-144.71267970598933
 overload_recovery.burst_level_dbfs,0.0
 overload_recovery.burst_ms,50.0
 overload_recovery.recovery_ms,10.002834467120136
-overload_recovery.residual_peak_over_baseline_db,103.0211161937122
+overload_recovery.residual_peak_over_baseline_db,103.02111619371225
 overload_recovery.method,"1 kHz at -60 dB SACD, 50 ms burst; residual (300 Hz-20 kHz, 1 kHz fitted out) in 5 ms windows back within 3 dB of its pre-burst level; resolution about 10 ms (5 ms windows, the recovery is read to the end of the last window that is out)"
 rates.DSD128.thdn_db,-175.8213224755304
 rates.DSD128.thd_db,-184.10040445541324

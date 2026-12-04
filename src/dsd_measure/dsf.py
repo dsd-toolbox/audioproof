@@ -49,6 +49,9 @@ def read_dsf(path):
         raise ValueError("not a DSF file")
     fmt = struct.unpack("<4sQIIIIIIQI", buf[28:28 + 52 - 4])
     ch, rate, bps, n, block = fmt[5], fmt[6], fmt[7], fmt[8], fmt[9]
+    # a header that would divide by zero or make no sense is a bad file, not a crash
+    if ch < 1 or ch > 255 or block < 1 or rate < 1 or bps not in (1, 8):
+        raise ValueError(f"not a usable DSF header: {ch} channels, block size {block}, rate {rate}, {bps} bits per sample")
     pos = 28 + 52
     if buf[pos : pos + 4] != b"data":
         raise ValueError("missing data chunk")

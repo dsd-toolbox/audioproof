@@ -8,6 +8,6 @@ Finished reports, made with the `full` profile. Each folder holds one report per
 |---|---|---|
 | [reference-chain](reference-chain/comparison/index.md) | the reference decoder (class A) and reference modulator (class B, DSD64, DSD128 and DSD256) | [ref.toml](suites/ref.toml) |
 
-The reference device is the measurement floor itself, so its rows are marked "at the reference floor". Third-party tools (SoX-DSD, ffmpeg-free, sacd_extract) run as black boxes from the pinned containers in [tools/reftool.sh](../tools/reftool.sh); [dec.toml](suites/dec.toml) and [sox.toml](suites/sox.toml) are ready-made suites for decoders and for SoX-DSD. [quick-start.toml](suites/quick-start.toml) is what `dsd-measure init` writes.
+The reference device is the measurement floor itself, so its rows are marked "at the reference floor". Third-party tools (SoX-DSD, ffmpeg-free) run as black boxes from the pinned containers in [tools/reftool.sh](../tools/reftool.sh); [dec.toml](suites/dec.toml) and [sox.toml](suites/sox.toml) are ready-made suites for decoders and for SoX-DSD. [quick-start.toml](suites/quick-start.toml) is what `dsd-measure init` writes.
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

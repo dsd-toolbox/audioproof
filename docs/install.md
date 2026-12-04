@@ -86,6 +86,20 @@ explorer.exe .
 
 dsd-measure can measure other converters as black boxes. [Reference tools](reference-tools.md) describes pinned containers for SoX-DSD, sacd_extract and FFmpeg, run with Podman. None is needed for the reference chain.
 
+## Install with checked dependencies
+
+For measurements you will publish or compare, install NumPy, SciPy and matplotlib exactly as locked, each file checked by its SHA-256, so that the test signals are the same on every machine with the same versions. Unpack the release source, then:
+
+<!-- docs-run: skip="needs the unpacked release source and downloads the locked wheels; run by the release test plan (docs/release-test-plan.md)" -->
+```sh
+python3 -m venv ~/dsd-measure-venv
+~/dsd-measure-venv/bin/pip install --require-hashes -r requirements.lock
+~/dsd-measure-venv/bin/pip install --no-deps .
+~/dsd-measure-venv/bin/dsd-measure --version
+```
+
+The first command line fails, and installs nothing from that file, if any downloaded wheel does not match the hash in `requirements.lock`. A plain `pip install .` or `pipx install` gets the same NumPy and SciPy versions (they are named exactly in `pyproject.toml`) but does not check hashes. Reports record the versions and whether they are the locked ones. See [Reproduce a number](reproduce.md).
+
 ## See also
 
 - [User guide](user-guide.md)

@@ -36,8 +36,22 @@ def sha256_file(path):
     return h.hexdigest()
 
 
+RECORD_PATHS_ENV = "DSD_MEASURE_RECORD_PATHS"
+
+
+def record_paths():
+    """True when the user asked for absolute paths in the reports (``DSD_MEASURE_RECORD_PATHS=1`` or ``record_paths = true`` in the suite).
+
+    A path such as the user's home folder in a report that is shared names the person and the machine layout, so the
+    default records the program's name, its version and the SHA-256 of its executable, and no path.
+    """
+    return os.environ.get(RECORD_PATHS_ENV) == "1"
+
+
 def program_identity(command, version_command=None, timeout=20):
     """Who a program is, for the provenance: ``{"program", "path", "sha256", "version"}``.
+
+    ``path`` is None unless ``record_paths()``; ``program`` is the program's name (its base name) unless it is.
 
     ``command`` is the program (or a command line whose first word is the program). The path is resolved the way a run
     resolves it and the file at that path is hashed; the version is the first line the program prints for
@@ -49,11 +63,12 @@ def program_identity(command, version_command=None, timeout=20):
     except ValueError:
         words = str(command).split()
     exe = words[0] if words else ""
-    rec = {"program": exe, "path": None, "sha256": None, "version": None}
+    paths = record_paths()
+    rec = {"program": exe if paths else os.path.basename(exe), "path": None, "sha256": None, "version": None}
     found = shutil.which(exe) if exe and "/" not in exe else (exe if exe and os.path.isfile(exe) else None)
     if found:
         real = os.path.realpath(found)
-        rec["path"] = real
+        rec["path"] = real if paths else None
         try:
             rec["sha256"] = sha256_file(real)
         except OSError:
@@ -599,7 +614,7 @@ class Import(Adapter):
         self.current = None  # set by the runner before each call
 
     def tool_versions(self):
-        return {**super().tool_versions(), "program": "produced elsewhere", "directory": str(self.dir),
+        return {**super().tool_versions(), "program": "produced elsewhere", "directory": str(self.dir) if record_paths() else self.dir.name,
                 "version": None, "note": "dsd-measure cannot know the tool or version behind these files; each file's SHA-256 is in the provenance"}
 
     def dsd_to_pcm(self, bits, rate):
@@ -625,8 +640,22 @@ PRESETS = {
     "ffmpeg": "ffmpeg -v error -y -i {input} -c:a pcm_f32le {output}",
     "dsd2pcm": "dsd2pcm {input} {output}",
     "sox-dsd": "sox {input} -b 32 -e floating-point {output} rate -v 352800",
-    "sacd_extract": "sacd_extract -i {input} -p -o {output}",
 }
+
+#: Tools that are not DSD-to-PCM converters, with the reason. ``sacd_extract`` reads a disc image
+#: (an ISO) and writes DSF or DSDIFF files; fed a DSF it extracts nothing, so a "measurement" of it would
+#: measure an error path. Naming one as an adapter is an error that says what to do instead.
+NOT_A_CONVERTER = {
+    "sacd_extract": ("sacd_extract extracts tracks from an SACD disc image (an ISO); it does not convert DSD to PCM, "
+                     "and given a DSF file it extracts nothing. Measure the decoder that plays the extracted DSF "
+                     "instead (ffmpeg, dsd2pcm, sox-dsd), or give a real converter with --command."),
+}
+
+
+def reject_non_converter(kind, name=None):
+    """Stop a tool that is not a DSD-to-PCM converter being measured as one (``NOT_A_CONVERTER``)."""
+    if kind in NOT_A_CONVERTER:
+        raise UserError(f"{name or kind!r}: {NOT_A_CONVERTER[kind]}")
 
 
 def with_args(command, args):
@@ -649,6 +678,8 @@ PRESET_OPTS = {"ffmpeg": {"input_ext_fallback": "dff"}}
 
 def unknown_name_message(name):
     """What to tell a user who typed a tool name that is not a preset."""
+    if name in NOT_A_CONVERTER:
+        return f"{name!r}: {NOT_A_CONVERTER[name]}"
     names = ", ".join(sorted(PRESETS))
     msg = f"unknown converter {name!r}. Built-in presets: reference, {names}."
     if Path(name).suffix.lower() in (".dsf", ".dff"):
@@ -703,6 +734,7 @@ def make_adapter(spec):
         return Cli(name, klass=klass, **spec)
     if kind == "sox-dsd" and "reftool" in spec:
         return ReftoolSox(name, klass=klass, **spec)
+    reject_non_converter(kind, name)
     if kind in PRESETS:
         cmd = with_args(spec.pop("command", PRESETS[kind]), spec.pop("args", ""))
         if "input_ext" not in spec:

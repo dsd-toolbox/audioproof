@@ -46,7 +46,7 @@ def test_plan_prints_devices_signals_and_report_and_runs_nothing(tmp_path, monke
 def test_plan_for_class_b_and_missing_preset_tool(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("PATH", "")
-    (tmp_path / "s.toml").write_text('[[device]]\nname = "m"\nadapter = "sacd_extract"\nclass = "B"\n')
+    (tmp_path / "s.toml").write_text('[[device]]\nname = "m"\nadapter = "dsd2pcm"\nclass = "B"\n')
     assert cli.main(["run", "s.toml", "--plan", "--profile", "full"]) == 0
     out = capsys.readouterr().out
     assert "class B: PCM to DSD modulator" in out and "warning:" in out

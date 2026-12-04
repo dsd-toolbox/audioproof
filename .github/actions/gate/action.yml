@@ -8,8 +8,9 @@
 #
 # Needs: Python 3.11 or later with venv (set it up before this step), a C compiler named cc, and
 # 2 GiB of memory per job. Works on ubuntu and macOS runners. Writes nothing outside the workspace
-# and the runner's temporary folder; uses no secrets and no network except pip's download of NumPy,
-# SciPy and Matplotlib and the cache service.
+# and the runner's temporary folder; uses no secrets and no network except pip's download of the NumPy, SciPy and Matplotlib wheels named,
+# with their SHA-256, in requirements.lock; the build backend (setuptools, version not pinned, no hash
+# check) that pip fetches when it builds dsd-measure with build isolation; and the cache service.
 name: dsd-measure release gate
 description: Measure two versions of a converter with dsd-measure and fail when the new one is worse beyond repeatability.
 inputs:
@@ -85,7 +86,9 @@ runs:
         VENV: ${{ runner.temp }}/dsd-measure-venv
       run: |
         python3 -m venv "$VENV"
-        "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check "$GITHUB_ACTION_PATH/../../.."
+        # NumPy, SciPy and matplotlib come from the lock file, each wheel checked by SHA-256; dsd-measure itself from this checkout
+        "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check --require-hashes -r "$GITHUB_ACTION_PATH/../../../requirements.lock"
+        "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check --no-deps "$GITHUB_ACTION_PATH/../../.."
     - name: Name of the stimulus cache
       id: key
       shell: sh
