@@ -43,7 +43,8 @@ jobs:
           CELL: ${{ matrix.os }}, python ${{ matrix.python }}
         run: |
           set +e
-          dsd-measure stimuli --check stimuli.sha256 | tee stimuli.log
+          dsd-measure stimuli --check stimuli.sha256 > stimuli.log 2>&1
           status=$?
+          cat stimuli.log
           { echo "### Test signals on $CELL"; echo '```'; cat stimuli.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $status
