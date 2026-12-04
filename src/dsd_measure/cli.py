@@ -146,6 +146,13 @@ def _main(argv=None):
     s.add_argument("--list", action="store_true", help="print the catalogue of test signals and what each is for, then exit")
 
     sub.add_parser("versions", help="print tool versions")
+    d = sub.add_parser("dr", help="dynamic range, loudness, peaks and clipping of one track (WAV or DSF)",
+                       description="Content analysis of the music in one file: DR value, integrated loudness (LUFS), loudness range, "
+                                   "sample and true peak, PLR, crest factor and clipped runs. A DSF file is decoded to 44.1 kHz and "
+                                   "measured in 0-20 kHz. Example: dsd-measure dr track.wav")
+    d.add_argument("file", help="a WAV or DSF file")
+    d.add_argument("--json", dest="json_out", help="also write the figures to this file")
+
     a = ap.parse_args(argv)
 
     if a.cmd == "run":
@@ -220,6 +227,12 @@ def _main(argv=None):
         res = run_null(source, devs, options_from(cfg), a.out or cfg.get("out", "null-report"), sdev, a.keep_work)
         if res and res.get("untrustworthy"):
             return EXIT_TESTS_FAILED  # the report is written, but a pair could not be aligned
+    elif a.cmd == "dr":
+        from . import content
+        res = content.analyse(a.file)
+        print(content.format_report(res))
+        if a.json_out:
+            Path(a.json_out).write_text(json.dumps(res, indent=1) + "\n")
     elif a.cmd == "init":
         from .run import EXAMPLE_SUITE
         Path(a.path).write_text(EXAMPLE_SUITE)

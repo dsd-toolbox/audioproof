@@ -539,6 +539,11 @@ def summary_rows(M):
     al = M.get("alias_tones")
     if al:
         r.append(_row(O, "Worst alias image, tones above Nyquist", f"{al['worst_image_db']:.0f} dB re tone", -al["worst_image_db"], "higher", "alias" in fl))
+    rn = M.get("rate_null")
+    if rn:
+        r.append(_row(O, "Null against the reference rate converter", f"{rn['null_db']:.1f} dB (delay {rn['delay_us']:.1f} us, gain {rn['gain_db']:+.3f} dB)",
+                      -rn["null_db"], "higher", False, "residual after subtracting the reference converter's output from the device's, 20 Hz to 20 kHz, "
+                      "multitone; includes both modulators' in-band noise"))
     ov = M.get("overload_recovery")
     if ov:
         rec = ov["recovery_ms"]
@@ -573,8 +578,8 @@ def summary_rows(M):
                       "the format and rate the converter wrote; an integer file cannot show a decoder's own noise below its rounding noise"))
     f = M.get("reference_floor")
     if f:
-        lim = f["chain"] if M.get("device_class", "A") == "A" else f["decoder_alone"]
-        who = "reference modulator + decoder" if M.get("device_class", "A") == "A" else "reference decoder alone"
+        lim = f["chain"] if M.get("device_class", "A") in ("A", "C") else f["decoder_alone"]
+        who = "reference modulator + decoder" if M.get("device_class", "A") in ("A", "C") else "reference decoder alone"
         r.append(_row("Reference floor", f"Reference floor ({who}, {rate_label(f['dsd_rate'])})",
                       f"THD+N {lim['thdn_db']:.1f} dB, DR(A) {lim['dr_a_db']:.1f} dB",
                       None, None, False,
@@ -654,7 +659,7 @@ def device_plots(results, keyset="key"):
     floor_db = None
     if fl0:
         k0 = results[0][1]["metrics"].get("device_class", "A")
-        floor_db = (fl0["chain"] if k0 == "A" else fl0["decoder_alone"])["thdn_db"]
+        floor_db = (fl0["chain"] if k0 in ("A", "C") else fl0["decoder_alone"])["thdn_db"]
     col = {n: PALETTE[i % len(PALETTE)] for i, n in enumerate(names)}
 
     def ser(key):

@@ -71,7 +71,7 @@ def test_signals_list(capsys):
 
 def test_every_test_has_a_plain_sentence_and_a_time():
     for name, t in plan.TESTS.items():
-        assert t["what"].endswith(".") and t["why"].endswith(".") and t["klass"] in ("A", "B", "AB")
+        assert t["what"].endswith(".") and t["why"].endswith(".") and t["klass"] in ("A", "B", "AB", "C")
         for prof in ("quick", "full"):
             assert plan.SECONDS[prof]["A"].get(name) is not None
 
