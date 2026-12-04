@@ -1,0 +1,241 @@
+"""Content analysis of one track: dynamic range, loudness, peaks and clipping.
+
+This is separate from converter measurement: it measures the music in a file, not a device.
+The DR figure follows the published description of the "DR meter" method (3 s blocks, the
+loudest 20 % of the block RMS values against the second-highest peak, per channel, averaged);
+it is written from that description. Loudness follows ITU-R BS.1770-4 / EBU R128
+(K-weighting, 400 ms blocks, absolute gate -70 LUFS, relative gate -10 LU) and EBU Tech 3342
+for the loudness range (3 s windows, relative gate -20 LU, 10th to 95th percentile).
+"""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+import numpy as np
+from scipy import signal
+
+from .errors import UserError
+
+DR_BLOCK_S = 3.0
+TRUE_PEAK_OVERSAMPLE = 4
+CLIP_MIN_RUN = 3  # consecutive samples at full scale that count as one clipped run
+FULL_SCALE = 0.99997  # a sample at or above this magnitude is full scale (1 LSB of 16 bit)
+DSD_BAND_HZ = 20000.0
+DSD_PCM_RATE = 44100
+
+
+def _db(x):
+    return -math.inf if x <= 0 else 20.0 * math.log10(x)
+
+
+# ---------------------------------------------------------------- reading
+
+def load(path):
+    """Return (pcm[channels, samples] float64, rate, info dict). DSF is decoded to 44.1 kHz in 0..20 kHz."""
+    p = Path(path)
+    ext = p.suffix.lower()
+    if not p.is_file():
+        raise UserError(f"{path}: no such file")
+    if ext == ".wav":
+        from .wavio import read_wav
+        try:
+            data, fs = read_wav(p)
+        except ValueError as e:
+            raise UserError(f"{path}: {e}") from e
+        return data, int(fs), {"format": "WAV", "level_reference": "0 dBFS = full-scale PCM"}
+    if ext == ".dsf":
+        from . import decode
+        from .dsf import read_dsf
+        try:
+            bits, rate = read_dsf(p)
+        except ValueError as e:
+            raise UserError(f"{path}: {e}") from e
+        pcm = np.vstack([decode.decode(b, rate, DSD_PCM_RATE, DSD_BAND_HZ) for b in bits])
+        info = {
+            "format": f"DSF {rate} Hz",
+            "decoder": "dsd-measure reference decoder",
+            "decoder_filter": decode.total_taps_report(rate, DSD_PCM_RATE),
+            "band": f"0-{DSD_BAND_HZ:g} Hz, output {DSD_PCM_RATE} Hz",
+            "level_reference": "0 dB = full-scale DSD (all bits one), decoded value 1.0 = 0 dBFS",
+        }
+        return pcm, DSD_PCM_RATE, info
+    raise UserError(f"{path}: file type {ext or '(none)'} is not supported yet (WAV and DSF are)")
+
+
+# ---------------------------------------------------------------- DR
+
+def dr_channel(x, fs):
+    """DR of one channel in dB, or None when the track is shorter than two blocks."""
+    n = int(round(DR_BLOCK_S * fs))
+    nb = len(x) // n
+    if nb < 2:
+        return None
+    blocks = x[: nb * n].reshape(nb, n)
+    rms = np.sqrt(2.0 * np.mean(blocks**2, axis=1))  # +3 dB: a full-scale sine reads 0 dB
+    peaks = np.max(np.abs(blocks), axis=1)
+    k = max(1, int(math.ceil(0.2 * nb)))
+    top = np.sort(rms)[-k:]
+    rms20 = math.sqrt(float(np.mean(top**2)))
+    pk = float(np.sort(peaks)[-2])  # second-highest block peak
+    if rms20 <= 0 or pk <= 0:
+        return None
+    return _db(pk) - _db(rms20)
+
+
+def dr_value(data, fs):
+    """(DR rounded to a whole number or None, per-channel list)."""
+    per = [dr_channel(c, fs) for c in data]
+    if any(v is None for v in per):
+        return None, per
+    return int(round(sum(per) / len(per))), per
+
+
+# ---------------------------------------------------------------- loudness
+
+def _k_filters(fs):
+    """Second-order sections of the BS.1770 K-weighting filter for any sample rate."""
+    # stage 1: high shelf
+    f0, g, q = 1681.974450955533, 3.999843853973347, 0.7071752369554196
+    k = math.tan(math.pi * f0 / fs)
+    vh = 10 ** (g / 20)
+    vb = vh**0.4996667741545416
+    a0 = 1 + k / q + k * k
+    b1 = [(vh + vb * k / q + k * k) / a0, 2 * (k * k - vh) / a0, (vh - vb * k / q + k * k) / a0]
+    a1 = [1.0, 2 * (k * k - 1) / a0, (1 - k / q + k * k) / a0]
+    # stage 2: high pass
+    f0, q = 38.13547087602444, 0.5003270373238773
+    k = math.tan(math.pi * f0 / fs)
+    a0 = 1 + k / q + k * k
+    b2 = [1.0, -2.0, 1.0]
+    a2 = [1.0, 2 * (k * k - 1) / a0, (1 - k / q + k * k) / a0]
+    return [np.array(b1 + a1), np.array(b2 + a2)]
+
+
+def _mean_square_blocks(data, fs, win_s, step_s):
+    """Per-window sum over channels of the mean square of the K-weighted signal."""
+    sos = np.array(_k_filters(fs))
+    w = signal.sosfilt(sos, data, axis=1)
+    n, step = int(round(win_s * fs)), int(round(step_s * fs))
+    if w.shape[1] < n:
+        return np.zeros(0)
+    c = np.concatenate([np.zeros((w.shape[0], 1)), np.cumsum(w**2, axis=1)], axis=1)
+    starts = np.arange(0, w.shape[1] - n + 1, step)
+    return np.sum((c[:, starts + n] - c[:, starts]) / n, axis=0)
+
+
+def _lufs(ms):
+    return -0.691 + 10 * np.log10(np.maximum(ms, 1e-300))
+
+
+def integrated_loudness(data, fs):
+    """Gated integrated loudness in LUFS (BS.1770-4), or None when nothing passes the gate."""
+    ms = _mean_square_blocks(data, fs, 0.4, 0.1)
+    ms = ms[_lufs(ms) > -70.0]
+    if len(ms) == 0:
+        return None
+    rel = _lufs(float(np.mean(ms))) - 10.0
+    ms = ms[_lufs(ms) > rel]
+    if len(ms) == 0:
+        return None
+    return float(_lufs(float(np.mean(ms))))
+
+
+def loudness_range(data, fs):
+    """Loudness range in LU (EBU Tech 3342), or None when the track is shorter than 3 s."""
+    ms = _mean_square_blocks(data, fs, 3.0, 1.0)
+    ms = ms[_lufs(ms) > -70.0]
+    if len(ms) == 0:
+        return None
+    rel = _lufs(float(np.mean(ms))) - 20.0
+    lv = _lufs(ms[_lufs(ms) > rel])
+    if len(lv) == 0:
+        return None
+    return float(np.percentile(lv, 95) - np.percentile(lv, 10))
+
+
+# ---------------------------------------------------------------- peaks and clipping
+
+def true_peak(data, fs):
+    """Largest magnitude after 4x oversampling (BS.1770 Annex 2), linear."""
+    best = 0.0
+    for c in data:
+        up = signal.resample_poly(c, TRUE_PEAK_OVERSAMPLE, 1)
+        best = max(best, float(np.max(np.abs(up))) if len(up) else 0.0)
+    return best
+
+
+def clipped_runs(data):
+    """Number of runs of at least CLIP_MIN_RUN consecutive full-scale samples, summed over channels."""
+    total = 0
+    for c in data:
+        hit = np.abs(c) >= FULL_SCALE
+        if not hit.any():
+            continue
+        d = np.diff(np.concatenate([[0], hit.astype(np.int8), [0]]))
+        lens = np.flatnonzero(d == -1) - np.flatnonzero(d == 1)
+        total += int(np.sum(lens >= CLIP_MIN_RUN))
+    return total
+
+
+# ---------------------------------------------------------------- one track
+
+def analyse(path):
+    data, fs, info = load(path)
+    if data.shape[0] > 2:
+        raise UserError(f"{path}: {data.shape[0]} channels; content analysis takes mono or stereo")
+    if data.shape[1] == 0:
+        raise UserError(f"{path}: no audio samples")
+    sample_peak = float(np.max(np.abs(data)))
+    tp = true_peak(data, fs)
+    lufs = integrated_loudness(data, fs)
+    rms = math.sqrt(float(np.mean(data**2)))
+    dr, dr_ch = dr_value(data, fs)
+    res = {
+        "file": Path(path).name,
+        "rate_hz": fs,
+        "channels": int(data.shape[0]),
+        "duration_s": round(data.shape[1] / fs, 3),
+        **info,
+        "dr": dr,
+        "dr_channels_db": [None if v is None else round(v, 2) for v in dr_ch],
+        "integrated_lufs": None if lufs is None else round(lufs, 2),
+        "loudness_range_lu": _r(loudness_range(data, fs)),
+        "sample_peak_dbfs": _r(_db(sample_peak)),
+        "true_peak_dbtp": _r(_db(tp)),
+        "plr_db": None if lufs is None else round(_db(tp) - lufs, 2),
+        "crest_factor_db": _r(_db(sample_peak) - _db(rms)) if rms > 0 else None,
+        "clipped_runs": clipped_runs(data),
+    }
+    return res
+
+
+def _r(v):
+    return None if v is None or math.isinf(v) else round(v, 2)
+
+
+def _fmt(v, unit=""):
+    return "n/a" if v is None else f"{v}{unit}"
+
+
+def format_report(r):
+    short = " (track shorter than two 3 s blocks)" if r["dr"] is None else ""
+    lines = [
+        f"{r['file']}: {r['format']}, {r['channels']} ch, {r['rate_hz']} Hz, {r['duration_s']} s",
+        f"  level reference     {r['level_reference']}",
+    ]
+    if "decoder" in r:
+        lines += [f"  decoder             {r['decoder']}; band {r['band']}",
+                  f"  decoder filter      {r['decoder_filter']}"]
+    lines += [
+        f"  DR                  {_fmt(r['dr'])}{short}",
+        f"  integrated loudness {_fmt(r['integrated_lufs'], ' LUFS')}",
+        f"  loudness range      {_fmt(r['loudness_range_lu'], ' LU')}",
+        f"  sample peak         {_fmt(r['sample_peak_dbfs'], ' dBFS')}",
+        f"  true peak           {_fmt(r['true_peak_dbtp'], ' dBTP')}",
+        f"  PLR                 {_fmt(r['plr_db'], ' dB')}",
+        f"  crest factor        {_fmt(r['crest_factor_db'], ' dB')}",
+        f"  clipped runs        {r['clipped_runs']} (runs of {CLIP_MIN_RUN} or more full-scale samples)",
+    ]
+    return "\n".join(lines)

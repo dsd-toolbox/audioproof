@@ -197,6 +197,12 @@ To listen to the difference, add `--diff-wav`. The WAV is 32-bit float at the co
 
 A suite file can hold the same settings in a `[null]` table next to the `[[device]]` tables; see [options](options.md#null-test). Run it with `dsd-measure null --suite suite.toml`.
 
+## Dynamic range and loudness of one track
+
+`dsd-measure dr track.wav` (or `track.dsf`) measures the music in a file, not a converter: the DR value, integrated loudness (LUFS), loudness range, sample peak, true peak (4x oversampled), PLR, crest factor and the number of clipped runs (three or more full-scale samples in a row). The DR figure is implemented from the published description of the DR meter method (3 s blocks, the loudest 20 % of the RMS values against the second-highest block peak, averaged over the channels); a track shorter than two blocks reads `n/a`. Loudness follows ITU-R BS.1770-4 and EBU R128 (loudness range: EBU Tech 3342). Mono and stereo are supported.
+
+A DSF file is decoded to 44.1 kHz with the built-in reference decoder and measured in 0 to 20 kHz, so ultrasonic noise does not enter the figures; the decoder, its filter and the level reference are printed. `--json FILE` also writes the figures. Only WAV and DSF are read for now.
+
 ## Read the report
 
 Open `index.html`. It starts with one sentence, `Result:`, which says whether the device was judged and what its weakest figure measures (the same sentence ends the terminal output and is in `index.md` and `results.json`), then the conclusions (see [below](#reading-the-conclusions)) and what was measured. The row of big numbers (SINAD, dynamic range, noise, filter, ultrasonic noise) and the table under it are the whole result in one screen. Below it are seven key plots, each with one sentence saying what the numbers mean. "Notes" (when present) lists caveats that apply to the numbers, such as which filter a class B row really describes. "More plots" holds the detail, "Not run" lists what was skipped and why, and "Provenance" lists tool versions and file hashes. The same numbers are in `results.csv` and `results.json`, and each plot is a separate SVG in `plots/`.
