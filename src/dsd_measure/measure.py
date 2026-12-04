@@ -199,7 +199,7 @@ def measure_device(adapter, profile="quick", in_rate=88200, log=None, only=None,
     M, P = res["metrics"], res["plots"]
     M["analysis_version"] = ANALYSIS_VERSION
     A = adapter.klass == "A"
-    M["device_class"] = adapter.klass
+    M["device_class"] = getattr(adapter, "device_class", adapter.klass)
     M["dsd_rate"] = adapter.dsd_rate
 
     prog = {"i": 0, "total": 0, "est_done": 0.0, "act_done": 0.0, "est": {}}
@@ -220,7 +220,7 @@ def measure_device(adapter, profile="quick", in_rate=88200, log=None, only=None,
         from .plan import TESTS, applies, label
         prog["i"] += 1
         tag = f"[{prog['i']:>{len(str(prog['total']))}}/{prog['total']}] "
-        if name in TESTS and not applies(name, adapter.klass):
+        if name in TESTS and not applies(name, getattr(adapter, "device_class", adapter.klass)):
             res["not_run"][name] = f"class {TESTS[name]['klass']} only"
             log(f"{tag}-> {adapter.name}: {name} ({label(name)}) ... skipped: {res['not_run'][name]}")
             return
@@ -664,6 +664,53 @@ def measure_device(adapter, profile="quick", in_rate=88200, log=None, only=None,
         M["stability"] = {"hold_s": prof["hold_s"], "levels": out}
 
 
+    # ---------------------------------------------------------------- null against the reference converter (class C)
+    def rate_null():
+        if getattr(adapter, "device_class", None) != "C":
+            res["not_run"]["rate_null"] = "class C only"
+            return
+        periods = max(1, prof["mt_periods"])
+        x1, _freqs, bins = sg.multitone_standard(REF_DBFS, fs=in_rate)
+        x = np.concatenate([np.zeros(int(1.0 * in_rate)), np.tile(x1, periods + 2)])
+        yd, fs, bits = ch.run(x, "rate_null")
+        yr = dec.decode(adapter.reference_convert(bits, adapter.dsd_rate, adapter.target_rate), adapter.target_rate, fs)
+        if abs(fs / REF_FS * 2**20 - round(fs / REF_FS * 2**20)) > 1e-6 or (2**20 * fs) % REF_FS:
+            raise NotRun(f"output rate {fs:g} Hz is not on the 44.1 kHz grid: the multitone period is not a whole number of samples")
+        if fs != 44100:  # as in the multitone test: the ultrasonic noise is not periodic in the window
+            yd, yr = dec.to_rate(yd, fs, 44100, 21500.0), dec.to_rate(yr, fs, 44100, 21500.0)
+            fs = 44100
+        n = int(round(2**20 * fs / REF_FS))
+        k0 = int(1.0 * fs) + n  # one whole period after the lead-in and the first period
+        if len(yd) < k0 + n or len(yr) < k0 + n:
+            raise NotRun("the device output is too short for one whole multitone period")
+        d, r = np.fft.rfft(yd[k0 : k0 + n]) / n, np.fft.rfft(yr[k0 : k0 + n]) / n
+        f = np.arange(n // 2 + 1) * fs / n
+        band = (f >= 20.0) & (f <= 20000.0)
+        tb = np.asarray([b for b in bins if 20.0 <= b * fs / n <= 20000.0])
+        # coarse delay from the cross-spectrum in the band, then a straight-line fit of the phase at the tones
+        cc = np.fft.irfft(np.where(band, d * np.conj(r), 0), n)
+        lag = int(np.argmax(np.abs(cc)))
+        lag = lag - n if lag > n // 2 else lag
+        w = 2 * np.pi * f
+        ratio = d[tb] / r[tb] * np.exp(1j * w[tb] * lag / fs)
+        ph = np.unwrap(np.angle(ratio))
+        slope, icpt = np.polyfit(w[tb], ph, 1)
+        g = float(np.median(np.abs(ratio)))
+        model = r * g * np.exp(1j * (icpt + slope * w - w * lag / fs))
+        resid = np.where(band, d - model, 0)
+        p_sig, p_res = float(np.sum(np.abs(d[band]) ** 2)), float(np.sum(np.abs(resid[band]) ** 2))
+        inverted = bool(np.cos(icpt) < 0)
+        M["rate_null"] = {
+            "null_db": float(10 * np.log10(max(p_res, 1e-300) / p_sig)),
+            "delay_us": float(-(slope - lag / fs) * 1e6),
+            "gain_db": float(20 * np.log10(g)),
+            "inverted": inverted,
+            "target_rate": adapter.target_rate, "analysis_rate": fs, "band_hz": [20, 20000],
+            "method": "32-tone multitone, one whole period; both outputs decoded by the reference decoder, aligned in delay and gain "
+                      "at the 20 Hz to 20 kHz tone frequencies, subtracted; residual power over signal power in 20 Hz to 20 kHz",
+            "limit_note": "the residual includes the in-band noise of both modulators, so it cannot be lower than the sum of the two noise floors",
+        }
+
     # ---------------------------------------------------------------- reference floor (principle 6)
     def floor():
         from .floor import reference_floor
@@ -900,7 +947,7 @@ def measure_device(adapter, profile="quick", in_rate=88200, log=None, only=None,
              ("imd", imd), ("multitone", multitone), ("tone_15k", tone15), ("jtest", jtest),
              ("polarity", polarity), ("stability", stability), ("crosstalk", crosstalk),
              ("imd_sweep", imd_sweep), ("alias_tones", alias_tones), ("image_rejection", image_rejection), ("overload", overload),
-             ("rate_table", rate_table))
+             ("rate_null", rate_null), ("rate_table", rate_table))
     from .plan import SECONDS
     prog["order"] = [n for n, _ in steps if not only or n in only]
     prog["total"] = len(prog["order"])

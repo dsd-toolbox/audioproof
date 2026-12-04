@@ -140,7 +140,7 @@ def run_suite(path, out=None, profile=None, only=None, log=None, plan=False, ver
         outdir.mkdir(parents=True, exist_ok=True)
         def head(n, adapter):
             fa = pl.device_facts(adapter)
-            log(f"Device {n} of {len(specs)}: {adapter.name} (class {adapter.klass}, {fa['kind']}, adapter {adapter.kind})")
+            log(f"Device {n} of {len(specs)}: {adapter.name} (class {fa['class']}, {fa['kind']}, adapter {adapter.kind})")
             if verbose:
                 fed, ret = pl.io_text(fa, in_rate)
                 log(f"  command (example): {fa['command']}")
