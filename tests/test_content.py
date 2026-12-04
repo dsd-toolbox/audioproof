@@ -40,12 +40,14 @@ def test_dr_of_full_scale_sine_is_zero():
 
 
 def test_dr_of_compressed_vs_dynamic():
-    rng = np.random.default_rng(1)
+    # the sine alone has DR 0; the same sine with a short peak in every block has a clearly higher DR
     loud = sine(-6, 30)
-    dyn = sine(-6, 30) * np.repeat(rng.uniform(0.05, 1.0, 10), 3 * FS)
-    assert content.dr_value(dyn[None, :], FS)[0] > content.dr_value(loud[None, :], FS)[0]
-
-
+    dyn = sine(-20, 30)
+    dyn[FS // 2 :: 3 * FS] = 0.9
+    dr_dyn = content.dr_value(dyn[None, :], FS)[0]
+    dr_loud = content.dr_value(loud[None, :], FS)[0]
+    assert dr_loud == 0
+    assert dr_dyn >= 10
 def test_dr_short_track_is_none():
     assert content.dr_value(sine(-6, 4)[None, :], FS)[0] is None
 
