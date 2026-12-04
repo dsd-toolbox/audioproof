@@ -19,7 +19,7 @@ python3 -m venv .venv
 
 | # | Step | Command | Passes when |
 |---|---|---|---|
-| 1 | Local CI | `sh scripts/ci.sh` | ruff reports no findings and every test not marked slow passes |
+| 1 | Local CI | `make check` | ruff reports no findings and every test not marked slow passes |
 | 2 | Full test suite, slow tests included | `systemd-run --user --scope -q -p MemoryMax=6G -p MemorySwapMax=0 nice -n 19 python3 -m pytest -q tests` | no failures and no errors; skips are listed in the results |
 | 3 | Accuracy validation | `sh tools/reftool.sh build` then `sh scripts/validate.sh all` | the last line reports 0 failures; every skipped section is named in the output |
 | 4 | Public-text audit | `sh scripts/audit-public.sh` | prints "public-text audit passed" |
