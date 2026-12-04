@@ -1,7 +1,7 @@
 """Class C: a device with DSD in and DSD out (rate conversion)."""
 
-from dsd_measure.adapters import RateConverter, make_adapter
 from dsd_measure import plan
+from dsd_measure.adapters import RateConverter, make_adapter
 from dsd_measure.plan import TESTS, applies, device_facts
 
 
