@@ -341,7 +341,7 @@ No fault was found in the level, THD+N, SINAD, noise, dynamic range, A-weighting
 <!-- docs-run: skip="full validation, about 20 minutes and rootless Podman with the pinned reference containers" -->
 ```sh
 pip install -e '.[dev]'
-scripts/ci.sh                  # the fast subset: known answers and regressions, about 2 minutes
+make check                    # the fast subset: known answers and regressions, about 2 minutes
 tools/reftool.sh build         # the pinned SoX and ffmpeg containers (rootless Podman)
 scripts/validate.sh all --out validation   # everything on this page, about 20 minutes
 ```

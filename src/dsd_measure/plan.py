@@ -13,7 +13,7 @@ import tomllib
 from pathlib import Path
 
 from . import REFERENCE_CHAIN_VERSION, __version__
-from .adapters import PRESETS, Cli, Import, Reference, ReftoolSox, make_adapter
+from .adapters import PRESETS, Cli, Import, RateConverter, Reference, ReftoolSox, make_adapter
 from .levels import PEAK_DBFS, REF_DBFS
 from .measure import PROFILE_TESTS, PROFILES, rate_name
 
@@ -23,12 +23,12 @@ from .measure import PROFILE_TESTS, PROFILES, rate_name
 #: The device's own run time is on top of this; each extra DSD rate adds ``RATE_S``.
 SECONDS = {
     "quick": {
-        "A": {'reference_floor': 8, 'levels': 7, 'thdn_freq': 2, 'frequency_response': 5, 'impulse': 1, 'noise': 1, 'imd': 1, 'multitone': 3, 'tone_15k': 0, 'jtest': 4, 'polarity': 0, 'stability': 0, 'crosstalk': 5, 'imd_sweep': 5, 'alias_tones': 3, 'overload': 1, 'rate_table': 0},
-        "B": {'reference_floor': 8, 'levels': 8, 'thdn_freq': 2, 'frequency_response': 9, 'impulse': 2, 'noise': 4, 'imd': 1, 'multitone': 4, 'tone_15k': 0, 'jtest': 4, 'polarity': 0, 'stability': 5, 'crosstalk': 6, 'imd_sweep': 7, 'alias_tones': 0, 'overload': 1, 'rate_table': 0},
+        "A": {'reference_floor': 8, 'levels': 7, 'thdn_freq': 2, 'frequency_response': 5, 'impulse': 1, 'noise': 1, 'imd': 1, 'multitone': 3, 'tone_15k': 0, 'jtest': 4, 'polarity': 0, 'stability': 0, 'crosstalk': 5, 'imd_sweep': 5, 'alias_tones': 3, 'image_rejection': 0, 'overload': 1, 'rate_table': 0, 'rate_null': 6},
+        "B": {'reference_floor': 8, 'levels': 8, 'thdn_freq': 2, 'frequency_response': 9, 'impulse': 2, 'noise': 4, 'imd': 1, 'multitone': 4, 'tone_15k': 0, 'jtest': 4, 'polarity': 0, 'stability': 5, 'crosstalk': 6, 'imd_sweep': 7, 'alias_tones': 0, 'image_rejection': 3, 'overload': 1, 'rate_table': 0},
     },
     "full": {
-        "A": {'reference_floor': 8, 'levels': 20, 'thdn_freq': 3, 'frequency_response': 9, 'impulse': 1, 'noise': 3, 'imd': 1, 'multitone': 5, 'tone_15k': 1, 'jtest': 8, 'polarity': 0, 'stability': 0, 'crosstalk': 7, 'imd_sweep': 9, 'alias_tones': 3, 'overload': 1, 'rate_table': 0},
-        "B": {'reference_floor': 8, 'levels': 23, 'thdn_freq': 4, 'frequency_response': 13, 'impulse': 2, 'noise': 10, 'imd': 2, 'multitone': 7, 'tone_15k': 1, 'jtest': 9, 'polarity': 0, 'stability': 52, 'crosstalk': 8, 'imd_sweep': 11, 'alias_tones': 0, 'overload': 1, 'rate_table': 0},
+        "A": {'reference_floor': 8, 'levels': 20, 'thdn_freq': 3, 'frequency_response': 9, 'impulse': 1, 'noise': 3, 'imd': 1, 'multitone': 5, 'tone_15k': 1, 'jtest': 8, 'polarity': 0, 'stability': 0, 'crosstalk': 7, 'imd_sweep': 9, 'alias_tones': 3, 'image_rejection': 0, 'overload': 1, 'rate_table': 0, 'rate_null': 10},
+        "B": {'reference_floor': 8, 'levels': 23, 'thdn_freq': 4, 'frequency_response': 13, 'impulse': 2, 'noise': 10, 'imd': 2, 'multitone': 7, 'tone_15k': 1, 'jtest': 9, 'polarity': 0, 'stability': 52, 'crosstalk': 8, 'imd_sweep': 11, 'alias_tones': 0, 'image_rejection': 3, 'overload': 1, 'rate_table': 0},
     },
 }
 
@@ -120,11 +120,23 @@ TESTS = {
         detail=lambda p, r: "tones 2 to 10 kHz above half the device's output rate (skipped at 352.8 kHz or more), 0 dB SACD",
         what="Tones too high for the device's output rate to carry.",
         why="A filter with a deep stopband removes them; otherwise they fold back into the 20 Hz to 20 kHz band as false tones."),
+    "image_rejection": _t(
+        klass="B", sig="tones just below the input Nyquist", level="0 dB SACD",
+        detail=lambda p, r: "tones at 80, 90, 95 and 99 % of half the input rate, read at the input rate minus the tone, at the device's DSD rate",
+        what="Tones close to the highest pitch the input can carry.",
+        why="The device's upsampling filter must remove the mirror image of each tone just above the input's limit; a weak filter leaves false high tones."),
     "overload": _t(
         klass="AB", sig="quiet tone with a loud burst", level="-60 dB SACD, burst at the peak",
         detail=lambda p, r: "1 kHz at -60 dB SACD with a 50 ms burst at the peak level (class B: digital full scale)",
         what="A quiet tone interrupted by a short, very loud burst.",
         why="It shows how quickly the device recovers after being overloaded."),
+    "rate_null": _t(
+        klass="C", sig="32-tone multitone, device against reference converter", level="0 dB SACD overall",
+        detail=lambda p, r: ("the 32-tone multitone through the device and through the reference rate converter (reference decoder, then "
+                             "reference modulator at the device's output rate); both outputs decoded by the reference decoder, aligned "
+                             "in delay and gain at the tone frequencies, and subtracted: the residual in 20 Hz to 20 kHz"),
+        what="The same multitone through the device and through the reference rate converter, one subtracted from the other.",
+        why="The residual shows how far the device's conversion departs from the reference conversion in the audio band; a deep null means the same audio."),
     "rate_table": _t(
         klass="AB", sig="1 kHz tones at other DSD rates", level="0 and -60 dB SACD",
         detail=lambda p, r: "1 kHz at 0 dB SACD and -60 dB SACD at each extra DSD rate named by rates = [...] in the suite file",
@@ -143,7 +155,9 @@ def label(test):
 
 
 def applies(test, klass):
-    return klass in TESTS[test]["klass"]
+    """Whether ``test`` runs for a device of ``klass``. Class C (DSD in, DSD out) runs every class A test, and its own."""
+    k = TESTS[test]["klass"]
+    return klass in k or (klass == "C" and "A" in k)
 
 
 def tests_for(klass, only=None):
@@ -155,7 +169,7 @@ def list_signals():
     out = ["Test signals made by dsd-measure. All are synthetic and deterministic; none is music.",
            "0 dB SACD is half of full modulation (-6.02 dBFS); +3.1 dB SACD is the loudest level (-2.92 dBFS).", ""]
     for name, t in TESTS.items():
-        who = {"AB": "both classes", "A": "class A only", "B": "class B only"}[t["klass"]]
+        who = {"AB": "both classes", "A": "class A only", "B": "class B only", "C": "class C only"}[t["klass"]]
         out.append(f"{name} ({who}): {t['sig']}, {t['level']}")
         out.append(f"    {t['what']} {t['why']}")
     out += ["", "'dsd-measure signals DIR [--class A|B]' writes every one of these as the file a run feeds the device "
@@ -196,10 +210,17 @@ def device_facts(adapter):
     """Plain facts about a device: how it is run, what it is fed, what it outputs."""
     a = adapter
     A = a.klass == "A"
-    f = {"name": a.name, "class": a.klass,
-         "kind": "DSD to PCM converter" if A else "PCM to DSD modulator",
+    cls = getattr(a, "device_class", a.klass)
+    f = {"name": a.name, "class": cls,
+         "kind": "DSD to DSD rate converter" if cls == "C" else "DSD to PCM converter" if A else "PCM to DSD modulator",
          "adapter": a.kind, "gain_db": a.gain_db, "dsd_rate": a.dsd_rate, "dsd_rate_name": rate_name(a.dsd_rate)}
-    if isinstance(a, Reference):
+    if isinstance(a, RateConverter):
+        f["command"] = a.command or "built-in (no external command)"
+        f["command_template"] = a.command
+        f["output"] = f"DSD ({rate_name(a.target_rate)}) written by the device, decoded to PCM at {a.out_rate} Hz by the built-in reference decoder"
+        f["output_rate"] = a.out_rate
+        f["target_rate"] = a.target_rate
+    elif isinstance(a, Reference):
         f["command"] = "built-in (no external command)"
         f["output"] = f"PCM at {a.out_rate} Hz" if A else f"DSD ({rate_name(a.dsd_rate)}) made by the built-in modulator"
         f["output_rate"] = a.out_rate if A else a.dsd_rate
@@ -224,7 +245,7 @@ def device_facts(adapter):
 
 def io_text(facts, in_rate):
     """One line each for what the device is fed and what it returns."""
-    if facts["class"] == "A":
+    if facts["class"] in ("A", "C"):
         fed = f"DSD ({facts['dsd_rate_name']}, 1 bit, {facts['dsd_rate']} Hz) made from the test signals by the built-in reference modulator"
         ret = f"{facts['output']}; analysed by the reference analyser in 64-bit float"
     else:
@@ -279,11 +300,11 @@ def plan_text(suite_path, out=None, profile=None, only=None, source=None):
     for n, (a, warn) in enumerate(devs, 1):
         fa = device_facts(a)
         fed, ret = io_text(fa, in_rate)
-        tl = tests_for(a.klass, only)
+        tl = tests_for(getattr(a, "device_class", a.klass), only)
         t_est = estimate_s(profile, a.klass, tl, len(a.rates))
         total += t_est
         L += [f"Device {n}: {a.name}",
-              f"  class {a.klass}: {fa['kind']}",
+              f"  class {fa['class']}: {fa['kind']}",
               f"  adapter: {a.kind}" + (f", gain applied to its output: {a.gain_db:+g} dB" if a.gain_db else ", no gain applied"),
               f"  command (example for the 1 kHz tone; the file names are made up here, the run makes its own): {fa['command']}",
               f"  fed with: {fed}",
@@ -348,8 +369,8 @@ def _floor_text(m):
     f = m.get("floor")
     if not f:
         return "not measured in this run"
-    lim = f["chain"] if m["device"]["class"] == "A" else f["decoder_alone"]
-    who = "reference modulator and decoder" if m["device"]["class"] == "A" else "reference decoder alone"
+    lim = f["chain"] if m["device"]["class"] in ("A", "C") else f["decoder_alone"]
+    who = "reference modulator and decoder" if m["device"]["class"] in ("A", "C") else "reference decoder alone"
     return (f"{who} at {rate_name(f['dsd_rate'])}: THD+N {lim['thdn_db']:.1f} dB, dynamic range (A) {lim['dr_a_db']:.1f} dB. "
             f"A device figure within {f['margin_db']:.0f} dB of it is marked as limited by the measurement.")
 
@@ -358,19 +379,23 @@ def measured_summary(m):
     """The few visible lines of "What was measured": (label, text) pairs."""
     d = m["device"]
     out_rate = f"{m['out_rate_hz']} Hz" if m.get("out_rate_hz") else "its own rate"
-    if d["class"] == "A":
+    if d["class"] == "C":
+        io = (f"in: DSD {d['dsd_rate']} Hz, 1 bit; out: DSD at {d.get('target_rate')} Hz, 1 bit, "
+              f"decoded by the reference decoder to PCM at {out_rate}")
+    elif d["class"] == "A":
         io = f"in: DSD {d['dsd_rate']} Hz, 1 bit; out: PCM at {out_rate}"
     else:
         io = f"in: PCM {m['in_rate_hz']} Hz, 32-bit integer WAV; out: DSD at {out_rate}, 1 bit"
     files = ""
     if d.get("command_template"):
-        files = (" ({input} is the DSD file made for each test signal, {output} the WAV the tool writes)" if d["class"] == "A"
+        files = (" ({input} is the DSD file made for each test signal, {output} the DSF the tool writes)" if d["class"] == "C"
+                 else " ({input} is the DSD file made for each test signal, {output} the WAV the tool writes)" if d["class"] == "A"
                  else " ({input} is the WAV made for each test signal, {output} the DSF the tool writes)")
     gain = f"gain applied to its output: {m['gain_db']:+g} dB" if m["gain_db"] else "no gain applied"
     return [
         ("Device", f"{d['name']}: class {d['class']}, {d['kind']}, adapter {d['adapter']}. Run as: {d.get('command_template') or d['command']}{files}. {io}; {gain}."),
         ("Source signals", "Synthetic and deterministic test signals made by the toolkit (tones, two-tone pairs, multitone, J-Test, impulses; "
-                           + ("no music), encoded to DSD by the built-in reference modulator." if d["class"] == "A"
+                           + ("no music), encoded to DSD by the built-in reference modulator." if d["class"] in ("A", "C")
                               else "no music), fed to the device as PCM.")),
         ("Reference chain", _floor_text(m)),
         ("Profile and date", f"{m['profile']}, {m['date']}, {m['generator']}."),

@@ -246,6 +246,96 @@ class Reference(Adapter):
         return (np.array(out) if x.ndim == 2 else out[0]), self.dsd_rate
 
 
+class RateConverter(Adapter):
+    """Class C: a device with DSD in and DSD out (DSD rate conversion, e.g. DSD64 to DSD256).
+
+    The measurement feeds the device the same DSD as a class A device. The DSD it writes is decoded by the
+    reference decoder, so every test of class A that has a PCM answer applies (the output rate is the reference
+    decoder's 352.8 kHz). ``klass`` is "A" for that analysis; ``device_class`` is "C" for the report.
+
+    Without ``command`` the device is the reference rate converter: decode to 352.8 kHz PCM with the reference
+    decoder, then modulate to ``target_rate`` with the reference modulator. With ``command`` (a template with
+    ``{input}`` and ``{output}``, both DSF files; run without a shell unless ``shell = true``) it is the tool.
+    ``dsd_rate`` is the rate fed in, ``target_rate`` the rate expected out.
+    """
+
+    kind = "rate-converter"
+    klass = "A"
+    device_class = "C"
+    DECODE_RATE = 352800
+
+    def __init__(self, name, command=None, target_rate=11289600, workdir=None, timeout=3600, shell=False,
+                 version_command=None, **opts):
+        super().__init__(name, **opts)
+        self.command = command
+        self.target_rate = int(target_rate)
+        self.shell = bool(shell)
+        self.version_command = version_command
+        self.timeout = timeout
+        self.out_rate = self.DECODE_RATE  # what the analysis sees: the reference decoder's output
+        self._work = _Work(workdir)
+        self._n = 0
+
+    def describe(self):
+        d = super().describe()
+        d["class"] = "C"
+        d["target_rate"] = self.target_rate
+        d["command"] = self.command or "built-in reference rate converter"
+        return d
+
+    def tool_versions(self):
+        if not self.command:
+            from . import REFERENCE_CHAIN_VERSION, __version__
+            return {**super().tool_versions(), "program": "dsd-measure built-in reference rate converter",
+                    "version": __version__, "reference_chain": REFERENCE_CHAIN_VERSION}
+        return {**super().tool_versions(), **program_identity(self.command, self.version_command)}
+
+    def close(self):
+        self._work.close()
+
+    @staticmethod
+    def reference_convert(bits, rate, target_rate):
+        """The reference chain's rate conversion: reference decoder to 352.8 kHz, reference modulator to ``target_rate``."""
+        def one(b):
+            y = _decode.decode(b, rate, RateConverter.DECODE_RATE)
+            lim = PEAK_PCT / 100 * 1.0005
+            return _encode.encode(np.clip(y, -lim, lim), RateConverter.DECODE_RATE, target_rate)[0]
+        return np.array([one(b) for b in bits]) if np.ndim(bits) == 2 else one(bits)
+
+    def dsd_to_dsd(self, bits, rate):
+        """DSD in, DSD out: returns ``(bits, rate)`` of what the device wrote."""
+        if not self.command:
+            return self.reference_convert(bits, rate, self.target_rate), self.target_rate
+        self._n += 1
+        d = self._work.path()
+        i, o = d / f"in{self._n}.dsf", d / f"out{self._n}.dsf"
+        write_dsf(i, bits, rate)
+        a, b = str(i), str(o)
+        if self.shell:
+            cmd = substitute(self.command, input=shlex.quote(a), output=shlex.quote(b))
+        else:
+            cmd = [substitute(w, input=a, output=b) for w in shlex.split(self.command)]
+        run_checked(cmd, shell=self.shell, timeout=self.timeout)
+        if not o.exists():
+            raise RuntimeError(f"{self.name}: the command ran but wrote no file at the {{output}} path")
+        out, orate = read_dsf(o)
+        out = np.array(out)
+        self.log.append({"input_sha256": sha256_file(i), "output_sha256": sha256_file(o), "rate": orate})
+        self._work.discard(i, o)
+        if orate != self.target_rate:
+            raise RuntimeError(f"{self.name}: the tool wrote DSD at {orate} Hz, but target_rate is {self.target_rate} Hz")
+        return _pick(out, bits), orate
+
+    def dsd_to_pcm(self, bits, rate):
+        out, orate = self.dsd_to_dsd(bits, rate)
+        g = 10 ** (self.gain_db / 20)
+        if np.ndim(out) == 2:
+            y = np.array([_decode.decode(b, orate, self.out_rate) for b in out]) * g
+        else:
+            y = _decode.decode(out, orate, self.out_rate) * g
+        return y, self.out_rate
+
+
 class Recorder(Reference):
     """The reference chain that also writes what it is fed, one file per call tag.
 
@@ -596,6 +686,17 @@ def make_adapter(spec):
     kind = spec.pop("adapter", "reference")
     name = spec.pop("name", kind)
     klass = spec.pop("class", "A")
+    if klass == "C":
+        if kind not in ("reference", "cli", "rate-converter"):
+            raise UserError("a class C device (DSD in, DSD out) is the built-in reference converter or a command: "
+                            "adapter = \"reference\" or \"cli\" with a command that reads a DSF file and writes a DSF file")
+        if kind == "cli" and not spec.get("command"):
+            raise UserError("a class C device with adapter = \"cli\" needs a command (reading a DSF file, writing a DSF file); "
+                            "without one, use adapter = \"reference\" for the built-in reference converter")
+        if kind == "reference" and spec.get("command"):
+            raise UserError("a class C device with a command must say adapter = \"cli\"; adapter = \"reference\" "
+                            "is the built-in reference converter and takes no command")
+        return RateConverter(name, **spec)
     if kind == "reference":
         return Reference(name, klass=klass, **spec)
     if kind == "cli":

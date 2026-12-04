@@ -83,6 +83,8 @@ A tool that writes integer PCM adds rounding noise whatever its decoder does. At
 
 Pick the class. A DSD to PCM converter (class A) is given DSD files made by the reference modulator and its PCM output is analysed. A PCM to DSD modulator (class B) is given PCM files and its DSD output is decoded by the reference decoder and analysed.
 
+A DSD to DSD converter (class C, DSD rate conversion such as DSD64 to DSD256) is set up in a suite file with `class = "C"` and `target_rate` (the DSD rate it writes; default 11289600). Its input is the same DSD a class A device gets, and its DSD output is decoded by the reference decoder and analysed with the class A tests. For class C the extra test `rate_null` runs the 32-tone multitone through the device and through the reference converter (reference decoder, then reference modulator at `target_rate`), aligns both decoded outputs in delay and gain, subtracts them and reports the residual from 20 Hz to 20 kHz. The residual includes the in-band noise of both modulators, so it cannot fall below those two noise floors. `adapter = "reference"` measures the built-in converter; `adapter = "cli"` with `command = "tool {input} {output}"` measures a tool that reads and writes DSF files. `quick --class C`, `signals --class C` and the `import` adapter do not support class C yet.
+
 Any command-line tool works through a template with `{input}` and `{output}`:
 
 <!-- docs-run: skip="needs dsd2pcm installed" -->
@@ -197,6 +199,12 @@ To listen to the difference, add `--diff-wav`. The WAV is 32-bit float at the co
 
 A suite file can hold the same settings in a `[null]` table next to the `[[device]]` tables; see [options](options.md#null-test). Run it with `dsd-measure null --suite suite.toml`.
 
+## Dynamic range and loudness of one track
+
+`dsd-measure dr track.wav` (or `track.dsf`) measures the music in a file, not a converter: the DR value, integrated loudness (LUFS), loudness range, sample peak, true peak (4x oversampled), PLR, crest factor and the number of clipped runs (three or more full-scale samples in a row). The DR figure is implemented from the published description of the DR meter method (3 s blocks, the loudest 20 % of the RMS values against the second-highest block peak, averaged over the channels); a track shorter than two blocks reads `n/a`. Loudness follows ITU-R BS.1770-4 and EBU R128 (loudness range: EBU Tech 3342). Mono and stereo are supported.
+
+A DSF file is decoded to 44.1 kHz with the built-in reference decoder and measured in 0 to 20 kHz, so ultrasonic noise does not enter the figures; the decoder, its filter and the level reference are printed. `--json FILE` also writes the figures. Only WAV and DSF are read for now.
+
 ## Read the report
 
 Open `index.html`. It starts with one sentence, `Result:`, which says whether the device was judged and what its weakest figure measures (the same sentence ends the terminal output and is in `index.md` and `results.json`), then the conclusions (see [below](#reading-the-conclusions)) and what was measured. The row of big numbers (SINAD, dynamic range, noise, filter, ultrasonic noise) and the table under it are the whole result in one screen. Below it are seven key plots, each with one sentence saying what the numbers mean. "Notes" (when present) lists caveats that apply to the numbers, such as which filter a class B row really describes. "More plots" holds the detail, "Not run" lists what was skipped and why, and "Provenance" lists tool versions and file hashes. The same numbers are in `results.csv` and `results.json`, and each plot is a separate SVG in `plots/`.
@@ -205,7 +213,7 @@ Some terms:
 
 - **Reference floor**: what the measurement itself cannot see below. A figure marked "at the reference floor" is within 6 dB of it and may be limited by the tool, not the device. At DSD64 the floor is about -147 dB THD+N; use `dsd_rate = 5644800` for class A devices that accept DSD128 and the floor drops to about -176 dB.
 - **SINAD** and **THD+N**: how far everything that is not the 1 kHz tone is below it, in dB.
-- **Dynamic range**: the noise floor measured with a quiet -60 dB tone, a -60 dB-method figure referred to 0 dB SACD, not the AES17 dynamic range.
+- **Dynamic range**: the noise floor measured with a quiet -60 dB tone, a -60 dB-method figure referred to 0 dB SACD, not the AES17 dynamic range. It is read over up to three windows of the step (fewer in the quick profile); if they differ by more than 1 dB a note says so, because some devices settle into different idle noise states.
 - **Multitone distortion-free range**: the range between the tones and the highest residual with 32 tones at once.
 - **Ultrasonic noise** (modulators): the shaped noise above 20 kHz; the level is reported, with no verdict.
 

@@ -21,7 +21,7 @@ Every command of `dsd-measure` and every key of the suite file.
 
 Exit status: 0 everything ran, 1 the report was written but some tests raised an error (for `gate`: a figure is worse; for `null`, and for a suite's `[null]` table: an alignment could not be trusted), 2 a fatal error (no report; for `gate`: the two results cannot be compared), 130 Ctrl-C. See the [user guide](user-guide.md#exit-status).
 
-Tests for `--only`: `reference_floor`, `levels`, `thdn_freq`, `frequency_response`, `impulse`, `noise`, `imd`, `multitone`, `tone_15k`, `jtest`, `polarity`, `stability`, `crosstalk`, `imd_sweep`, `alias_tones`, `overload`, `rate_table`. The `gate` profile runs `reference_floor`, `levels`, `noise` and `alias_tones` unless `--only` names others.
+Tests for `--only`: `reference_floor`, `levels`, `thdn_freq`, `frequency_response`, `impulse`, `noise`, `imd`, `multitone`, `tone_15k`, `jtest`, `polarity`, `stability`, `crosstalk`, `imd_sweep`, `alias_tones`, `image_rejection`, `overload`, `rate_table`. The `gate` profile runs `reference_floor`, `levels`, `noise` and `alias_tones` unless `--only` names others.
 
 | Environment variable | Meaning |
 |---|---|
