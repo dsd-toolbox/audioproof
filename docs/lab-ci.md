@@ -1,0 +1,28 @@
+[dsd-measure](../README.md) › [Documentation](README.md) › Lab CI
+
+# Lab CI
+
+The release test plan and the per-change checks also run on the maintainer's own Forgejo runners, from `.forgejo/workflows/`. GitHub stays the public CI; nothing here replaces its required checks.
+
+| Workflow | When | What |
+|---|---|---|
+| `ci.yml` | every push and pull request | ruff and the whole test suite on Python 3.11 to 3.14, the Linux gate self-test, zizmor on `.github`, the offline docs checks |
+| `candidate-gate.yml` | tags `v*-rc*`, or by hand with a ref | one job per row of the [release test plan](release-test-plan.md), then `candidate-gate / verdict` |
+
+Jobs run in the image built from `.forgejo/gate.Containerfile` (Fedora 43, Python 3.11 to 3.14, gcc, ffmpeg-free, stock SoX, and SoX-DSD and sacd_extract built exactly as in `containers/`). A job container cannot start Podman, so `tools/reftool.sh` runs with `REFTOOL_ENGINE=reftool-engine`, a small stand-in that runs the same pinned binaries.
+
+Not run in the lab: the macOS and WSL runs of the Quick start (row 5a) and the macOS leg of `gate-selftest`. The public-text audit needs the `PRIVATE_NAMES` secret, and the docs facts check and the online zizmor audits need a `GH_API_TOKEN` secret, because GitHub's API refuses unauthenticated requests from the lab's address.
+
+## Trust in the verdict and the secrets
+
+Decisions of 4 Dec 2026, each easy to undo:
+
+- **`VERDICT_TOKEN`.** Any workflow file on any branch of this repository can read the secret, by a hand dispatch from that branch or in a `pull_request` run. The `verdict` job therefore refuses to post unless the run is on `main` or on a `v*-rc*` tag, but a branch's own copy of the workflow can remove that check, so it is a guard against mistakes and not a barrier. Whoever trusts the status (the tag workflow, the release review) must treat `candidate-gate / verdict` as valid only when its `target_url` run used `candidate-gate.yml` from `main`; the real fix is that the verdict poster lives outside this repository, or that the secret is released only to runs of the default branch. The tag step (`.forgejo/pipeline/pipeline.py`, read from `main`) counts a `candidate-gate / verdict` status only when the account `gate-verdict` (config key `verdict_account`) posted it, so a status from a job token or any other account is ignored. This does not stop a branch run that uses `VERDICT_TOKEN`: that run posts as `gate-verdict` and passes the account check, and it stays open until the server-side fix. Checking the run behind `target_url` automatically, or releasing the secret only to default-branch runs, needs a change on the Forgejo server and is a separate item for the pipeline repository. Until then, only the maintainer's accounts and agents may write branches here.
+- **`PRIVATE_NAMES`.** Same-repository pull requests may see the list: the audit runs from the pull request's own checkout. The list is a set of patterns, not a credential, and only accounts with write access can open such a pull request. Forgejo does not pass secrets to pull requests from forks. If an account without full trust gets write access, move the audit to a `pull_request_target`-style run of `main`'s script, or rotate the list.
+
+## See also
+
+- [Release test plan](release-test-plan.md)
+- [Release](release.md)
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

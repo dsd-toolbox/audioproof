@@ -36,8 +36,22 @@ def sha256_file(path):
     return h.hexdigest()
 
 
+RECORD_PATHS_ENV = "DSD_MEASURE_RECORD_PATHS"
+
+
+def record_paths():
+    """True when the user asked for absolute paths in the reports (``DSD_MEASURE_RECORD_PATHS=1`` or ``record_paths = true`` in the suite).
+
+    A path such as the user's home folder in a report that is shared names the person and the machine layout, so the
+    default records the program's name, its version and the SHA-256 of its executable, and no path.
+    """
+    return os.environ.get(RECORD_PATHS_ENV) == "1"
+
+
 def program_identity(command, version_command=None, timeout=20):
     """Who a program is, for the provenance: ``{"program", "path", "sha256", "version"}``.
+
+    ``path`` is None unless ``record_paths()``; ``program`` is the program's name (its base name) unless it is.
 
     ``command`` is the program (or a command line whose first word is the program). The path is resolved the way a run
     resolves it and the file at that path is hashed; the version is the first line the program prints for
@@ -49,11 +63,12 @@ def program_identity(command, version_command=None, timeout=20):
     except ValueError:
         words = str(command).split()
     exe = words[0] if words else ""
-    rec = {"program": exe, "path": None, "sha256": None, "version": None}
+    paths = record_paths()
+    rec = {"program": exe if paths else os.path.basename(exe), "path": None, "sha256": None, "version": None}
     found = shutil.which(exe) if exe and "/" not in exe else (exe if exe and os.path.isfile(exe) else None)
     if found:
         real = os.path.realpath(found)
-        rec["path"] = real
+        rec["path"] = real if paths else None
         try:
             rec["sha256"] = sha256_file(real)
         except OSError:
@@ -244,6 +259,96 @@ class Reference(Adapter):
             out.append(bits)
         self.log.append({"clipped_to_peak_level": clipped, "ntf": info["ntf"], "fallbacks": info["fallbacks"]})
         return (np.array(out) if x.ndim == 2 else out[0]), self.dsd_rate
+
+
+class RateConverter(Adapter):
+    """Class C: a device with DSD in and DSD out (DSD rate conversion, e.g. DSD64 to DSD256).
+
+    The measurement feeds the device the same DSD as a class A device. The DSD it writes is decoded by the
+    reference decoder, so every test of class A that has a PCM answer applies (the output rate is the reference
+    decoder's 352.8 kHz). ``klass`` is "A" for that analysis; ``device_class`` is "C" for the report.
+
+    Without ``command`` the device is the reference rate converter: decode to 352.8 kHz PCM with the reference
+    decoder, then modulate to ``target_rate`` with the reference modulator. With ``command`` (a template with
+    ``{input}`` and ``{output}``, both DSF files; run without a shell unless ``shell = true``) it is the tool.
+    ``dsd_rate`` is the rate fed in, ``target_rate`` the rate expected out.
+    """
+
+    kind = "rate-converter"
+    klass = "A"
+    device_class = "C"
+    DECODE_RATE = 352800
+
+    def __init__(self, name, command=None, target_rate=11289600, workdir=None, timeout=3600, shell=False,
+                 version_command=None, **opts):
+        super().__init__(name, **opts)
+        self.command = command
+        self.target_rate = int(target_rate)
+        self.shell = bool(shell)
+        self.version_command = version_command
+        self.timeout = timeout
+        self.out_rate = self.DECODE_RATE  # what the analysis sees: the reference decoder's output
+        self._work = _Work(workdir)
+        self._n = 0
+
+    def describe(self):
+        d = super().describe()
+        d["class"] = "C"
+        d["target_rate"] = self.target_rate
+        d["command"] = self.command or "built-in reference rate converter"
+        return d
+
+    def tool_versions(self):
+        if not self.command:
+            from . import REFERENCE_CHAIN_VERSION, __version__
+            return {**super().tool_versions(), "program": "dsd-measure built-in reference rate converter",
+                    "version": __version__, "reference_chain": REFERENCE_CHAIN_VERSION}
+        return {**super().tool_versions(), **program_identity(self.command, self.version_command)}
+
+    def close(self):
+        self._work.close()
+
+    @staticmethod
+    def reference_convert(bits, rate, target_rate):
+        """The reference chain's rate conversion: reference decoder to 352.8 kHz, reference modulator to ``target_rate``."""
+        def one(b):
+            y = _decode.decode(b, rate, RateConverter.DECODE_RATE)
+            lim = PEAK_PCT / 100 * 1.0005
+            return _encode.encode(np.clip(y, -lim, lim), RateConverter.DECODE_RATE, target_rate)[0]
+        return np.array([one(b) for b in bits]) if np.ndim(bits) == 2 else one(bits)
+
+    def dsd_to_dsd(self, bits, rate):
+        """DSD in, DSD out: returns ``(bits, rate)`` of what the device wrote."""
+        if not self.command:
+            return self.reference_convert(bits, rate, self.target_rate), self.target_rate
+        self._n += 1
+        d = self._work.path()
+        i, o = d / f"in{self._n}.dsf", d / f"out{self._n}.dsf"
+        write_dsf(i, bits, rate)
+        a, b = str(i), str(o)
+        if self.shell:
+            cmd = substitute(self.command, input=shlex.quote(a), output=shlex.quote(b))
+        else:
+            cmd = [substitute(w, input=a, output=b) for w in shlex.split(self.command)]
+        run_checked(cmd, shell=self.shell, timeout=self.timeout)
+        if not o.exists():
+            raise RuntimeError(f"{self.name}: the command ran but wrote no file at the {{output}} path")
+        out, orate = read_dsf(o)
+        out = np.array(out)
+        self.log.append({"input_sha256": sha256_file(i), "output_sha256": sha256_file(o), "rate": orate})
+        self._work.discard(i, o)
+        if orate != self.target_rate:
+            raise RuntimeError(f"{self.name}: the tool wrote DSD at {orate} Hz, but target_rate is {self.target_rate} Hz")
+        return _pick(out, bits), orate
+
+    def dsd_to_pcm(self, bits, rate):
+        out, orate = self.dsd_to_dsd(bits, rate)
+        g = 10 ** (self.gain_db / 20)
+        if np.ndim(out) == 2:
+            y = np.array([_decode.decode(b, orate, self.out_rate) for b in out]) * g
+        else:
+            y = _decode.decode(out, orate, self.out_rate) * g
+        return y, self.out_rate
 
 
 class Recorder(Reference):
@@ -509,7 +614,7 @@ class Import(Adapter):
         self.current = None  # set by the runner before each call
 
     def tool_versions(self):
-        return {**super().tool_versions(), "program": "produced elsewhere", "directory": str(self.dir),
+        return {**super().tool_versions(), "program": "produced elsewhere", "directory": str(self.dir) if record_paths() else self.dir.name,
                 "version": None, "note": "dsd-measure cannot know the tool or version behind these files; each file's SHA-256 is in the provenance"}
 
     def dsd_to_pcm(self, bits, rate):
@@ -535,8 +640,22 @@ PRESETS = {
     "ffmpeg": "ffmpeg -v error -y -i {input} -c:a pcm_f32le {output}",
     "dsd2pcm": "dsd2pcm {input} {output}",
     "sox-dsd": "sox {input} -b 32 -e floating-point {output} rate -v 352800",
-    "sacd_extract": "sacd_extract -i {input} -p -o {output}",
 }
+
+#: Tools that are not DSD-to-PCM converters, with the reason. ``sacd_extract`` reads a disc image
+#: (an ISO) and writes DSF or DSDIFF files; fed a DSF it extracts nothing, so a "measurement" of it would
+#: measure an error path. Naming one as an adapter is an error that says what to do instead.
+NOT_A_CONVERTER = {
+    "sacd_extract": ("sacd_extract extracts tracks from an SACD disc image (an ISO); it does not convert DSD to PCM, "
+                     "and given a DSF file it extracts nothing. Measure the decoder that plays the extracted DSF "
+                     "instead (ffmpeg, dsd2pcm, sox-dsd), or give a real converter with --command."),
+}
+
+
+def reject_non_converter(kind, name=None):
+    """Stop a tool that is not a DSD-to-PCM converter being measured as one (``NOT_A_CONVERTER``)."""
+    if kind in NOT_A_CONVERTER:
+        raise UserError(f"{name or kind!r}: {NOT_A_CONVERTER[kind]}")
 
 
 def with_args(command, args):
@@ -559,6 +678,8 @@ PRESET_OPTS = {"ffmpeg": {"input_ext_fallback": "dff"}}
 
 def unknown_name_message(name):
     """What to tell a user who typed a tool name that is not a preset."""
+    if name in NOT_A_CONVERTER:
+        return f"{name!r}: {NOT_A_CONVERTER[name]}"
     names = ", ".join(sorted(PRESETS))
     msg = f"unknown converter {name!r}. Built-in presets: reference, {names}."
     if Path(name).suffix.lower() in (".dsf", ".dff"):
@@ -596,12 +717,24 @@ def make_adapter(spec):
     kind = spec.pop("adapter", "reference")
     name = spec.pop("name", kind)
     klass = spec.pop("class", "A")
+    if klass == "C":
+        if kind not in ("reference", "cli", "rate-converter"):
+            raise UserError("a class C device (DSD in, DSD out) is the built-in reference converter or a command: "
+                            "adapter = \"reference\" or \"cli\" with a command that reads a DSF file and writes a DSF file")
+        if kind == "cli" and not spec.get("command"):
+            raise UserError("a class C device with adapter = \"cli\" needs a command (reading a DSF file, writing a DSF file); "
+                            "without one, use adapter = \"reference\" for the built-in reference converter")
+        if kind == "reference" and spec.get("command"):
+            raise UserError("a class C device with a command must say adapter = \"cli\"; adapter = \"reference\" "
+                            "is the built-in reference converter and takes no command")
+        return RateConverter(name, **spec)
     if kind == "reference":
         return Reference(name, klass=klass, **spec)
     if kind == "cli":
         return Cli(name, klass=klass, **spec)
     if kind == "sox-dsd" and "reftool" in spec:
         return ReftoolSox(name, klass=klass, **spec)
+    reject_non_converter(kind, name)
     if kind in PRESETS:
         cmd = with_args(spec.pop("command", PRESETS[kind]), spec.pop("args", ""))
         if "input_ext" not in spec:

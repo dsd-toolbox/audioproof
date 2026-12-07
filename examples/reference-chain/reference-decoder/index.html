@@ -21,7 +21,7 @@ td{word-break:break-word}.card ul{margin:.3em 0;padding-left:1.2em}.card h2{marg
 .concl{border-left:4px solid var(--acc)}.concl li{margin:.35em 0}.concl li.c-pending{color:var(--mut)}
 .result{font-size:1.1rem;font-weight:600;border-left:4px solid var(--acc);background:var(--card);border-radius:4px;padding:.5em .8em;margin:.6em 0}
 a{color:var(--acc)}footer{margin-top:2em;color:var(--mut);font-size:.85em}
-</style><body><h1>reference decoder: measurement report</h1><p class=lead>Class A (DSD to PCM converter); DSD64; profile full; reference chain 2.</p><p class=result>Result: this is the measurement floor of the built-in reference chain (SINAD 147.1 dB, the highest figure the tool can show), not a result for a product.</p><div class='card concl'><h2>Conclusions</h2><ul><li class='c-floor'>This is the measurement floor, not a result for a product: the built-in reference chain reads SINAD 147.1 dB and dynamic range 151.7 dB (A-weighted) at DSD64. A DSD to PCM converter within 6 dB of these figures (SINAD above 141.1 dB) cannot be ranked by this tool.</li><li class='c-fact'>Flat response: the level varies by less than 0.01 dB from 20 Hz to 20 kHz (read at the tones measured) and is down by less than 0.01 dB at 20 kHz.</li><li class='c-fact'>Image rejection: tones from 24.1 to 34.1 kHz come back as images at least 159 dB below the tone. The figure includes the device&#x27;s own noise, so it is an upper bound on the images.</li><li class='c-fact'>Level: unity gain within 0.01 dB, channels matched within 0.01 dB and quiet signals keep their level down to -126 dBFS.</li><li class='c-fact'>Overload: after a loud burst (the peak level SACD allows) of 50 ms at -2.9 dBFS the output is back to normal within 10 ms, the resolution of the test.</li><li class='c-pending'>Not concluded in this version: filter and ringing, polarity, multitone, J-Test and peak-level SINAD. These figures are either not validated yet or not used by any rule in this version, so they are in the table for reference only and are not part of any verdict here. The peak-level SINAD is shown with the floor of the reference modulator at that level.</li></ul><p class=det>Conclusions cover the synthetic test signals and the software path measured here. They are not a listening test and say nothing about a DAC, an amplifier or a recording. <a href='https://github.com/dsd-toolbox/dsd-measure/blob/main/docs/conclusions.md'>How the conclusions are drawn, with thresholds and sources</a>.</p><details><summary>Evidence: the figures and thresholds behind each conclusion</summary><table><tr><th>Conclusion</th><th>Figure</th><th class=v>Value</th><th>Key in results.json</th></tr><tr><td>Measurement floor</td><td>SINAD of the reference chain at DSD64</td><td class=v>147.1 dB</td><td class=h>reference_floor.chain.sinad_db</td></tr><tr><td>Measurement floor</td><td>dynamic range of the reference chain, A-weighted</td><td class=v>151.7 dB</td><td class=h>reference_floor.chain.dr_a_db</td></tr><tr><td>Measurement floor</td><td>margin</td><td class=v>6 dB</td><td class=h>reference_floor.margin_db</td></tr><tr><td>Measurement floor</td><td>SINAD of this device</td><td class=v>146.9 dB</td><td class=h>tone_0dbsacd.sinad_db</td></tr><tr><td>Measurement floor</td><td>SINAD above which a converter cannot be ranked</td><td class=v>141.1 dB</td><td class=h>reference_floor.chain.sinad_db</td></tr><tr><td>Finding</td><td>response variation, 20 Hz to 20 kHz</td><td class=v>less than 0.01 dB</td><td class=h>frequency_response.ripple_pp_db</td></tr><tr><td>Finding</td><td>response at 20 kHz against 1 kHz</td><td class=v>less than 0.01 dB</td><td class=h>frequency_response.at_hz.20000</td></tr><tr><td>Finding</td><td>worst image of the tones tested</td><td class=v>159 dB below the tone</td><td class=h>filter_summary.stopband_worst_db</td></tr><tr><td>Finding</td><td>tones tested</td><td class=v>24.1 to 34.1 kHz</td><td class=h>filter_summary.stopband_tested_hz</td></tr><tr><td>Finding</td><td>gain error at 0 dB SACD</td><td class=v>0.01 dB</td><td class=h>gain_error_db</td></tr><tr><td>Finding</td><td>channel gain difference at 1 kHz</td><td class=v>0.01 dB</td><td class=h>crosstalk.1000.gain_diff_db</td></tr><tr><td>Finding</td><td>lowest level reproduced within 0.5 dB</td><td class=v>-126 dBFS</td><td class=h>linearity.lowest_level_within_0p5_db</td></tr><tr><td>Finding</td><td>recovery after an overload burst</td><td class=v>8 ms</td><td class=h>overload_recovery.recovery_ms</td></tr><tr><td>Finding</td><td>resolution of the test</td><td class=v>about 10 ms</td><td class=h>overload_recovery.recovery_ms</td></tr><tr><td>Not concluded</td><td>filter and ringing</td><td class=v>measured, not concluded</td><td class=h>impulse</td></tr><tr><td>Not concluded</td><td>filter and ringing</td><td class=v>measured, not concluded</td><td class=h>filter_summary</td></tr><tr><td>Not concluded</td><td>polarity</td><td class=v>measured, not concluded</td><td class=h>polarity</td></tr><tr><td>Not concluded</td><td>multitone</td><td class=v>measured, not concluded</td><td class=h>multitone</td></tr><tr><td>Not concluded</td><td>J-Test</td><td class=v>measured, not concluded</td><td class=h>jtest</td></tr><tr><td>Not concluded</td><td>peak-level SINAD</td><td class=v>measured, not concluded</td><td class=h>tone_peak</td></tr></table><ul><li><b>flat_db</b> = 0.1 dB: A level or response difference this small is treated as none. It is a fifth of the 0.5 dB level step below.</li><li><b>floor_margin_db</b> = 6 dB: A figure this close to the reference floor is limited by the tool. Devices at the floor cannot be ranked against each other.</li><li><b>level_jnd_db</b> = 0.5 dB: A level step of 0.5 dB, cited from Jesteadt, Wier and Green as about the smallest level change detected on tones (0.5 to 1 dB). A reference line only.</li></ul></details></div><div class=card><h2>What was measured</h2><ul><li><b>Device:</b> reference decoder: class A, DSD to PCM converter, adapter reference. Run as: built-in (no external command). in: DSD 2822400 Hz, 1 bit; out: PCM at 44100 Hz; no gain applied.</li><li><b>Source signals:</b> Synthetic and deterministic test signals made by the toolkit (tones, two-tone pairs, multitone, J-Test, impulses; no music), encoded to DSD by the built-in reference modulator.</li><li><b>Reference chain:</b> reference modulator and decoder at DSD64: THD+N -147.1 dB, dynamic range (A) 151.7 dB. A device figure within 6 dB of it is marked as limited by the measurement.</li><li><b>Profile and date:</b> full, 2026-11-24, dsd-measure 0.1.3, reference chain 2.</li></ul><details><summary>Details: rates, word lengths, signal file hashes, versions</summary><table><tr><td>Fed with</td><td>DSD (DSD64, 1 bit, 2822400 Hz) made from the test signals by the built-in reference modulator</td></tr><tr><td>Returns</td><td>PCM at 44100 Hz; analysed by the reference analyser in 64-bit float</td></tr><tr><td>Output word length</td><td>as written by the device, read and analysed in 64-bit float</td></tr><tr><td>Suite</td><td>reference chain</td></tr><tr><td>Device version</td><td>0.1.3</td></tr><tr><td>Device executable SHA-256</td><td>not recorded</td></tr><tr><td>Tool versions</td><td>dsd_measure 0.1.3, reference_chain 2, python 3.15.2, numpy 2.5.5, scipy 1.18.1, matplotlib 3.11.2</td></tr><tr><td>SHA-256 tone_1k_0dbsacd.wav</td><td>80d70bfdee8c9386f2f48ce778765c4f59433f62148bac1bef04447acb05fc5a</td></tr><tr><td>SHA-256 tone_1k_peak.wav</td><td>6428a12a2f4efaf6e9796e0d97f6589ded909024b3c4f69a4cf22a0ecfe85f64</td></tr><tr><td>SHA-256 tone_15k_m12.wav</td><td>4c8dfc750582022bc4d83367ec87294408643dac8c3c6dbfa467bbc4ec1398de</td></tr><tr><td>SHA-256 multitone.wav</td><td>a4227c58b6668732c52a1c287dc37ac7e1ac5967c94f629f1536747281917db6</td></tr><tr><td>SHA-256 jtest_44100.wav</td><td>f55a8d2bb68193ea9985d65d5dda3fa963b96639623138d5a59bab14995b0bc2</td></tr><tr><td>Hash note</td><td>Hashes are of five reference signals (32-bit WAV at 88200 Hz) made by the signal generator: a fingerprint of the generator. Every run regenerates the same signals bit for bit on the same package versions; &#x27;dsd-measure signals DIR&#x27; lists the files a run feeds a device, with their hashes, in signals.json.</td></tr></table></details></div><div class=hero><div class="fl"><span>SINAD</span><b>146.9 dB (THD+N -146.9 dB, under 0.0001 %)</b><span class=fl-tag>at the reference floor</span></div><div class="fl"><span>Dynamic range (A)</span><b>150.3 dB</b><span class=fl-tag>at the reference floor</span></div><div class="fl"><span>Noise (A)</span><b>-162.4 dBFS</b><span class=fl-tag>at the reference floor</span></div><div class=""><span>Filter</span><b>linear phase, -3 dB at 21.78 kHz</b></div></div><p class=legend>Levels: dBFS is relative to PCM full scale. 0 dB SACD is the reference tone level, 50 % modulation, -6.02 dBFS; noise in dBFS is referred to the rms of a full-scale sine, as in AES17. Distortion and noise figures are in dB below the 1 kHz tone unless they say dBFS. Bandwidth 20 Hz to 20 kHz, unweighted unless marked A-weighted. SINAD is THD+N turned positive. Because the tone is 6 dB below full scale, a noise-limited device would read about 6 dB higher at full scale; compare reports made at the same level. These are not AES17 measurements: only the 20 kHz band edge and the dBFS convention follow it; the tone (1 kHz, not 997 Hz), the weighting (A, not CCIR-RMS), the notch, the level and the dither differ (docs/methodology-limits.md).</p><h2>Summary</h2><div class=card><table><tr class=sec><td colspan=2>Headline</td></tr><tr><td>SINAD, 1 kHz at 0 dB SACD (-6.02 dBFS)<br><span class=h>the tone over everything else, 20 Hz to 20 kHz, unweighted (not the AES17 weighting). SINAD is THD+N turned positive, so both are shown in this one row; THD below is the harmonics alone</span></td><td class=v>146.9 dB (THD+N -146.9 dB, under 0.0001 %) <span class=fl-tag>at the reference floor</span></td></tr><tr><td>THD, 1 kHz (harmonics only)<br><span class=h>harmonics 2 to 9 only, without the noise</span></td><td class=v>-164.0 dB (under 0.0001 %) <span class=fl-tag>at the reference floor</span></td></tr><tr><td>Dynamic range, A-weighted<br><span class=h>-60 dB tone method; unweighted figure in the CSV</span></td><td class=v>150.3 dB <span class=fl-tag>at the reference floor</span></td></tr><tr><td>Noise 20 Hz-20 kHz, A-weighted<br><span class=h>32-bit-level dithered silence in; dBFS re the rms of a full-scale sine</span></td><td class=v>-162.4 dBFS <span class=fl-tag>at the reference floor</span></td></tr><tr><td>SINAD at the peak level (+3.1 dB SACD, -2.9 dBFS)<br><span class=h>the reference modulator is less accurate at this level than at 0 dB SACD</span></td><td class=v>129.1 dB (reference modulator order 8, max gain 1.3: floor 129.2 dB) <span class=fl-tag>at the reference floor</span></td></tr><tr class=sec><td colspan=2>Filter</td></tr><tr><td>Filter type</td><td class=v>linear phase</td></tr><tr><td>Ringing before / after the pulse<br><span class=h>samples above -60 dB of the peak</span></td><td class=v>0.67 / 0.67 ms</td></tr><tr><td>-0.1 dB / -3 dB frequency</td><td class=v>20.94 kHz / 21.78 kHz</td></tr><tr><td>Stopband (upper bound)<br><span class=h>worst image of the tones tested, read in the 20 Hz-20 kHz band; includes the device&#x27;s own noise, so the true stopband is this or deeper</span></td><td class=v>-159 dB or deeper, tones 24.1 to 34.1 kHz</td></tr><tr><td>Passband ripple 20 Hz-20 kHz</td><td class=v>0.000 dB peak to peak</td></tr><tr><td>Response at 20 kHz re 1 kHz</td><td class=v>-0.000 dB</td></tr><tr><td>Group delay 20 kHz re 1 kHz</td><td class=v>-0.0 microseconds</td></tr><tr class=sec><td colspan=2>Other tests</td></tr><tr><td>IMD SMPTE 60 Hz + 7 kHz, 0 dB SACD<br><span class=h>sideband power re the 7 kHz tone; includes noise in the lobes</span></td><td class=v>-143.9 dB <span class=fl-tag>at the reference floor</span></td></tr><tr><td>IMD CCIF 19 + 20 kHz<br><span class=h>products re the power sum of the two tones (3.01 dB higher than the IEC 60268-3 amplitude-sum value)</span></td><td class=v>-134.7 dB <span class=fl-tag>at the reference floor</span></td></tr><tr><td>IMD sweep, worst CCIF / SMPTE<br><span class=h>CCIF pairs 10-19.5 kHz; SMPTE -60 to 0 dB SACD</span></td><td class=v>-134.9 / -93.1 dB</td></tr><tr><td>Multitone distortion-free range<br><span class=h>tones and residual up to 20 kHz</span></td><td class=v>154.5 dB <span class=fl-tag>at the reference floor</span></td></tr><tr><td>Crosstalk, worst of 1 and 10 kHz<br><span class=h>software paths show only the dither floor; a recorded analogue path shows real crosstalk</span></td><td class=v>-179 dB <span class=fl-tag>at the reference floor</span></td></tr><tr><td>Channel gain difference</td><td class=v>+0.0000 dB, phase -0.000 deg</td></tr><tr><td>Worst alias image, tones above Nyquist</td><td class=v>-159 dB re tone</td></tr><tr><td>Overload recovery (50 ms burst)</td><td class=v>under 10 ms</td></tr><tr><td>Gain error at 0 dB SACD<br><span class=h>output tone level minus the level expected for the input; 0 means unity gain</span></td><td class=v>+0.000 dB</td></tr><tr><td>Polarity</td><td class=v>normal</td></tr><tr><td>DC offset</td><td class=v>-211 dBFS</td></tr><tr><td>Output format<br><span class=h>the format and rate the converter wrote; an integer file cannot show a decoder&#x27;s own noise below its rounding noise</span></td><td class=v>64-bit float, 44.1 kHz</td></tr><tr class=sec><td colspan=2>Reference floor</td></tr><tr><td>Reference floor (reference modulator + decoder, DSD64)<br><span class=h>modulator: order 8, max gain 1.45. A device figure within 6 dB of this is marked and is limited by the measurement, not the device.</span></td><td class=v>THD+N -147.1 dB, DR(A) 151.7 dB</td></tr></table></div><h2>Notes</h2><div class=card><ul><li>Ultrasonic noise is limited by the device output rate.</li></ul></div><h2>Key plots</h2><div class=grid><div class="card"><svg xmlns:xlink="http://www.w3.org/1999/xlink" width="476.302109pt" height="285.698344pt" viewBox="0 0 476.302109 285.698344" xmlns="http://www.w3.org/2000/svg" version="1.1">
+</style><body><h1>reference decoder: measurement report</h1><p class=lead>Class A (DSD to PCM converter); DSD64; profile full; reference chain 2.</p><p class=result>Result: this is the measurement floor of the built-in reference chain (SINAD 147.1 dB, the highest figure the tool can show), not a result for a product.</p><div class='card concl'><h2>Conclusions</h2><ul><li class='c-floor'>This is the measurement floor, not a result for a product: the built-in reference chain reads SINAD 147.1 dB and dynamic range 151.7 dB (A-weighted) at DSD64. A DSD to PCM converter within 6 dB of these figures (SINAD above 141.1 dB) cannot be ranked by this tool.</li><li class='c-fact'>Flat response: the level varies by less than 0.01 dB from 20 Hz to 20 kHz (read at the tones measured) and is down by less than 0.01 dB at 20 kHz.</li><li class='c-fact'>Image rejection: tones from 24.1 to 34.1 kHz come back as images at least 159 dB below the tone. The figure includes the device&#x27;s own noise, so it is an upper bound on the images.</li><li class='c-fact'>Level: unity gain within 0.01 dB, channels matched within 0.01 dB and quiet signals keep their level down to -126 dBFS.</li><li class='c-fact'>Overload: after a loud burst (the peak level SACD allows) of 50 ms at -2.9 dBFS the output is back to normal within 10 ms, the resolution of the test.</li><li class='c-pending'>Not concluded in this version: filter and ringing, polarity, multitone, J-Test and peak-level SINAD. These figures are either not validated yet or not used by any rule in this version, so they are in the table for reference only and are not part of any verdict here. The peak-level SINAD is shown with the floor of the reference modulator at that level.</li></ul><p class=det>Conclusions cover the synthetic test signals and the software path measured here. They are not a listening test and say nothing about a DAC, an amplifier or a recording. <a href='https://github.com/dsd-toolbox/dsd-measure/blob/main/docs/conclusions.md'>How the conclusions are drawn, with thresholds and sources</a>.</p><details><summary>Evidence: the figures and thresholds behind each conclusion</summary><table><tr><th>Conclusion</th><th>Figure</th><th class=v>Value</th><th>Key in results.json</th></tr><tr><td>Measurement floor</td><td>SINAD of the reference chain at DSD64</td><td class=v>147.1 dB</td><td class=h>reference_floor.chain.sinad_db</td></tr><tr><td>Measurement floor</td><td>dynamic range of the reference chain, A-weighted</td><td class=v>151.7 dB</td><td class=h>reference_floor.chain.dr_a_db</td></tr><tr><td>Measurement floor</td><td>margin</td><td class=v>6 dB</td><td class=h>reference_floor.margin_db</td></tr><tr><td>Measurement floor</td><td>SINAD of this device</td><td class=v>146.9 dB</td><td class=h>tone_0dbsacd.sinad_db</td></tr><tr><td>Measurement floor</td><td>SINAD above which a converter cannot be ranked</td><td class=v>141.1 dB</td><td class=h>reference_floor.chain.sinad_db</td></tr><tr><td>Finding</td><td>response variation, 20 Hz to 20 kHz</td><td class=v>less than 0.01 dB</td><td class=h>frequency_response.ripple_pp_db</td></tr><tr><td>Finding</td><td>response at 20 kHz against 1 kHz</td><td class=v>less than 0.01 dB</td><td class=h>frequency_response.at_hz.20000</td></tr><tr><td>Finding</td><td>worst image of the tones tested</td><td class=v>159 dB below the tone</td><td class=h>filter_summary.stopband_worst_db</td></tr><tr><td>Finding</td><td>tones tested</td><td class=v>24.1 to 34.1 kHz</td><td class=h>filter_summary.stopband_tested_hz</td></tr><tr><td>Finding</td><td>gain error at 0 dB SACD</td><td class=v>0.01 dB</td><td class=h>gain_error_db</td></tr><tr><td>Finding</td><td>channel gain difference at 1 kHz</td><td class=v>0.01 dB</td><td class=h>crosstalk.1000.gain_diff_db</td></tr><tr><td>Finding</td><td>lowest level reproduced within 0.5 dB</td><td class=v>-126 dBFS</td><td class=h>linearity.lowest_level_within_0p5_db</td></tr><tr><td>Finding</td><td>recovery after an overload burst</td><td class=v>8 ms</td><td class=h>overload_recovery.recovery_ms</td></tr><tr><td>Finding</td><td>resolution of the test</td><td class=v>about 10 ms</td><td class=h>overload_recovery.recovery_ms</td></tr><tr><td>Not concluded</td><td>filter and ringing</td><td class=v>measured, not concluded</td><td class=h>impulse</td></tr><tr><td>Not concluded</td><td>filter and ringing</td><td class=v>measured, not concluded</td><td class=h>filter_summary</td></tr><tr><td>Not concluded</td><td>polarity</td><td class=v>measured, not concluded</td><td class=h>polarity</td></tr><tr><td>Not concluded</td><td>multitone</td><td class=v>measured, not concluded</td><td class=h>multitone</td></tr><tr><td>Not concluded</td><td>J-Test</td><td class=v>measured, not concluded</td><td class=h>jtest</td></tr><tr><td>Not concluded</td><td>peak-level SINAD</td><td class=v>measured, not concluded</td><td class=h>tone_peak</td></tr></table><ul><li><b>flat_db</b> = 0.1 dB: A level or response difference this small is treated as none. It is a fifth of the 0.5 dB level step below.</li><li><b>floor_margin_db</b> = 6 dB: A figure this close to the reference floor is limited by the tool. Devices at the floor cannot be ranked against each other.</li><li><b>level_jnd_db</b> = 0.5 dB: A level step of 0.5 dB, cited from Jesteadt, Wier and Green as about the smallest level change detected on tones (0.5 to 1 dB). A reference line only.</li></ul></details></div><div class=card><h2>What was measured</h2><ul><li><b>Device:</b> reference decoder: class A, DSD to PCM converter, adapter reference. Run as: built-in (no external command). in: DSD 2822400 Hz, 1 bit; out: PCM at 44100 Hz; no gain applied.</li><li><b>Source signals:</b> Synthetic and deterministic test signals made by the toolkit (tones, two-tone pairs, multitone, J-Test, impulses; no music), encoded to DSD by the built-in reference modulator.</li><li><b>Reference chain:</b> reference modulator and decoder at DSD64: THD+N -147.1 dB, dynamic range (A) 151.7 dB. A device figure within 6 dB of it is marked as limited by the measurement.</li><li><b>Profile and date:</b> full, 2026-11-25, dsd-measure 0.1.4, reference chain 2.</li></ul><details><summary>Details: rates, word lengths, signal file hashes, versions</summary><table><tr><td>Fed with</td><td>DSD (DSD64, 1 bit, 2822400 Hz) made from the test signals by the built-in reference modulator</td></tr><tr><td>Returns</td><td>PCM at 44100 Hz; analysed by the reference analyser in 64-bit float</td></tr><tr><td>Output word length</td><td>as written by the device, read and analysed in 64-bit float</td></tr><tr><td>Suite</td><td>reference chain</td></tr><tr><td>Device version</td><td>0.1.4</td></tr><tr><td>Device executable SHA-256</td><td>not recorded</td></tr><tr><td>Tool versions</td><td>dsd measure 0.1.4, reference chain 2, python 3.14.10, numpy 2.5.5, scipy 1.18.1, matplotlib 3.11.2, numeric stack locked</td></tr><tr><td>SHA-256 tone_1k_0dbsacd.wav</td><td>80d70bfdee8c9386f2f48ce778765c4f59433f62148bac1bef04447acb05fc5a</td></tr><tr><td>SHA-256 tone_1k_peak.wav</td><td>6428a12a2f4efaf6e9796e0d97f6589ded909024b3c4f69a4cf22a0ecfe85f64</td></tr><tr><td>SHA-256 tone_15k_m12.wav</td><td>4c8dfc750582022bc4d83367ec87294408643dac8c3c6dbfa467bbc4ec1398de</td></tr><tr><td>SHA-256 multitone.wav</td><td>a4227c58b6668732c52a1c287dc37ac7e1ac5967c94f629f1536747281917db6</td></tr><tr><td>SHA-256 jtest_44100.wav</td><td>f55a8d2bb68193ea9985d65d5dda3fa963b96639623138d5a59bab14995b0bc2</td></tr><tr><td>Hash note</td><td>Hashes are of five reference signals (32-bit WAV at 88200 Hz) made by the signal generator: a fingerprint of the generator. Every run regenerates the same signals bit for bit on the same package versions; &#x27;dsd-measure signals DIR&#x27; lists the files a run feeds a device, with their hashes, in signals.json.</td></tr></table></details></div><div class=hero><div class="fl"><span>SINAD</span><b>146.9 dB (THD+N -146.9 dB, under 0.0001 %)</b><span class=fl-tag>at the reference floor</span></div><div class="fl"><span>Dynamic range (A)</span><b>150.3 dB</b><span class=fl-tag>at the reference floor</span></div><div class="fl"><span>Noise (A)</span><b>-162.4 dBFS</b><span class=fl-tag>at the reference floor</span></div><div class=""><span>Filter</span><b>linear phase, -3 dB at 21.78 kHz</b></div></div><p class=legend>Levels: dBFS is relative to PCM full scale. 0 dB SACD is the reference tone level, 50 % modulation, -6.02 dBFS; noise in dBFS is referred to the rms of a full-scale sine, as in AES17. Distortion and noise figures are in dB below the 1 kHz tone unless they say dBFS. Bandwidth 20 Hz to 20 kHz, unweighted unless marked A-weighted. SINAD is THD+N turned positive. Because the tone is 6 dB below full scale, a noise-limited device would read about 6 dB higher at full scale; compare reports made at the same level. These are not AES17 measurements: only the 20 kHz band edge and the dBFS convention follow it; the tone (1 kHz, not 997 Hz), the weighting (A, not CCIR-RMS), the notch, the level and the dither differ (docs/methodology-limits.md).</p><h2>Summary</h2><div class=card><table><tr class=sec><td colspan=2>Headline</td></tr><tr><td>SINAD, 1 kHz at 0 dB SACD (-6.02 dBFS)<br><span class=h>the tone over everything else, 20 Hz to 20 kHz, unweighted (not the AES17 weighting). SINAD is THD+N turned positive, so both are shown in this one row; THD below is the harmonics alone</span></td><td class=v>146.9 dB (THD+N -146.9 dB, under 0.0001 %) <span class=fl-tag>at the reference floor</span></td></tr><tr><td>THD, 1 kHz (harmonics only)<br><span class=h>harmonics 2 to 9 only, without the noise</span></td><td class=v>-164.0 dB (under 0.0001 %) <span class=fl-tag>at the reference floor</span></td></tr><tr><td>Dynamic range, A-weighted<br><span class=h>-60 dB tone method; unweighted figure in the CSV</span></td><td class=v>150.3 dB <span class=fl-tag>at the reference floor</span></td></tr><tr><td>Noise 20 Hz-20 kHz, A-weighted<br><span class=h>32-bit-level dithered silence in; dBFS re the rms of a full-scale sine</span></td><td class=v>-162.4 dBFS <span class=fl-tag>at the reference floor</span></td></tr><tr><td>SINAD at the peak level (+3.1 dB SACD, -2.9 dBFS)<br><span class=h>the reference modulator is less accurate at this level than at 0 dB SACD</span></td><td class=v>129.1 dB (reference modulator order 8, max gain 1.3: floor 129.2 dB) <span class=fl-tag>at the reference floor</span></td></tr><tr class=sec><td colspan=2>Filter</td></tr><tr><td>Filter type</td><td class=v>linear phase</td></tr><tr><td>Ringing before / after the pulse<br><span class=h>samples above -60 dB of the peak</span></td><td class=v>0.67 / 0.67 ms</td></tr><tr><td>-0.1 dB / -3 dB frequency</td><td class=v>20.94 kHz / 21.78 kHz</td></tr><tr><td>Stopband (upper bound)<br><span class=h>worst image of the tones tested, read in the 20 Hz-20 kHz band; includes the device&#x27;s own noise, so the true stopband is this or deeper</span></td><td class=v>-159 dB or deeper, tones 24.1 to 34.1 kHz</td></tr><tr><td>Passband ripple 20 Hz-20 kHz</td><td class=v>0.000 dB peak to peak</td></tr><tr><td>Response at 20 kHz re 1 kHz</td><td class=v>-0.000 dB</td></tr><tr><td>Group delay 20 kHz re 1 kHz</td><td class=v>-0.0 microseconds</td></tr><tr class=sec><td colspan=2>Other tests</td></tr><tr><td>IMD SMPTE 60 Hz + 7 kHz, 0 dB SACD<br><span class=h>sideband power re the 7 kHz tone; includes noise in the lobes</span></td><td class=v>-143.9 dB <span class=fl-tag>at the reference floor</span></td></tr><tr><td>IMD CCIF 19 + 20 kHz<br><span class=h>products re the power sum of the two tones (3.01 dB higher than the IEC 60268-3 amplitude-sum value)</span></td><td class=v>-134.7 dB <span class=fl-tag>at the reference floor</span></td></tr><tr><td>IMD sweep, highest CCIF / SMPTE figure<br><span class=h>CCIF pairs 10-19.5 kHz; SMPTE -60 to 0 dB SACD. The highest SMPTE figure is normally the -60 dB SACD point, where the device&#x27;s noise, not its distortion, sets it; the figure at every level is in results.json</span></td><td class=v>-134.9 / -93.1 dB</td></tr><tr><td>Multitone distortion-free range<br><span class=h>tones and residual up to 20 kHz</span></td><td class=v>154.5 dB <span class=fl-tag>at the reference floor</span></td></tr><tr><td>Crosstalk, worst of 1 and 10 kHz<br><span class=h>software paths show only the dither floor; a recorded analogue path shows real crosstalk</span></td><td class=v>-179 dB <span class=fl-tag>at the reference floor</span></td></tr><tr><td>Channel gain difference</td><td class=v>+0.0000 dB, phase -0.000 deg</td></tr><tr><td>Worst alias image, tones above Nyquist</td><td class=v>-159 dB re tone</td></tr><tr><td>Overload recovery (50 ms burst)</td><td class=v>under 10 ms</td></tr><tr><td>Gain error at 0 dB SACD<br><span class=h>output tone level minus the level expected for the input; 0 means unity gain</span></td><td class=v>+0.000 dB</td></tr><tr><td>Polarity</td><td class=v>normal</td></tr><tr><td>DC offset</td><td class=v>-211 dBFS</td></tr><tr><td>Output format<br><span class=h>the format and rate the converter wrote; an integer file cannot show a decoder&#x27;s own noise below its rounding noise</span></td><td class=v>64-bit float, 44.1 kHz</td></tr><tr class=sec><td colspan=2>Reference floor</td></tr><tr><td>Reference floor (reference modulator + decoder, DSD64)<br><span class=h>modulator: order 8, max gain 1.45. A device figure within 6 dB of this is marked and is limited by the measurement, not the device.</span></td><td class=v>THD+N -147.1 dB, DR(A) 151.7 dB</td></tr></table></div><h2>Notes</h2><div class=card><ul><li>Ultrasonic noise is limited by the device output rate.</li></ul></div><h2>Key plots</h2><div class=grid><div class="card"><svg xmlns:xlink="http://www.w3.org/1999/xlink" width="476.302109pt" height="285.698344pt" viewBox="0 0 476.302109 285.698344" xmlns="http://www.w3.org/2000/svg" version="1.1">
  <metadata>
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
@@ -549,7 +549,7 @@ L 469.1 237.0
    </g>
   </g>
   <g id="text_16">
-   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="277.056938" transform="rotate(-0 7.2 277.056938)">Measured with dsd-measure 0.1.3, https://github.com/dsd-toolbox/dsd-measure</text>
+   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="277.056938" transform="rotate(-0 7.2 277.056938)">Measured with dsd-measure 0.1.4, https://github.com/dsd-toolbox/dsd-measure</text>
   </g>
  </g>
  <defs>
@@ -1471,7 +1471,7 @@ L 469.1 237.0
    </g>
   </g>
   <g id="text_16">
-   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="275.975609" transform="rotate(-0 7.2 275.975609)">Measured with dsd-measure 0.1.3, https://github.com/dsd-toolbox/dsd-measure</text>
+   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="275.975609" transform="rotate(-0 7.2 275.975609)">Measured with dsd-measure 0.1.4, https://github.com/dsd-toolbox/dsd-measure</text>
   </g>
  </g>
  <defs>
@@ -2382,7 +2382,7 @@ L 79.5 46.0
    </g>
   </g>
   <g id="text_14">
-   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="277.057719" transform="rotate(-0 7.2 277.057719)">Measured with dsd-measure 0.1.3, https://github.com/dsd-toolbox/dsd-measure</text>
+   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="277.057719" transform="rotate(-0 7.2 277.057719)">Measured with dsd-measure 0.1.4, https://github.com/dsd-toolbox/dsd-measure</text>
   </g>
  </g>
  <defs>
@@ -2844,7 +2844,7 @@ L 327.2 46.0
    </g>
   </g>
   <g id="text_22">
-   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="275.975609" transform="rotate(-0 7.2 275.975609)">Measured with dsd-measure 0.1.3, https://github.com/dsd-toolbox/dsd-measure</text>
+   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="275.975609" transform="rotate(-0 7.2 275.975609)">Measured with dsd-measure 0.1.4, https://github.com/dsd-toolbox/dsd-measure</text>
   </g>
  </g>
  <defs>
@@ -3408,7 +3408,7 @@ L 471.9 237.0
    </g>
   </g>
   <g id="text_20">
-   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="275.975609" transform="rotate(-0 7.2 275.975609)">Measured with dsd-measure 0.1.3, https://github.com/dsd-toolbox/dsd-measure</text>
+   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="275.975609" transform="rotate(-0 7.2 275.975609)">Measured with dsd-measure 0.1.4, https://github.com/dsd-toolbox/dsd-measure</text>
   </g>
  </g>
  <defs>
@@ -5175,7 +5175,7 @@ L 471.9 237.0
    </g>
   </g>
   <g id="text_18">
-   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="275.975609" transform="rotate(-0 7.2 275.975609)">Measured with dsd-measure 0.1.3, https://github.com/dsd-toolbox/dsd-measure</text>
+   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="275.975609" transform="rotate(-0 7.2 275.975609)">Measured with dsd-measure 0.1.4, https://github.com/dsd-toolbox/dsd-measure</text>
   </g>
  </g>
  <defs>
@@ -5696,7 +5696,7 @@ L 471.9 237.0
    </g>
   </g>
   <g id="text_16">
-   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="277.057719" transform="rotate(-0 7.2 277.057719)">Measured with dsd-measure 0.1.3, https://github.com/dsd-toolbox/dsd-measure</text>
+   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="277.057719" transform="rotate(-0 7.2 277.057719)">Measured with dsd-measure 0.1.4, https://github.com/dsd-toolbox/dsd-measure</text>
   </g>
  </g>
  <defs>
@@ -6102,7 +6102,7 @@ L 461.1 237.0
    </g>
   </g>
   <g id="text_19">
-   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="275.975609" transform="rotate(-0 7.2 275.975609)">Measured with dsd-measure 0.1.3, https://github.com/dsd-toolbox/dsd-measure</text>
+   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="275.975609" transform="rotate(-0 7.2 275.975609)">Measured with dsd-measure 0.1.4, https://github.com/dsd-toolbox/dsd-measure</text>
   </g>
  </g>
  <defs>
@@ -7151,7 +7151,7 @@ L 474.8 237.0
    </g>
   </g>
   <g id="text_13">
-   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="277.057719" transform="rotate(-0 7.2 277.057719)">Measured with dsd-measure 0.1.3, https://github.com/dsd-toolbox/dsd-measure</text>
+   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="277.057719" transform="rotate(-0 7.2 277.057719)">Measured with dsd-measure 0.1.4, https://github.com/dsd-toolbox/dsd-measure</text>
   </g>
  </g>
  <defs>
@@ -7618,7 +7618,7 @@ L 350.4 46.0
    </g>
   </g>
   <g id="text_15">
-   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="277.057719" transform="rotate(-0 7.2 277.057719)">Measured with dsd-measure 0.1.3, https://github.com/dsd-toolbox/dsd-measure</text>
+   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="277.057719" transform="rotate(-0 7.2 277.057719)">Measured with dsd-measure 0.1.4, https://github.com/dsd-toolbox/dsd-measure</text>
   </g>
  </g>
  <defs>
@@ -8009,7 +8009,7 @@ L 460.4 237.0
    </g>
   </g>
   <g id="text_18">
-   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="275.975609" transform="rotate(-0 7.2 275.975609)">Measured with dsd-measure 0.1.3, https://github.com/dsd-toolbox/dsd-measure</text>
+   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="275.975609" transform="rotate(-0 7.2 275.975609)">Measured with dsd-measure 0.1.4, https://github.com/dsd-toolbox/dsd-measure</text>
   </g>
  </g>
  <defs>
@@ -8526,7 +8526,7 @@ L 527.7 216.5
    </g>
   </g>
   <g id="text_31">
-   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="255.5175" transform="rotate(-0 7.2 255.5175)">Measured with dsd-measure 0.1.3, https://github.com/dsd-toolbox/dsd-measure</text>
+   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="255.5175" transform="rotate(-0 7.2 255.5175)">Measured with dsd-measure 0.1.4, https://github.com/dsd-toolbox/dsd-measure</text>
   </g>
  </g>
  <defs>
@@ -8833,7 +8833,7 @@ L 471.9 237.0
    </g>
   </g>
   <g id="text_17">
-   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="275.975609" transform="rotate(-0 7.2 275.975609)">Measured with dsd-measure 0.1.3, https://github.com/dsd-toolbox/dsd-measure</text>
+   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="275.975609" transform="rotate(-0 7.2 275.975609)">Measured with dsd-measure 0.1.4, https://github.com/dsd-toolbox/dsd-measure</text>
   </g>
  </g>
  <defs>
@@ -9254,7 +9254,7 @@ L 471.9 237.0
    </g>
   </g>
   <g id="text_20">
-   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="275.975609" transform="rotate(-0 7.2 275.975609)">Measured with dsd-measure 0.1.3, https://github.com/dsd-toolbox/dsd-measure</text>
+   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="275.975609" transform="rotate(-0 7.2 275.975609)">Measured with dsd-measure 0.1.4, https://github.com/dsd-toolbox/dsd-measure</text>
   </g>
  </g>
  <defs>
@@ -11059,7 +11059,7 @@ L 471.9 237.0
    </g>
   </g>
   <g id="text_22">
-   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="275.975609" transform="rotate(-0 7.2 275.975609)">Measured with dsd-measure 0.1.3, https://github.com/dsd-toolbox/dsd-measure</text>
+   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="275.975609" transform="rotate(-0 7.2 275.975609)">Measured with dsd-measure 0.1.4, https://github.com/dsd-toolbox/dsd-measure</text>
   </g>
  </g>
  <defs>
@@ -12825,7 +12825,7 @@ L 471.9 237.0
    </g>
   </g>
   <g id="text_18">
-   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="275.975609" transform="rotate(-0 7.2 275.975609)">Measured with dsd-measure 0.1.3, https://github.com/dsd-toolbox/dsd-measure</text>
+   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="275.975609" transform="rotate(-0 7.2 275.975609)">Measured with dsd-measure 0.1.4, https://github.com/dsd-toolbox/dsd-measure</text>
   </g>
  </g>
  <defs>
@@ -14578,7 +14578,7 @@ L 471.9 237.0
    </g>
   </g>
   <g id="text_18">
-   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="275.975609" transform="rotate(-0 7.2 275.975609)">Measured with dsd-measure 0.1.3, https://github.com/dsd-toolbox/dsd-measure</text>
+   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="275.975609" transform="rotate(-0 7.2 275.975609)">Measured with dsd-measure 0.1.4, https://github.com/dsd-toolbox/dsd-measure</text>
   </g>
  </g>
  <defs>
@@ -14587,7 +14587,7 @@ L 471.9 237.0
   </clipPath>
  </defs>
 </svg>
-<p class="take">A 15 kHz tone: the strongest unwanted tone below 20 kHz is -157 dB down at 19.9 kHz.</p></div><div class="card"><svg xmlns:xlink="http://www.w3.org/1999/xlink" width="489.201641pt" height="284.617016pt" viewBox="0 0 489.201641 284.617016" xmlns="http://www.w3.org/2000/svg" version="1.1">
+<p class="take">A 15 kHz tone: no unwanted tone stands out of the noise below 20 kHz; the largest component there is a noise peak -157 dB down at 19.9 kHz.</p></div><div class="card"><svg xmlns:xlink="http://www.w3.org/1999/xlink" width="489.201641pt" height="284.617016pt" viewBox="0 0 489.201641 284.617016" xmlns="http://www.w3.org/2000/svg" version="1.1">
  <metadata>
   <rdf:RDF xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:cc="http://creativecommons.org/ns#" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
    <cc:Work>
@@ -16257,7 +16257,7 @@ L 471.9 237.0
    </g>
   </g>
   <g id="text_20">
-   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="275.975609" transform="rotate(-0 7.2 275.975609)">Measured with dsd-measure 0.1.3, https://github.com/dsd-toolbox/dsd-measure</text>
+   <text style="font-size: 6px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #7a7a7a" x="7.2" y="275.975609" transform="rotate(-0 7.2 275.975609)">Measured with dsd-measure 0.1.4, https://github.com/dsd-toolbox/dsd-measure</text>
   </g>
  </g>
  <defs>
@@ -16283,32 +16283,33 @@ L 471.9 237.0
  &quot;in_rate&quot;: 88200,
  &quot;reference_chain&quot;: &quot;2&quot;,
  &quot;versions&quot;: {
-  &quot;dsd_measure&quot;: &quot;0.1.3&quot;,
+  &quot;dsd_measure&quot;: &quot;0.1.4&quot;,
   &quot;reference_chain&quot;: &quot;2&quot;,
-  &quot;python&quot;: &quot;3.15.2&quot;,
+  &quot;python&quot;: &quot;3.14.10&quot;,
   &quot;numpy&quot;: &quot;2.5.5&quot;,
   &quot;scipy&quot;: &quot;1.18.1&quot;,
-  &quot;matplotlib&quot;: &quot;3.11.2&quot;
+  &quot;matplotlib&quot;: &quot;3.11.2&quot;,
+  &quot;numeric_stack&quot;: &quot;locked&quot;
  },
  &quot;suite_sha256&quot;: &quot;6a765f6b39fd79fbfb1f96b37afa88d1fc5e288806e6cd8eb5e0041878f21400&quot;,
  &quot;adapter_calls&quot;: [],
  &quot;command&quot;: &quot;dsd-measure run examples/suites/ref.toml --profile full -o examples/reference-chain&quot;,
  &quot;timing_s&quot;: {
-  &quot;reference_floor&quot;: 8.7,
-  &quot;levels&quot;: 17.9,
-  &quot;thdn_freq&quot;: 2.7,
-  &quot;frequency_response&quot;: 8.9,
-  &quot;impulse&quot;: 0.2,
-  &quot;noise&quot;: 3.2,
-  &quot;imd&quot;: 1.3,
-  &quot;multitone&quot;: 5.6,
-  &quot;tone_15k&quot;: 1.1,
-  &quot;jtest&quot;: 5.4,
+  &quot;reference_floor&quot;: 15.2,
+  &quot;levels&quot;: 35.5,
+  &quot;thdn_freq&quot;: 5.5,
+  &quot;frequency_response&quot;: 15.5,
+  &quot;impulse&quot;: 0.4,
+  &quot;noise&quot;: 5.8,
+  &quot;imd&quot;: 2.6,
+  &quot;multitone&quot;: 9.6,
+  &quot;tone_15k&quot;: 1.3,
+  &quot;jtest&quot;: 8.6,
   &quot;polarity&quot;: 0.0,
-  &quot;crosstalk&quot;: 3.4,
-  &quot;imd_sweep&quot;: 9.5,
-  &quot;alias_tones&quot;: 2.4,
-  &quot;overload&quot;: 0.8,
+  &quot;crosstalk&quot;: 6.4,
+  &quot;imd_sweep&quot;: 16.8,
+  &quot;alias_tones&quot;: 4.7,
+  &quot;overload&quot;: 1.6,
   &quot;rate_table&quot;: 0.0
  },
  &quot;preflight&quot;: {
@@ -16317,7 +16318,7 @@ L 471.9 237.0
  &quot;device_versions&quot;: {
   &quot;adapter&quot;: &quot;reference&quot;,
   &quot;program&quot;: &quot;dsd-measure built-in reference chain&quot;,
-  &quot;version&quot;: &quot;0.1.3&quot;,
+  &quot;version&quot;: &quot;0.1.4&quot;,
   &quot;reference_chain&quot;: &quot;2&quot;
  },
  &quot;profile_settings&quot;: {
@@ -16627,8 +16628,8 @@ L 471.9 237.0
   &quot;out_word&quot;: &quot;as written by the device, read and analysed in 64-bit float&quot;,
   &quot;gain_db&quot;: 0.0,
   &quot;profile&quot;: &quot;full&quot;,
-  &quot;date&quot;: &quot;2026-11-24&quot;,
-  &quot;generator&quot;: &quot;dsd-measure 0.1.3, reference chain 2&quot;,
+  &quot;date&quot;: &quot;2026-11-25&quot;,
+  &quot;generator&quot;: &quot;dsd-measure 0.1.4, reference chain 2&quot;,
   &quot;source_signal_sha256&quot;: {
    &quot;tone_1k_0dbsacd.wav&quot;: &quot;80d70bfdee8c9386f2f48ce778765c4f59433f62148bac1bef04447acb05fc5a&quot;,
    &quot;tone_1k_peak.wav&quot;: &quot;6428a12a2f4efaf6e9796e0d97f6589ded909024b3c4f69a4cf22a0ecfe85f64&quot;,
@@ -16684,18 +16685,19 @@ L 471.9 237.0
   },
   &quot;suite&quot;: &quot;reference chain&quot;,
   &quot;versions&quot;: {
-   &quot;dsd_measure&quot;: &quot;0.1.3&quot;,
+   &quot;dsd_measure&quot;: &quot;0.1.4&quot;,
    &quot;reference_chain&quot;: &quot;2&quot;,
-   &quot;python&quot;: &quot;3.15.2&quot;,
+   &quot;python&quot;: &quot;3.14.10&quot;,
    &quot;numpy&quot;: &quot;2.5.5&quot;,
    &quot;scipy&quot;: &quot;1.18.1&quot;,
-   &quot;matplotlib&quot;: &quot;3.11.2&quot;
+   &quot;matplotlib&quot;: &quot;3.11.2&quot;,
+   &quot;numeric_stack&quot;: &quot;locked&quot;
   },
   &quot;device_versions&quot;: {
    &quot;adapter&quot;: &quot;reference&quot;,
    &quot;program&quot;: &quot;dsd-measure built-in reference chain&quot;,
-   &quot;version&quot;: &quot;0.1.3&quot;,
+   &quot;version&quot;: &quot;0.1.4&quot;,
    &quot;reference_chain&quot;: &quot;2&quot;
   }
  }
-}</pre></details><p>Raw numbers: <a href=results.csv>results.csv</a>, <a href=results.json>results.json</a>, <a href=provenance.json>provenance.json</a>. Plots as files are in <code>plots/</code>.</p><footer>Measured with dsd-measure 0.1.3, <a href='https://github.com/dsd-toolbox/dsd-measure'>github.com/dsd-toolbox/dsd-measure</a>. Part of the <a href='https://github.com/dsd-toolbox/dsd-toolbox'>DSD Toolbox</a>.</footer></body></html>
+}</pre></details><p>Raw numbers: <a href=results.csv>results.csv</a>, <a href=results.json>results.json</a>, <a href=provenance.json>provenance.json</a>. Plots as files are in <code>plots/</code>.</p><footer>Measured with dsd-measure 0.1.4, <a href='https://github.com/dsd-toolbox/dsd-measure'>github.com/dsd-toolbox/dsd-measure</a>. Part of the <a href='https://github.com/dsd-toolbox/dsd-toolbox'>DSD Toolbox</a>.</footer></body></html>

@@ -20,6 +20,7 @@ The documentation index for dsd-measure, the deterministic measurement kit for D
 
 - [Conclusions](conclusions.md): the rules, thresholds and sources behind each report's conclusions.
 - [Methodology limits](methodology-limits.md): what the tool can and cannot claim today, and what follows AES17.
+- [Reproduce a number](reproduce.md): pinned dependencies and image, and the check that a machine makes the same test signals.
 - [Measurement footprint](footprint.md): what is measured, why and how.
 - [Accuracy](accuracy.md): how the numbers are validated, with tolerances, repeatability, cross-tool agreement and known limits.
 - [Performance](performance.md): run times by release and what makes a run fast.
@@ -35,6 +36,7 @@ The documentation index for dsd-measure, the deterministic measurement kit for D
 - [Roadmap](roadmap.md): what is planned and what has been done.
 - [Release test plan](release-test-plan.md): the repeatable checks that run before every release.
 - [Release](release.md): how a release is gated, tagged and audited.
+- [Lab CI](lab-ci.md): the same checks on the maintainer's own runners.
 - [Changelog](../CHANGELOG.md), [contributing](../CONTRIBUTING.md) and [security](../SECURITY.md).
 
 ## See also

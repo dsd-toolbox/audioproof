@@ -375,8 +375,14 @@ def takeaway(key, M):
         return f"Two very high tones leave {pct(i['imd_percent'])[:-2]} percent unwanted tones in the 20 Hz to 20 kHz band (CCIF test)." if i else ""
     if key == "tone_15k":
         t = M.get("tone_15k")
-        return (f"A 15 kHz tone: the strongest unwanted tone below 20 kHz is {t['audio_band']['db']:.0f} dB "
-                f"down at {t['audio_band']['hz'] / 1000:.1f} kHz.") if t else ""
+        if not t:
+            return ""
+        ab = t["audio_band"]
+        if ab.get("line", True):  # results from before the line test have no key: read as before
+            return (f"A 15 kHz tone: the strongest unwanted tone below 20 kHz is {ab['db']:.0f} dB "
+                    f"down at {ab['hz'] / 1000:.1f} kHz.")
+        return (f"A 15 kHz tone: no unwanted tone stands out of the noise below 20 kHz; the largest component there is a noise "
+                f"peak {ab['db']:.0f} dB down at {ab['hz'] / 1000:.1f} kHz.")
     if key == "jtest":
         j = M.get("jtest")
         if not j:
@@ -516,8 +522,10 @@ def summary_rows(M):
                       "products re the power sum of the two tones (3.01 dB higher than the IEC 60268-3 amplitude-sum value)"))
     sw = M.get("imd_sweep")
     if sw:
-        r.append(_row(O, "IMD sweep, worst CCIF / SMPTE", f"{sw['ccif_worst_db']:.1f} / {sw['smpte_worst_db']:.1f} dB",
-                      -sw["ccif_worst_db"], "higher", False, "CCIF pairs 10-19.5 kHz; SMPTE -60 to 0 dB SACD"))
+        r.append(_row(O, "IMD sweep, highest CCIF / SMPTE figure", f"{sw['ccif_worst_db']:.1f} / {sw['smpte_worst_db']:.1f} dB",
+                      -sw["ccif_worst_db"], "higher", False,
+                      "CCIF pairs 10-19.5 kHz; SMPTE -60 to 0 dB SACD. The highest SMPTE figure is normally the -60 dB SACD point, "
+                      "where the device's noise, not its distortion, sets it; the figure at every level is in results.json"))
     mt = _g(M, "multitone", "headline")
     if mt:
         r.append(_row(O, "Multitone distortion-free range", f"{mt['distortion_free_range_db']:.1f} dB", mt["distortion_free_range_db"], "higher", "multitone" in fl,
@@ -531,6 +539,11 @@ def summary_rows(M):
     al = M.get("alias_tones")
     if al:
         r.append(_row(O, "Worst alias image, tones above Nyquist", f"{al['worst_image_db']:.0f} dB re tone", -al["worst_image_db"], "higher", "alias" in fl))
+    rn = M.get("rate_null")
+    if rn:
+        r.append(_row(O, "Null against the reference rate converter", f"{rn['null_db']:.1f} dB (delay {rn['delay_us']:.1f} us, gain {rn['gain_db']:+.3f} dB)",
+                      -rn["null_db"], "higher", False, "residual after subtracting the reference converter's output from the device's, 20 Hz to 20 kHz, "
+                      "multitone; includes both modulators' in-band noise"))
     ov = M.get("overload_recovery")
     if ov:
         rec = ov["recovery_ms"]
@@ -565,8 +578,8 @@ def summary_rows(M):
                       "the format and rate the converter wrote; an integer file cannot show a decoder's own noise below its rounding noise"))
     f = M.get("reference_floor")
     if f:
-        lim = f["chain"] if M.get("device_class", "A") == "A" else f["decoder_alone"]
-        who = "reference modulator + decoder" if M.get("device_class", "A") == "A" else "reference decoder alone"
+        lim = f["chain"] if M.get("device_class", "A") in ("A", "C") else f["decoder_alone"]
+        who = "reference modulator + decoder" if M.get("device_class", "A") in ("A", "C") else "reference decoder alone"
         r.append(_row("Reference floor", f"Reference floor ({who}, {rate_label(f['dsd_rate'])})",
                       f"THD+N {lim['thdn_db']:.1f} dB, DR(A) {lim['dr_a_db']:.1f} dB",
                       None, None, False,
@@ -646,7 +659,7 @@ def device_plots(results, keyset="key"):
     floor_db = None
     if fl0:
         k0 = results[0][1]["metrics"].get("device_class", "A")
-        floor_db = (fl0["chain"] if k0 == "A" else fl0["decoder_alone"])["thdn_db"]
+        floor_db = (fl0["chain"] if k0 in ("A", "C") else fl0["decoder_alone"])["thdn_db"]
     col = {n: PALETTE[i % len(PALETTE)] for i, n in enumerate(names)}
 
     def ser(key):
@@ -878,7 +891,7 @@ def write_device_report(outdir, name, result, meta):
     (out / "index.html").write_text(_page(f"{name}: measurement report", body, sub))
     for _kind, key_, svg, *_ in plots:
         (out / "plots" / f"{key_}.svg").write_text(svg)
-    (out / "results.json").write_text(json.dumps({"headline": headline, "conclusions": concl, "device_versions": meta.get("device_versions"), "metrics": M, "not_run": result["not_run"], "notes": result["notes"]}, indent=1, default=str))
+    (out / "results.json").write_text(json.dumps({"headline": headline, "conclusions": concl, "device_versions": meta.get("device_versions"), "versions": meta.get("versions"), "metrics": M, "not_run": result["not_run"], "notes": result["notes"]}, indent=1, default=str))
     (out / "provenance.json").write_text(json.dumps(meta, indent=1, default=str))
     with open(out / "results.csv", "w", newline="") as f:
         w = csv.writer(f)

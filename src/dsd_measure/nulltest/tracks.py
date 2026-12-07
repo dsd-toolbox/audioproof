@@ -51,6 +51,8 @@ class WavTrack:
         if fmt is None or data is None:
             raise ValueError("WAV: missing fmt or data chunk")
         tag, self.channels, rate, _, _, bits = fmt
+        if self.channels < 1 or rate < 1 or bits < 8:
+            raise ValueError(f"WAV: not a usable header ({self.channels} channels, rate {rate}, {bits} bits)")
         self.rate = int(rate)
         self._bits, self._tag = bits, tag
         self._mm, self._off = mm, data[0]

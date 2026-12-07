@@ -75,7 +75,7 @@ def _main(argv=None):
     _speed_options(r)
 
     q = sub.add_parser("quick", help="measure one converter with the quick profile")
-    q.add_argument("converter", help="'reference', a tool preset (ffmpeg, dsd2pcm, sox-dsd, sacd_extract) or any name with --command")
+    q.add_argument("converter", help="'reference', a tool preset (ffmpeg, dsd2pcm, sox-dsd) or any name with --command")
     q.add_argument("--command", help="command template with {input} and {output}")
     q.add_argument("--args", help="extra arguments for a preset, put after the program name (for example --args '--filter pysacd'; write --args=--dither when the value starts with a dash)")
     q.add_argument("--class", dest="klass", choices=["A", "B"], default="A", help="A: DSD to PCM, B: PCM to DSD")
@@ -100,6 +100,15 @@ def _main(argv=None):
     g.add_argument("new", help="device report folder (or results.json) of the new version")
     g.add_argument("--scale", type=float, default=1.0, help="multiply every repeatability by this (default 1)")
     g.add_argument("--json", dest="json_out", help="also write the comparison to this file")
+
+    st = sub.add_parser("stimuli", help="write or check the table of SHA-256 hashes of every test signal",
+                        description="--write FILE makes every test signal of the quick profile and records the SHA-256 of each file and the "
+                                    "versions it was made with. --check FILE makes them again and compares: PCM signals must be identical, "
+                                    "DSD signals (a chaotic modulator's bitstream) are reported and fail only with --strict-dsd. Takes about two minutes.")
+    g2 = st.add_mutually_exclusive_group(required=True)
+    g2.add_argument("--write", metavar="FILE")
+    g2.add_argument("--check", metavar="FILE")
+    st.add_argument("--strict-dsd", action="store_true", help="a difference in a DSD signal is a failure")
 
     n = sub.add_parser("null", help="real-music null test: how much does a decoder differ from the reference on your DSD file?",
                        description="Example: dsd-measure null track.dsf ffmpeg compares ffmpeg with the built-in reference decoder on track.dsf.")
@@ -137,6 +146,13 @@ def _main(argv=None):
     s.add_argument("--list", action="store_true", help="print the catalogue of test signals and what each is for, then exit")
 
     sub.add_parser("versions", help="print tool versions")
+    d = sub.add_parser("dr", help="dynamic range, loudness, peaks and clipping of one track (WAV or DSF)",
+                       description="Content analysis of the music in one file: DR value, integrated loudness (LUFS), loudness range, "
+                                   "sample and true peak, PLR, crest factor and clipped runs. A DSF file is decoded to 44.1 kHz and "
+                                   "measured in 0-20 kHz. Example: dsd-measure dr track.wav")
+    d.add_argument("file", help="a WAV or DSF file")
+    d.add_argument("--json", dest="json_out", help="also write the figures to this file")
+
     a = ap.parse_args(argv)
 
     if a.cmd == "run":
@@ -145,8 +161,10 @@ def _main(argv=None):
                               cache=False if a.no_cache else None)
         return EXIT_TESTS_FAILED if failed else EXIT_OK
     elif a.cmd == "quick":
-        from .adapters import PRESETS, unknown_name_message
+        from .adapters import NOT_A_CONVERTER, PRESETS, unknown_name_message
         from .run import run_suite
+        if a.converter in NOT_A_CONVERTER and not a.command:
+            raise UserError(unknown_name_message(a.converter))
         if a.converter == "reference":  # both halves of the reference chain
             devs = [("reference decoder", "A", 'out_rate = 44100'), ("reference modulator", "B", "")]
             spec = ["[suite]", 'name = "quick: reference chain"', f'profile = "{a.profile}"', f"out = {json.dumps(a.out)}"]
@@ -171,6 +189,20 @@ def _main(argv=None):
             _, failed = run_suite(p, a.out, a.profile, plan=a.plan, verbose=a.verbose, source=f"dsd-measure quick {a.converter}",
                                   jobs=a.jobs, cache=False if a.no_cache else None)
         return EXIT_TESTS_FAILED if failed else EXIT_OK
+    elif a.cmd == "stimuli":
+        from . import stimuli
+        table = stimuli.collect(log=print)
+        if a.write:
+            Path(a.write).write_text(stimuli.render(table, stimuli.environment()))
+            print(f"wrote {len(table)} hashes to {a.write}")
+            return EXIT_OK
+        want, env = stimuli.parse(Path(a.check).read_text())
+        print(f"table made with: {', '.join(f'{k} {v}' for k, v in env.items())}")
+        print(f"this machine:    {', '.join(f'{k} {v}' for k, v in stimuli.environment().items())}")
+        ok, lines = stimuli.verdict(stimuli.compare(want, table), a.strict_dsd)
+        print("\n".join(lines))
+        print("OK" if ok else "FAIL")
+        return EXIT_OK if ok else EXIT_TESTS_FAILED
     elif a.cmd == "null":
         from .nulltest.run import load_suite, options_from, run_null
         sdev, ncfg = load_suite(a.suite) if a.suite else ([], {})
@@ -195,6 +227,12 @@ def _main(argv=None):
         res = run_null(source, devs, options_from(cfg), a.out or cfg.get("out", "null-report"), sdev, a.keep_work)
         if res and res.get("untrustworthy"):
             return EXIT_TESTS_FAILED  # the report is written, but a pair could not be aligned
+    elif a.cmd == "dr":
+        from . import content
+        res = content.analyse(a.file)
+        print(content.format_report(res))
+        if a.json_out:
+            Path(a.json_out).write_text(json.dumps(res, indent=1) + "\n")
     elif a.cmd == "init":
         from .run import EXAMPLE_SUITE
         Path(a.path).write_text(EXAMPLE_SUITE)

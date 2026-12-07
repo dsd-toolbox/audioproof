@@ -211,6 +211,29 @@ def dynamic_range(x, fs, f0, nfft=2**18, band=(20.0, 20000.0)):
     }
 
 
+DR_SPREAD_FLAG_DB = 1.0
+
+
+def dynamic_range_windows(x, fs, f0, nfft=2**18, max_windows=3, band=(20.0, 20000.0)):
+    """The -60 dB method over several non-overlapping windows of one stretch.
+
+    The last window (the one a single-window run uses) gives the headline figures; the others
+    show whether the noise depends on the device's recent history. ``dr_spread_db`` is the largest
+    difference of the A-weighted figure between windows and ``dr_spread_flag`` is set above
+    ``DR_SPREAD_FLAG_DB``. With room for one window only, the spread is None.
+    """
+    x = np.asarray(x)
+    k = int(max(1, min(max_windows, len(x) // nfft)))
+    wins = [x[len(x) - (i + 1) * nfft : len(x) - i * nfft] for i in range(k)] if len(x) >= nfft else [x]
+    rs = [dynamic_range(w, fs, f0, nfft, band) for w in wins]
+    out = dict(rs[0])
+    vals = [r["dr_a_db"] for r in rs[::-1]]  # in time order
+    out["dr_a_windows_db"] = vals
+    out["dr_spread_db"] = float(max(vals) - min(vals)) if len(vals) > 1 else None
+    out["dr_spread_flag"] = bool(out["dr_spread_db"] is not None and out["dr_spread_db"] > DR_SPREAD_FLAG_DB)
+    return out
+
+
 def noise_floor(x, fs, nfft=2**18, nseg=8, bands=((20, 20000), (20000, 40000), (40000, 96000))):
     """Noise in dBFS (rms, re a full-scale sine) over bands, A-weighted 20 Hz..20 kHz, and density.
 
@@ -577,8 +600,22 @@ def alias_images(x, fs, f0, nfft=2**18):
     return {"image_db": float(db(q[i] / ref)), "image_hz": float(freqs(nfft, fs)[i])}
 
 
+#: A component is called a tone (a spectral line) only if it stands this far above the median of the
+#: bins around it. The largest of 2^17 noise bins stands about 12 dB above the local median and
+#: the chance of 15 dB is about 3e-5 per record (power of noise is exponentially distributed), so
+#: what stays below 15 dB is a noise maximum, not a tone.
+LINE_OVER_MEDIAN_DB = 15.0
+LINE_NEIGHBOURHOOD = 100
+
+
 def spur_report(x, fs, f0, nfft=2**18, floor_db=-100.0):
-    """Test 17: largest spur in the audio band and above it, and the count above ``floor_db``."""
+    """Test 17: largest unwanted component in the audio band and above it, and the count above ``floor_db``.
+
+    ``line`` says whether the largest component below 20 kHz is a spectral line (at least 15 dB over
+    the median of the 100 bins either side, the tone's own lobe excluded) or only the largest bin of
+    the noise; ``over_median_db`` is the margin that decided it. A noise maximum is not a tone and a
+    report must not call it one.
+    """
     p = power_spectrum(x, nfft)
     k0 = tone_bin(f0, nfft, fs)
     ref = lobe_power(p, k0)
@@ -589,10 +626,20 @@ def spur_report(x, fs, f0, nfft=2**18, floor_db=-100.0):
     def top(mask):
         qq = np.where(mask, q, 0)
         i = int(np.argmax(qq))
-        return {"db": float(db(lobe_power(qq, i) / ref)), "hz": float(f[i])}
+        return {"db": float(db(lobe_power(qq, i) / ref)), "hz": float(f[i]), "bin": i}
     # count peaks (local maxima above floor)
     pk, _ = signal.find_peaks(db(q / ref), height=floor_db)
-    return {"audio_band": top(f <= 20000), "above_audio": top(f > 20000), "count_above": int(len(pk))}
+    aud = top(f <= 20000)
+    i = aud.pop("bin")
+    lo, hi = max(1, i - LINE_NEIGHBOURHOOD), min(len(q), i + LINE_NEIGHBOURHOOD + 1)
+    around = np.concatenate([q[lo : max(lo, i - LOBE)], q[i + LOBE + 1 : hi]])
+    around = around[(around > 0)]
+    over = float(db(q[i] / np.median(around))) if len(around) and q[i] > 0 else 0.0
+    aud["line"] = bool(over >= LINE_OVER_MEDIAN_DB)
+    aud["over_median_db"] = over
+    above = top(f > 20000)
+    above.pop("bin")
+    return {"audio_band": aud, "above_audio": above, "count_above": int(len(pk))}
 
 
 # --- class B: bitstream health -----------------------------------------------------------

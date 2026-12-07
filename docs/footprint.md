@@ -28,7 +28,7 @@ Class A is a DSD to PCM converter, class B a PCM to DSD modulator. "Run" says wh
 |---|---|---|---|---|
 | 1 | Summary dashboard | SINAD, THD, noise, DR, IMD, ripple, gain, polarity | All headline figures on one screen | yes |
 | 2 | Frequency response, ripple | Gain across 20 Hz to 20 kHz | Response tilt at the band edges | yes (stepped tones, reduced) |
-| 3 | Filter magnitude, stopband, aliasing | Roll-off above the audio band | Leakage above 20 kHz and fold-back | magnitude yes (class A only); alias tones yes (class A) |
+| 3 | Filter magnitude, stopband, aliasing | Roll-off above the audio band | Leakage above 20 kHz and fold-back | magnitude yes (class A only); alias tones yes (class A); image rejection of the upsampling yes (class B, `image_rejection`) |
 | 4 | Impulse and step response | Ringing before and after, overshoot | Ringing before the main pulse | yes (class A only: for a modulator they describe the reference decoder and are not shown) |
 | 5 | Group delay and phase | Arrival time against frequency | Delay of high against low frequencies | yes (delay, class A only) |
 | 6 | Noise floor, in-band and ultrasonic | Hiss and shaped noise | Noise level in band and above 20 kHz | yes |
@@ -146,6 +146,8 @@ Each entry gives the signal, the analysis, the metric, the plot and why it is me
 - **Metric:** transition band edges (-3 dB and -60 dB), stopband attenuation (the worst image of the alias tones, re the tone: an impulse measurement cannot see below its own noise, about -80 dB, and so is not used for the stopband), worst alias image (dB) and its frequency. The image level includes the device's noise, so it is an upper bound on the stopband.
 - **Plot:** magnitude in dB, x linear 0 to 30 kHz (class A at 44.1 kHz: 0 to 22.05 kHz) with the transition band shaded, y 0 to -140 dB; a second plot shows alias image levels against the input tone frequency.
 - **Why:** filter steepness decides how much ultrasonic noise leaks in and how much aliasing folds back into the 20 Hz to 20 kHz band; it is a main difference between decoders.
+
+- **Class B (`image_rejection`):** a PCM input cannot hold a tone above its own Nyquist frequency, so the device's upsampler is probed with tones at 80, 90, 95 and 99 % of half the input rate (0 dB SACD). The image of each tone, at the input rate minus the tone, is read in the decoded output (dB re the tone, with the device's noise included, so an upper bound) and the worst is reported with the DSD rate of the run.
 
 ### 4. Impulse and step response
 
@@ -383,7 +385,6 @@ An adapter turns a device or a tool into "give me a PCM file for this DSD file" 
 | `dsd2pcm` | A | CLI or Rust crate; a DSD file in, a WAV or FLAC out | The DSD to PCM library under test or a reference run |
 | `scarletbook-pcm` 0.7.0 | A | its PCM output, run as a black box | Run only; its source is never read |
 | `pysacd` | A | Python library or CLI | |
-| `sacd_extract` | A | black box: run it and take the output | Run only |
 | `foobar2000-sacd` | A | import only: WAVs made elsewhere with the foobar2000 SACD plug-in are read with their provenance recorded | A manual step; the report says "imported" |
 | `sox-dsd` | A and B | black box: the pinned container through `tools/reftool.sh`, or SoX on the path | Optional; the modulator is `sdm-8`, `clans-8` or `auto` (CLANS-8, 7 and 6 for DSD64, 128 and 256, as in Archimago's 2022 tests) |
 | `cli` | A or B | a generic command template with `{input}` and `{output}` placeholders | The universal fallback |

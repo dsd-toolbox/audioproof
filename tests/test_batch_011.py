@@ -249,3 +249,20 @@ def test_example_reports_open_with_conclusions_and_the_release_version():
             pytest.skip("examples not generated")
         assert md.index("## Conclusions") < md.index("| Metric | Value |")
         assert f"dsd-measure {__version__}" in md
+
+
+def test_class_b_image_rejection_reads_the_image_at_the_folded_frequency():
+    ad = adapters.Reference("b", klass="B")
+    r = measure.measure_device(ad, "quick", in_rate=44100, only=["image_rejection"], **QUIET)
+    m = r["metrics"]["image_rejection"]
+    assert m["output_rate"] == ad.dsd_rate and m["input_rate"] == 44100 and len(m["rows"]) == 4
+    for row in m["rows"]:
+        assert row["tone_hz"] < 22050
+        assert abs(row["image_hz"] - (44100 - row["tone_hz"])) < 2.0
+    assert m["worst_image_db"] == max(row["image_db"] for row in m["rows"])
+
+
+def test_image_rejection_is_class_b_only():
+    ad = adapters.Reference("a", klass="A", out_rate=44100)
+    r = measure.measure_device(ad, "quick", only=["image_rejection"], **QUIET)
+    assert "image_rejection" in r["not_run"] and "image_rejection" not in r["metrics"]
