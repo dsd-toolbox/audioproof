@@ -1,4 +1,4 @@
-[dsd-measure](../README.md) › [Documentation](README.md) › Memory gate
+[dsd-measure](../README.md) › [Documentation](README.md) › Memory gate (web UI and file analysis)
 
 # Memory gate (web UI and file analysis)
 

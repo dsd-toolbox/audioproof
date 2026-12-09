@@ -31,6 +31,8 @@ The documentation index for dsd-measure, the deterministic measurement kit for D
 ## Internals
 
 - [Design](design.md): modules and decisions.
+- [Web UI design](design/webui.md): architecture, API, security model and test plan of `dsd-measure ui`.
+- [Memory gate (web UI and file analysis)](memory-gate.md): the heap-flat conditions, margins and gate runs.
 
 ## Project
 

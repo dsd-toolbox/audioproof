@@ -2,21 +2,21 @@
 
 # Web UI design
 
-Design of `dsd-measure ui`: a local browser front end to the same engine as the CLI. Status: walking skeleton (see [Status](#status)).
+Design of `dsd-measure ui`: a local browser front end to the same engine as the CLI. Open points are under [Later](#later).
 
 ## Users and flows
 
 Users are audiophiles, reviewers and writers on macOS, Windows or Linux who should not edit TOML or use a terminal beyond starting the app. The CLI and TOML remain the CI and advanced path.
 
 1. Start: `dsd-measure ui` prints a link and opens the browser.
-2. Choose one of three pages (see [Pages](#pages-owner-decision-2026-11-24)). On the converter page: pick a converter from the detected list, pick quick check or full analysis.
+2. Choose one of three pages (see [Pages](#pages-decided-2026-11-24)). On the converter page: pick a converter from the detected list, pick quick check or full analysis.
 3. Run: progress with the test log; cancel at any time.
 4. Report: the engine's own report page in the page, "Measured with dsd-measure x.y.z" line, save as zip.
 5. Compare: tick two earlier measurements, see the figures side by side with the better figure marked. Later: overlay plots, and dynamic range comparison of two releases (the run record already keeps what it needs; see [Later](#later)).
 
 ## Architecture
 
-```
+```text
 browser (plain JS/CSS, no build)  <--HTTP, 127.0.0.1-->  dsd_measure.webui.server (http.server)
                                                               |  validated ids and fixed choices only
                                                               v
@@ -106,13 +106,13 @@ Skip link; everything reachable by keyboard (the drop zone opens the file choose
 - WebKit: `DSD_E2E_BROWSERS=chromium,webkit` is supported, but the Playwright WebKit build does not launch on this RHEL 10 host, so only Chromium runs here.
 - CI: `scripts/e2e.sh` (needs `PLAYWRIGHT_BROWSERS_PATH` pointing at installed browsers; about 40 s).
 
-## Pages (owner decision, 2026-11-24)
+## Pages (decided 2026-11-24)
 
 The UI has three clearly separated pages, chosen up front with plain-language names:
 
 1. **Compare converters / encoders**: the flow above. Synthetic test signals, detected converters, quick or full, compare runs. Figures are properties of the converter.
-2. **Compare files**: drop two DSD files (DSF/DFF; later two SACD ISOs or tracks). dsd-measure analyses each file itself and shows them side by side. Figures are labelled as properties of the files, never of a converter. Base for comparing two releases of one album.
-3. **Analyse one file or ISO**: the dynamic range of one file, or of a whole SACD ISO per track and per album, with the same file-analysis engine.
+2. **Compare files**: drop two DSD files (DSF/DFF; later two SACD images or tracks). dsd-measure analyses each file itself and shows them side by side. Figures are labelled as properties of the files, never of a converter. Base for comparing two releases of one album.
+3. **Analyse one file or SACD image**: the dynamic range of one file, or of a whole SACD image per track and per album, with the same file-analysis engine.
 
 The drop zone therefore moves from page 1 (where it had no role) to pages 2 and 3. Page 1 no longer takes a file.
 
@@ -130,9 +130,9 @@ Long files are read and decoded in chunks with overlap so memory stays bounded; 
 Not used, and why: EBU R128 loudness range (LRA) and PLR measure different things (loudness distribution; peak to integrated loudness) and need K-weighting; they can be added next to DR later.
 Known-answer tests: a constant sine reads 0 dB; a built signal with known block RMS and peaks reads 12.04 dB; a modulated sine reads its level; chunked equals whole decode.
 
-### SACD ISOs
+### SACD images
 
-Read through the toolbox's own library, pysacd, not new parsing code. Status: not started (blocked on access). The agent account cannot read `aclater/pysacd` or `aclater/dsd-toolbox` on Forgejo, and a package called `pysacd` exists on PyPI whose origin is unverified, so it is not installed. Needs from the Orchestrator: read access to the right repository, or confirmation of the package source and version. The file-analysis engine takes a stream of DSD samples per track, so adding ISOs means a reader that yields tracks, nothing else.
+Read through the toolbox's own library, [pysacd](https://github.com/dsd-toolbox/pysacd), not new parsing code. Status: not started. The file-analysis engine takes a stream of DSD samples per track, so adding SACD images means a reader that yields tracks, nothing else.
 
 ## Later
 

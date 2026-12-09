@@ -6,6 +6,7 @@ Measure and compare in your browser, without editing any file. The interface run
 
 ## Start
 
+<!-- docs-run: skip="starts a server and opens a browser; it runs until stopped" -->
 ```sh
 dsd-measure ui
 ```
@@ -28,7 +29,7 @@ Drop two DSD files (DSF or DFF) into the two boxes, or press Enter in a box to c
 
 ### Analyse one file
 
-The same analysis for one file. SACD ISO images, per track and per album, are not available yet.
+The same analysis for one file. SACD images, per track and per album, are not available yet.
 
 ## What the file figures mean
 
