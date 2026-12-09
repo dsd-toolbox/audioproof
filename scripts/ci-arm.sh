@@ -7,7 +7,8 @@
 set -eu
 mode=${1:?usage: ci-arm.sh pr|full|simd}
 cd "$(dirname "$0")/.."
-[ "$(uname -m)" = aarch64 ] || { echo "::error::this leg is for aarch64, this machine is $(uname -m)"; exit 1; }
+# CI_ARM_ANY_ARCH=1 lets the script itself be tried on another machine (a check of the script, not an ARM result).
+[ "$(uname -m)" = aarch64 ] || [ "${CI_ARM_ANY_ARCH:-}" = 1 ] || { echo "::error::this leg is for aarch64, this machine is $(uname -m)"; exit 1; }
 
 if ! command -v cc >/dev/null 2>&1 || ! python3 -c 'import venv' 2>/dev/null; then
   if command -v dnf >/dev/null 2>&1; then dnf -y -q install --setopt=install_weak_deps=False gcc python3 python3-pip python3-devel git
@@ -17,9 +18,11 @@ fi
 venv=${VENV:-/tmp/arm-venv}
 python3 -m venv "$venv"
 "$venv/bin/python" -m pip install -q --require-hashes -r requirements.lock
-"$venv/bin/python" -m pip install -q --no-deps -e . pytest ruff
+"$venv/bin/python" -m pip install -q --no-deps -e .
+# The test tools are not in the lock: they come with their own dependencies (pytest needs pluggy and iniconfig).
+"$venv/bin/python" -m pip install -q pytest pyyaml
 py=$venv/bin/python
-echo "userland: $(. /etc/os-release && echo "$PRETTY_NAME"), kernel $(uname -r), $($py -V), cc $(cc --version | head -1)"
+echo "machine: $(uname -m), userland: $(. /etc/os-release && echo "$PRETTY_NAME"), kernel $(uname -r), $($py -V), cc $(cc --version | head -1)"
 $py -c 'import numpy; numpy.show_config()' | grep -i -A8 "simd" || true
 
 case $mode in
