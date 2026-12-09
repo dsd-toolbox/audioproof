@@ -130,7 +130,7 @@ Before anything runs, `dsd-measure run suite.toml --plan` prints each device wit
 | DSD512, DSD1024 (22.5792, 45.1584 MHz) | yes | yes | yes | yes: `dsd-measure modcheck` |
 | DSD512 and DSD1024 of the 48 kHz family (24.576, 49.152 MHz) | yes | yes | yes, from a 48 kHz-family input | yes: `dsd-measure modcheck`, without the multitone |
 
-RESULT_README [DSD512 and DSD1024](docs/high-rates.md) has the measurement set, the limits and the evidence.
+How it was proven: the readers and the decoder by tests at every rate of the table (`tests/test_high_rates.py`); the judging at DSD512 by a test that measures the built-in reference modulator with the same signals and analysis, requires it to meet every limit and requires two defects of known size to be read back within 0.5 dB (`tests/test_modcheck.py`). DSD1024 uses the same code and has not been run in a test (it takes minutes). [DSD512 and DSD1024](docs/high-rates.md) has the measurement set, the limits and the evidence.
 
 ### Example: compare two decoders
 
