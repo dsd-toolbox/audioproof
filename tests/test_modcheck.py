@@ -42,7 +42,8 @@ def test_names_and_sizes():
 def test_gate_signals_are_short():
     s = mc.signal_set("gate", 88200)
     assert sum(len(x) for x in s.values()) / 88200 < 20 and "known" not in s and "hold" not in s
-    assert "known" in mc.signal_set("gate", 88200, self_check=True)
+    own = mc.signal_set("gate", 88200, self_check=True)
+    assert "known" in own and "overload" not in own and "overload" in s  # the reference modulator is not given the burst
     full = mc.signal_set("full", 88200)
     assert {"hold", "multitone", "level_m80", "tone_10k"} <= set(full)
     assert max(float(np.max(np.abs(x))) for x in full.values()) <= 1.0
@@ -161,6 +162,7 @@ def test_self_check_at_dsd64_reads_the_known_defects(tmp_path):
     # DSD64 keeps its shaped noise close above the band: the wide-band limits are what the high rates are for
     rows = {v["key"]: v for v in r["verdict"]}
     assert not rows["noise_100k_dbfs"]["pass"] and rows["thdn_0_db"]["pass"]
+    assert not set(mc.REFERENCE_SKIPS) & set(rows) and res["rows_not_measured"] == list(mc.REFERENCE_SKIPS)
     saved = json.loads((tmp_path / "modcheck.json").read_text())
     assert saved["rates"][0]["figures"]["thdn_0_db"] == F["thdn_0_db"]
     assert "| THD+N, 1 kHz at 0 dB SACD | at most -130 dB |" in (tmp_path / "modcheck.md").read_text()
@@ -195,6 +197,32 @@ def test_a_worse_or_random_or_wrong_modulator_is_caught(tmp_path, monkeypatch):
     assert rb["rates"][0]["figures"]["deterministic"] is False
     res = mc.run(STUB + " --wrong-rate", [5644800], out=tmp_path / "c", log=quiet)
     assert res["rates"][0]["errors"] and "2822400 Hz" in res["rates"][0]["errors"][0]
+
+
+@pytest.mark.slow
+def test_the_burst_rows_tell_a_stream_that_recovers_from_one_that_does_not():
+    """The two rows a ``--reference`` run leaves out, read from made-up streams at DSD64."""
+    from dsd_measure import encode as enc
+    fs, rate = 88200, 2822400
+    x = mc._overload(fs)
+    n1, nb = int(mc.BURST_AT_S * fs), int(mc.BURST_S * fs)
+    quiet = mc.ArrayStream([enc.encode(mc._tone(mc.QUIET_DBFS, fs), fs, rate)[0]], rate)
+
+    def rows(bits):
+        F = {}
+        mc.analyse("tone_m60", quiet, 0.0, fs, F, {})
+        extra = {}
+        mc.analyse("overload", mc.ArrayStream([bits], rate), 0.0, fs, F, extra)
+        return {r["key"]: r for r in mc.judge(mc.derive(F), "gate")}, extra
+
+    # saturated for the whole burst, then modulating again: the parts before and after it are encoded apart
+    good = np.concatenate([enc.encode(x[:n1], fs, rate)[0], np.ones(nb * (rate // fs), np.int8), enc.encode(x[n1 + nb :], fs, rate)[0]])
+    r, extra = rows(good)
+    assert extra["burst_saturated"] and r["overload_recovered"]["pass"] and r["overload_dr_loss_db"]["pass"]
+    assert abs(r["overload_dr_loss_db"]["value"]) < 1.0
+    # the reference modulator given the burst: its loop has no overload protection and stays saturated
+    r, extra = rows(enc.encode(np.clip(x, -0.7147, 0.7147), fs, rate)[0])
+    assert extra["burst_saturated"] and not r["overload_recovered"]["pass"] and not r["overload_dr_loss_db"]["pass"]
 
 
 @pytest.mark.slow
