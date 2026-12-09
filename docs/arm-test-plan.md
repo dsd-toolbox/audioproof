@@ -1,4 +1,4 @@
-[dsd-measure](../README.md) › [Documentation](README.md) › ARM test plan
+[dsd-measure](../README.md) › [Documentation](README.md) › ARM (aarch64 Linux) test plan
 
 # ARM (aarch64 Linux) test plan
 
@@ -17,7 +17,7 @@ Until now only x86-64 Linux has been tested on GitHub's and the lab's runners.
 
 ## Product rule: ARM must equal x86-64
 
-- **PCM test signals** (sines, noise, multitones from fixed seeds): bit-identical to `stimuli.sha256`. Any difference fails.
+- **PCM test signals** (sines, noise, multitones from fixed seeds): byte-identical to `stimuli.sha256`. Any difference fails.
 - **DSD test signals**: the reference modulator is chaotic, so another CPU may write other bits ([Reproduce a number](reproduce.md)). A difference is reported, not failed. This is why the figures below are compared with the repeatability and not byte for byte.
 - **Figures**: `dsd-measure gate` of the committed x86-64 reference-chain reports (`examples/reference-chain`) against the ARM report of the same suite, full profile. The tolerance is the gate's: three standard deviations of the repeatability ([Accuracy](accuracy.md#repeatability)), and no figure may be worse or missing. The analytic tolerances of [Accuracy](accuracy.md) apply to the whole test suite on ARM unchanged (0.002 dB for levels, 0.15 dB for distortion and noise).
 - **SIMD against scalar**: the C modulator and its pure-Python scalar twin (`use_c=False`) must write identical bits for the same input (no tolerance); and the fast analysis tests run again with NumPy's optional CPU features and OpenBLAS's core switched down to the generic one (`NPY_DISABLE_CPU_FEATURES`, `OPENBLAS_CORETYPE`), against the same tolerances.
