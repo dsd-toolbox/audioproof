@@ -1,0 +1,54 @@
+#!/bin/sh
+# One aarch64 leg, run inside a userland container by .forgejo/workflows/arm64.yml (plan: docs/arm-test-plan.md).
+#   sh scripts/ci-arm.sh MODE      MODE is one of: pr, full, simd
+# pr    installs from the lock, checks the PCM test signals, runs the fast tests.
+# full  pr, then the slow tests, then the full reference-chain report compared with the committed x86-64 one by `dsd-measure gate`.
+# simd  the C modulator against the pure-Python one, and the fast analysis tests with NumPy's optional CPU features switched off.
+set -eu
+mode=${1:?usage: ci-arm.sh pr|full|simd}
+cd "$(dirname "$0")/.."
+[ "$(uname -m)" = aarch64 ] || { echo "::error::this leg is for aarch64, this machine is $(uname -m)"; exit 1; }
+
+if ! command -v cc >/dev/null 2>&1 || ! python3 -c 'import venv' 2>/dev/null; then
+  if command -v dnf >/dev/null 2>&1; then dnf -y -q install --setopt=install_weak_deps=False gcc python3 python3-pip python3-devel git
+  elif command -v apt-get >/dev/null 2>&1; then apt-get update -q && apt-get install -y -q --no-install-recommends gcc libc6-dev python3 python3-venv python3-pip git
+  else echo "::error::no dnf or apt-get in this userland"; exit 1; fi
+fi
+venv=${VENV:-/tmp/arm-venv}
+python3 -m venv "$venv"
+"$venv/bin/python" -m pip install -q --require-hashes -r requirements.lock
+"$venv/bin/python" -m pip install -q --no-deps -e . pytest ruff
+py=$venv/bin/python
+echo "userland: $(. /etc/os-release && echo "$PRETTY_NAME"), kernel $(uname -r), $($py -V), cc $(cc --version | head -1)"
+$py -c 'import numpy; numpy.show_config()' | grep -i -A8 "simd" || true
+
+case $mode in
+  pr | full)
+    $py -m dsd_measure stimuli --check stimuli.sha256 || { echo "PCM signals differ from the x86-64 table (a DSD-only difference is reported, see docs/reproduce.md)"; exit 1; }
+    $py -m pytest -q -m "not slow" tests
+    if [ "$mode" = full ]; then
+      $py -m pytest -q -m slow tests
+      out=$(mktemp -d)
+      $py -m dsd_measure run examples/suites/ref.toml --profile full -o "$out"
+      for d in reference-decoder reference-modulator; do
+        $py -m dsd_measure gate "examples/reference-chain/$d" "$out/$d"
+      done
+    fi ;;
+  simd)
+    # Scalar against vector: the modulator in C (compiled -O2, vectorised by the compiler) against the pure-Python loop, bit for bit.
+    $py -I - <<'PY'
+import numpy as np
+from dsd_measure import encode
+b, a = encode.design_ntf()
+u = np.random.default_rng(1).uniform(-0.5, 0.5, 4000)
+c = encode._modulate(u, b, a, use_c=True)
+p = encode._modulate(u, b, a, use_c=False)
+assert (c[0] == p[0]).all() and c[1] == p[1], "C modulator and scalar modulator write different bits"
+print("modulator: C and scalar bits identical over", len(u), "samples")
+PY
+    # NumPy and OpenBLAS dispatch on the CPU: run the analysis tests with the optional features off and one BLAS thread on the generic core.
+    NPY_DISABLE_CPU_FEATURES="ASIMDHP ASIMDDP ASIMDFHM SVE" OPENBLAS_CORETYPE=ARMV8 OPENBLAS_NUM_THREADS=1 \
+      $py -m pytest -q -m "not slow" tests/test_accuracy.py tests/test_analyse.py tests/test_stream.py ;;
+  *) echo "unknown mode $mode"; exit 2 ;;
+esac
+echo "arm leg $mode: passed"

@@ -30,7 +30,7 @@ The table was made with Python 3.15, NumPy 2.5.5 and SciPy 1.18.1 on one x86-64 
 | A second x86-64 machine, Python 3.14.10, locked versions (NumPy 2.5.5, SciPy 1.18.1) | 36 of 36 identical | 40 of 40 identical |
 | The same second machine, Python 3.11, locked versions for 3.11 (NumPy 2.4.6, SciPy 1.17.1) | 36 of 36 identical | 2 of 40 identical |
 
-So the PCM signals are the same everywhere checked, and the reference modulator's bitstream is the same for the same NumPy and SciPy and different for another pair of versions, as its chaos predicts. The lock keeps the versions that make the bits; a figure made on other versions is another draw from the same distribution and is compared with the [repeatability](accuracy.md#repeatability), not with a byte. macOS is checked by the `stimuli` workflow when it first runs; it is not claimed before. No ARM machine has been tested, so nothing is claimed for ARM.
+So the PCM signals are the same everywhere checked, and the reference modulator's bitstream is the same for the same NumPy and SciPy and different for another pair of versions, as its chaos predicts. The lock keeps the versions that make the bits; a figure made on other versions is another draw from the same distribution and is compared with the [repeatability](accuracy.md#repeatability), not with a byte. macOS is checked by the `stimuli` workflow when it first runs; it is not claimed before. No ARM machine has been tested, so nothing is claimed for ARM. The [ARM test plan](arm-test-plan.md) says what will be tested.
 
 ## Reproduce
 
