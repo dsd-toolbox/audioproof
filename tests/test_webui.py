@@ -562,6 +562,36 @@ def _spawn_leader_with_stubborn_child(tmp_path):
     return proc, int(pidfile.read_text())
 
 
+def _process_ended(pid):
+    """True when the process is gone or is a zombie.
+
+    The orphaned child is re-parented to process 1. In a container whose process 1 does not reap
+    (a plain `tail -f`), a killed child stays in the process table as a zombie and still answers
+    signal 0, so the state is read from /proc where there is one.
+    """
+    import os
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    try:
+        with open(f"/proc/{pid}/stat") as f:
+            return f.read().rsplit(")", 1)[1].split()[0] == "Z"
+    except FileNotFoundError:  # no /proc (macOS), or the process ended in between
+        return _pid_missing(pid)
+    except (OSError, IndexError):
+        return False
+
+
+def _pid_missing(pid):
+    import os
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    return False
+
+
 def test_cancel_kills_a_converter_that_ignores_sigterm(tmp_path):
     import os
     import time
@@ -570,9 +600,7 @@ def test_cancel_kills_a_converter_that_ignores_sigterm(tmp_path):
     proc, child = _spawn_leader_with_stubborn_child(tmp_path)
     _kill_tree(proc, grace=1)  # the leader dies at once on SIGTERM; the child ignores it
     for _ in range(50):
-        try:
-            os.kill(child, 0)
-        except ProcessLookupError:
+        if _process_ended(child):
             break
         time.sleep(0.1)
     else:
