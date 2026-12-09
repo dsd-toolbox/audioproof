@@ -12,6 +12,7 @@ Every command of `dsd-measure` and every key of the suite file.
 | `dsd-measure quick CONVERTER [--command TEMPLATE] [--args ARGS] [--class A\|B] [-o DIR] [--profile P] [-j N] [--no-cache] [--plan] [-v]` | One device, no suite file. `CONVERTER` is a preset (`ffmpeg`, `dsd2pcm`, `sox-dsd`), `reference` (both halves of the reference chain) or any name with `--command`. `--plan` prints what would run and exits |
 | `dsd-measure null FILE [DEVICE ...] [OPTIONS]` | The real-music null test on your own DSF or DFF file, for example `dsd-measure null track.dsf ffmpeg`; see [Null test](#null-test) |
 | `dsd-measure gate OLD NEW [--scale X] [--json FILE]` | Release gate: compare two device report folders (or `results.json` files) and exit 1 when a figure of `NEW` is worse than `OLD` beyond its repeatability; see [Release gate](#release-gate) |
+| `dsd-measure modcheck (--command TEMPLATE \| --reference \| --compare A.json B.json) [--rates RATE ...] [--form gate\|full] [--source pcm\|dsd64] [-o DIR]` | Judge a PCM-to-DSD or DSD-to-DSD modulator at DSD512 and DSD1024 against fixed limits, with a JSON result and an exit status for a CI gate; every option and limit is in [DSD512 and DSD1024](high-rates.md) |
 | `dsd-measure cache [--clear] [--key]` | Show the cache of encoded test signals (folder, entries, size); `--clear` empties it; `--key` prints the name to save and restore the folder under in a CI system |
 | `dsd-measure` | With no command, prints three lines saying what to type |
 | `dsd-measure init [PATH]` | Write an example `suite.toml` |
@@ -19,7 +20,7 @@ Every command of `dsd-measure` and every key of the suite file.
 | `dsd-measure signals --list` | Print the catalogue of test signals, one plain sentence each |
 | `dsd-measure versions` | Print tool versions |
 
-Exit status: 0 everything ran, 1 the report was written but some tests raised an error (for `gate`: a figure is worse; for `null`, and for a suite's `[null]` table: an alignment could not be trusted), 2 a fatal error (no report; for `gate`: the two results cannot be compared), 130 Ctrl-C. See the [user guide](user-guide.md#exit-status).
+Exit status: 0 everything ran, 1 the report was written but some tests raised an error (for `gate`: a figure is worse; for `modcheck`: a limit is missed; for `null`, and for a suite's `[null]` table: an alignment could not be trusted), 2 a fatal error (no report; for `gate`: the two results cannot be compared), 130 Ctrl-C. See the [user guide](user-guide.md#exit-status).
 
 Tests for `--only`: `reference_floor`, `levels`, `thdn_freq`, `frequency_response`, `impulse`, `noise`, `imd`, `multitone`, `tone_15k`, `jtest`, `polarity`, `stability`, `crosstalk`, `imd_sweep`, `alias_tones`, `image_rejection`, `overload`, `rate_table`. The `gate` profile runs `reference_floor`, `levels`, `noise` and `alias_tones` unless `--only` names others.
 

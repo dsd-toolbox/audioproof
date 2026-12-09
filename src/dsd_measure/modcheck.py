@@ -213,7 +213,7 @@ def signal_set(form, in_rate, self_check=False):
         for name, f in FREQS_FULL.items():
             s[f"tone_{name}"] = _tone(REF_DBFS, in_rate, f=f)
         for lv in LADDER_DB:
-            if lv != -60:
+            if lv in (-40, -80):  # the gate form already has -20, -60 and -100
                 s[f"level_m{-lv}"] = _tone(REF_DBFS + lv, in_rate)
         s["hold"] = _tone(PEAK_DBFS, in_rate, secs=HOLD_S)
         if in_rate % 44100 == 0:

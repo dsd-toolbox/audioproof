@@ -20,6 +20,7 @@ How dsd-measure is built and why. The measurements themselves are defined in the
 | `stimcache` | The per-user cache of encoded test signals: key, integrity check, size limit |
 | `parallel` | The tests of a suite in worker processes, joined into the result of a serial run |
 | `gate` | The release gate: two results compared figure by figure against the repeatability |
+| `modcheck` | The modulator check for DSD512 and DSD1024: short signals, fixed limits, a JSON verdict; see [DSD512 and DSD1024](high-rates.md) |
 | `dsdstream` | DSF and DFF read in ranges, and converted bit-exactly, without loading the file |
 | `nulltest` | The real-music null test: `tracks` (ranged readers, resampler), `devices`, `align`, `analyse`, `verdict`, `report`, `run` |
 

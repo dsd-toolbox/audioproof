@@ -122,6 +122,16 @@ The **source data is synthetic**. The toolkit generates deterministic test signa
 
 Before anything runs, `dsd-measure run suite.toml --plan` prints each device with its exact command line, the signals, the DSD rates, the profile, an estimated time and where the report goes. Before measuring, a pre-flight check converts one short signal with each device and stops with the tool's own error if that fails. While it runs you get one numbered line per test with the time left, and the last line is the one-sentence `Result:`. Every report opens with that sentence and a "What was measured" block. See the [user guide](docs/user-guide.md#what-a-run-does).
 
+### DSD rates
+
+| Rate | Files (DSF, DFF) | Reference decoder | Reference modulator | Judged with limits |
+|---|---|---|---|---|
+| DSD64, DSD128, DSD256 (2.8224, 5.6448, 11.2896 MHz) | yes | yes | yes | no: measured and compared (`run`, `gate`), and listed as reference rows by `modcheck` |
+| DSD512, DSD1024 (22.5792, 45.1584 MHz) | yes | yes | yes | yes: `dsd-measure modcheck` |
+| DSD512 and DSD1024 of the 48 kHz family (24.576, 49.152 MHz) | yes | yes | yes, from a 48 kHz-family input | yes: `dsd-measure modcheck`, without the multitone |
+
+RESULT_README [DSD512 and DSD1024](docs/high-rates.md) has the measurement set, the limits and the evidence.
+
 ### Example: compare two decoders
 
 Save this as `compare.toml`. It measures ffmpeg and the built-in reference decoder with the same signals:
@@ -164,6 +174,7 @@ To measure a different tool, use `adapter = "cli"` and give its `command`: `{inp
 - [User guide](docs/user-guide.md): measuring a converter, reading the report, troubleshooting.
 - [Command line options](docs/options.md) and [suite file](docs/options.md#suite-file).
 - [Use dsd-measure in your project's CI](docs/ci-gate.md): the release gate as a GitHub Actions step.
+- [DSD512 and DSD1024](docs/high-rates.md): one command that judges a modulator at the high DSD rates against fixed limits, for a converter's CI.
 - [Conclusions](docs/conclusions.md): the rules behind each report's conclusions, with the thresholds and their sources.
 - [Methodology limits](docs/methodology-limits.md): what dsd-measure can and cannot claim today.
 - [Null test](docs/user-guide.md#compare-decoders-on-your-own-music): do two decoders differ on your own DSD file?
