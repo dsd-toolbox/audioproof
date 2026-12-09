@@ -6,6 +6,9 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Added
 
+- `dsd-measure ui`: a local browser interface (loopback only, token and CSRF protected) with three pages: compare converters or encoders, compare two DSD files, analyse one file. Design: [docs/design/webui.md](docs/design/webui.md).
+- File analysis (`dsd_measure.fileanalysis`): level, dynamic range by the Pleasurize Music Foundation method and the bitstream spectrum with ultrasonic band levels, for DSF and DFF files read in chunks.
+- Every device report folder also holds `plot-data.json` (the arrays its plots are drawn from), so two runs can be drawn together later; the web UI uses it for overlay plots of two compared runs.
 - `requirements.lock`: NumPy, SciPy, matplotlib and their dependencies with the SHA-256 of every wheel (`pip install --require-hashes`).
 - `containers/dsd-measure/Containerfile`: dsd-measure on a Fedora 43 base named by digest, installed from the lock.
 - `dsd-measure stimuli --write|--check FILE` and `stimuli.sha256`: the SHA-256 of every test signal of the quick profile with the versions that made it. PCM signals must match on every machine; the reference modulator's DSD signals are reported and fail only with `--strict-dsd`. A `stimuli` CI workflow runs it on Linux x86-64 and on macOS.
@@ -121,12 +124,6 @@ Usability fixes from a first-run study of 0.1.1, and the fixes a hostile methodo
 
 - audit-public.sh reads its private-names list from outside the repository and fails closed.
 - The compiled core is now built and loaded from a private per-user cache.
-
-### Added
-
-- `dsd-measure ui`: a local browser interface (loopback only, token and CSRF protected) with three pages: compare converters or encoders, compare two DSD files, analyse one file. Design: [docs/design/webui.md](docs/design/webui.md).
-- File analysis (`dsd_measure.fileanalysis`): level, dynamic range by the Pleasurize Music Foundation method and the bitstream spectrum with ultrasonic band levels, for DSF and DFF files read in chunks.
-- The `cli` adapter accepts `command` as a list of arguments, run without a shell.
 
 ### Fixed
 
