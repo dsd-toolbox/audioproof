@@ -111,7 +111,7 @@ The limits were written into `src/dsd_measure/modcheck.py` and committed before 
 - **Response:** 0.1 dB and 50 microseconds are far outside what a linear-phase interpolator does. They are engineering limits and say nothing about hearing; a minimum-phase design with a low input rate can exceed the group delay limit on purpose, and its author should then say so.
 - **Channel match and determinism:** a digital modulator has no reason to treat two channels differently or to give other bits for the same input. A modulator with random dither fails the determinism row by design; seed it.
 
-Noise 100 kHz-1 MHz with zero input, in dBFS, of the reference modulator's designs (measured on 9 December 2026 on an x86-64 machine):
+Noise 100 kHz-1 MHz with zero input, in dBFS, of the reference modulator's designs (measured on 2026-12-09 on an x86-64 machine):
 
 | Design of the reference modulator | DSD64 | DSD128 | DSD256 | DSD512 | DSD1024 |
 |---|---:|---:|---:|---:|---:|
@@ -158,7 +158,7 @@ In this mode one more signal is measured: the 0 dB SACD tone with two defects of
 
 The two rows after a full-scale burst are not part of this run. The reference modulator has no overload protection: fed the burst, its loop stayed saturated to the end of the signal at DSD64, DSD512 and DSD1024, which is what those rows are there to find in a converter. It is a reference for signals inside its range, so it is not given the burst, and the result names the two rows in `rows_not_measured`. That the rows read a stream correctly is tested apart, on a stream that saturates during the burst and recovers and on one that does not (`test_the_burst_rows_tell_a_stream_that_recovers_from_one_that_does_not`).
 
-The slow tests run this at DSD512 on every change and require that the reference modulator meets every limit of this run and that both defects are read back (`test_the_reference_modulator_meets_every_limit_at_dsd512`), and at DSD64 that the defects are read back. The floor figures themselves are not in this page yet. At DSD1024 the run was made once by hand (9 December 2026, 119 s, peak memory 800 MiB; DSD512: 40 s, 575 MiB): the figures were inside the limits except the burst rows and the 100 kHz-1 MHz noise against its first limit, both described on this page. It is not in a test.
+The slow tests run this at DSD512 on every change and require that the reference modulator meets every limit of this run and that both defects are read back (`test_the_reference_modulator_meets_every_limit_at_dsd512`), and at DSD64 that the defects are read back. The floor figures themselves are not in this page yet. At DSD1024 the run was made once by hand (2026-12-09, 119 s, peak memory 800 MiB; DSD512: 40 s, 575 MiB): the figures were inside the limits except the burst rows and the 100 kHz-1 MHz noise against its first limit, both described on this page. It is not in a test.
 
 Give the result to a device run with `--floor floor/modcheck.json`: a noise or distortion figure within 6 dB of the floor is then marked `(meter floor)` in the table and `at_meter_floor` in the JSON.
 
