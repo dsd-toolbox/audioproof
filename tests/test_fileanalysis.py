@@ -97,6 +97,35 @@ def test_truncated_file_is_refused(tmp_path):
         analyse_file(p, with_spectrum=False)
 
 
+def _append_dff_chunks(path, extra):
+    """Add chunks after the audio, inside the FRM8 length (the engine reader walks to the end of the form)."""
+    import struct
+    raw = bytearray(path.read_bytes())
+    raw += extra
+    raw[4:12] = struct.pack(">Q", len(raw) - 12)
+    path.write_bytes(bytes(raw))
+
+
+def _chunk(cid, body):
+    import struct
+    return cid + struct.pack(">Q", len(body)) + body + (b"\0" if len(body) & 1 else b"")
+
+
+def test_dff_chunks_after_the_audio_cannot_replace_the_checked_header(tmp_path):
+    import struct
+    from dsd_measure.webui.dsdinfo import NotDsd
+    bits = np.ones((2, 400_000), np.int8)
+    late_prop = _chunk(b"PROP", b"SND " + _chunk(b"FS  ", struct.pack(">I", 44100 * 1021))
+                       + _chunk(b"CHNL", struct.pack(">H", 65535)))
+    for extra in (late_prop, _chunk(b"DSD ", b"\x69" * 64)):
+        p = tmp_path / "x.dff"
+        write_dff(p, bits, 2822400)
+        dsdinfo.inspect(p)
+        _append_dff_chunks(p, extra)
+        with pytest.raises(NotDsd):
+            analyse_file(p, with_spectrum=False)
+
+
 def test_chunked_decode_equals_whole_decode(tmp_path):
     x = sg.sine(sg.coherent_freq(1000, 352800, 2**18), -20, 88200, int(2.9 * 88200))
     bits, _ = encode.encode(x, 88200, 2822400)

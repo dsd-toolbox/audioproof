@@ -299,6 +299,9 @@ def analyse_file(path, progress=None, with_spectrum=True, name=None):
     say = progress or (lambda frac, text: None)
     info = dsdinfo.inspect(path)  # a header that is unusable, or a file shorter than its header says, stops here
     f = DsdFile(path)
+    # The engine reader parses the whole file (a later chunk wins); only the checked header may be used.
+    if (f.rate, f.channels, f._data0) != (info["rate"], info["channels"], info["data_offset"]) or f.samples > info["samples"]:
+        raise dsdinfo.NotDsd("unsupported or corrupt DSD header")
     say(0.0, "Reading")
     st = StreamStats(f.channels, PCM_RATE)
     for chunk, frac in iter_decoded(f):
