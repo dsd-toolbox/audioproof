@@ -67,3 +67,7 @@ As a CI job: `sh scripts/heap-flat.sh` (the gate: N=100, then the long fuzz run;
 - [Command line options](options.md)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
+
+## Growth across repeated runs (candidate gate row 11i)
+
+`scripts/repeat-growth.py` runs one short suite (the reference decoder, quick profile) five times in one process (`--jobs 1`, no stimulus cache, so nothing runs in a worker) and reads resident memory (`/proc/self/statm`, current, not peak) and the `tracemalloc` total after `gc.collect()` after each run. Run 1 is the warm-up. The job fails if either figure after a later run is more than 48 MiB (resident) or 512 KiB (traced) above run 1, or if both rise on every run after the warm-up by more than 64 KiB in total. The bounds are stated first; they have not yet been calibrated on a lab runner, and the first candidate runs show the margin. Run it by hand with `python3 scripts/repeat-growth.py --runs 5 --json growth.json`.

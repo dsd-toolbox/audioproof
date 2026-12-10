@@ -39,6 +39,7 @@ python3 -m venv .venv
 | 11f | Gate action | `python3 -m pytest -q tests/test_ci_gate.py`, then the `gate-selftest` workflow on the release pull request | the tests pass; on the pull request both runners report the same-decoder case as pass and the noisier candidate as fail |
 | 11g | Full profile at DSD256 in bounded memory | see [Full profile at DSD256](#full-profile-at-dsd256) | the run exits 0 under the 4 GiB limit |
 | 11h | Null test alignment | `python3 -m pytest -q tests/test_null.py` (slow tests included) | no failures: two DSD outputs, a level difference and two decoders of different bandwidth align in the null band |
+| 11i | Growth across repeated runs | `python3 scripts/repeat-growth.py --runs 5` | five identical short runs in one process; resident memory and traced memory after run 1 stay under 48 MiB and 512 KiB, and do not climb on every later run; see [Memory gate](memory-gate.md) |
 | 12 | Version and changelog | `dsd-measure --version` and `grep -n '^## 0' CHANGELOG.md` | the version equals `pyproject.toml` and the top changelog section |
 
 ## Class A at every output rate
