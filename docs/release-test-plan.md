@@ -40,6 +40,7 @@ python3 -m venv .venv
 | 11f | Gate action | `python3 -m pytest -q tests/test_ci_gate.py`, then the `gate-selftest` workflow on the release pull request | the tests pass; on the pull request both runners report the same-decoder case as pass and the noisier candidate as fail |
 | 11g | Full profile at DSD256 in bounded memory | see [Full profile at DSD256](#full-profile-at-dsd256) | the run exits 0 under the 4 GiB limit |
 | 11h | Null test alignment | `python3 -m pytest -q tests/test_null.py` (slow tests included) | no failures: two DSD outputs, a level difference and two decoders of different bandwidth align in the null band |
+| 11i | Soak | `sh scripts/soak.sh soak 90 4` | the last line reports 0 faults: no run hangs (each ends within an hour), no `dsd-measure` process is left after a run, and every `results.json` equals the first run's; see [Soak](#soak) |
 | 12 | Version and changelog | `dsd-measure --version` and `grep -n '^## 0' CHANGELOG.md` | the version equals `pyproject.toml` and the top changelog section |
 
 ## Class A at every output rate
@@ -141,6 +142,15 @@ The long records of the full profile are made, decoded and analysed in pieces. T
 dsd-measure init dsd256.toml
 sed -i 's/^adapter = "reference"/adapter = "reference"\ndsd_rate = 11289600/' dsd256.toml
 systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 nice -n 19 dsd-measure run dsd256.toml --profile full --jobs 1 --no-cache -o dsd256-report
+```
+
+## Soak
+
+Repeats the full profile of the reference chain with four worker processes for 90 minutes (at least two runs; a run that has started is finished) and checks three things: a run that takes longer than `RUN_LIMIT` seconds (default 3600) is a hang, a `dsd-measure` process left after a run ended is a worker leak, and a `results.json` that differs from the first run's is drift. The candidate gate runs it as the job `soak`. The script keeps only the first run's report; `soak-summary.txt` lists each run's exit status, time and process count.
+
+<!-- docs-run: skip="release checklist for the maintainer, runs 90 minutes" -->
+```sh
+sh scripts/soak.sh soak 90 4
 ```
 
 ## Example reports
