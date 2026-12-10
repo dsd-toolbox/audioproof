@@ -6,7 +6,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Added
 
-- `scripts/fuzz_readers.py`: a time-boxed mutation fuzz of the DSF, DSDIFF and WAV readers, run by the candidate gate (plan row 11f).
+- `scripts/fuzz_readers.py`: a time-boxed mutation fuzz of the DSF, DSDIFF and WAV readers, run by the candidate gate (plan row 11j; advisory, not in the verdict yet).
 
 ## 0.1.4 - 2026-12-10
 
