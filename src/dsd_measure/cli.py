@@ -1,4 +1,4 @@
-"""Command line: ``dsd-measure check|compare|run|quick|null|ui|signals|init|versions`` and more."""
+"""Command line: ``dsd-measure check|compare|run|quick|null|ui|signals|init|modcheck|versions`` and more."""
 
 import argparse
 import json
@@ -144,6 +144,33 @@ def _main(argv=None):
     s.add_argument("--rates", type=int, nargs="*", default=[], help="extra DSD rates for the rate table, for example 5644800 11289600")
     s.add_argument("--list", action="store_true", help="print the catalogue of test signals and what each is for, then exit")
 
+    m = sub.add_parser("modcheck", help="judge a PCM-to-DSD or DSD-to-DSD modulator at DSD512 and DSD1024 against fixed limits",
+                       description="Feeds short generated signals to a modulator at each DSD rate, reads the DSD it writes with the "
+                                   "reference decoder and compares each figure with its limit (docs/high-rates.md). Rates from DSD512 "
+                                   "up are judged; lower rates are listed beside them as reference rows. Exit status 0: every judged "
+                                   "rate meets every limit; 1: a limit is missed, a signal failed or no judged rate was measured; "
+                                   "2: the check could not run.")
+    mg = m.add_mutually_exclusive_group(required=True)
+    mg.add_argument("--command", help="the modulator: a command with {input} (a stereo WAV, or a DSD64 DSF with --source dsd64), "
+                                      "{output} (the DSD file it must write) and {rate} (the DSD rate in Hz)")
+    mg.add_argument("--reference", action="store_true",
+                    help="measure the built-in reference modulator instead: the floor of this meter at each rate, with two known defects read back")
+    mg.add_argument("--compare", nargs=2, metavar="JSON",
+                    help="compare the output bits recorded in two result files (two machines or two runs); exit 0 when identical")
+    m.add_argument("--rates", nargs="+", default=["512", "1024"], metavar="RATE",
+                   help="DSD rates: 64, 128, 256, 512, 1024, 512x48 (48 kHz family) or a rate in Hz (default: 512 1024)")
+    m.add_argument("--form", choices=["gate", "full"], default="gate",
+                   help="gate: the short form for a CI gate; full: adds the multitone, the level ladder, tones at 100 Hz, 10 and 19.9 kHz and a 20 s hold")
+    m.add_argument("--source", choices=["pcm", "dsd64"], default="pcm",
+                   help="what the modulator is fed: PCM (32-bit WAV) or DSD64 (DSF made by the reference modulator)")
+    m.add_argument("--in-rate", type=int, default=88200, help="PCM rate of the generated signals (default 88200)")
+    m.add_argument("--output-ext", choices=["dsf", "dff"], default="dsf", help="the file type the command writes (default dsf)")
+    m.add_argument("--timeout", type=int, default=3600, help="seconds one call of the command may take (default 3600)")
+    m.add_argument("--stimuli", metavar="DIR", help="keep the input files here and reuse the ones already there "
+                                                    "(give two machines the same folder to compare their output bits)")
+    m.add_argument("--floor", metavar="JSON", help="a result of --reference: figures within 6 dB of the meter's own floor are marked")
+    m.add_argument("--keep", action="store_true", help="keep the device's output files in OUT/work")
+    m.add_argument("-o", "--out", default="modcheck", help="folder for modcheck.json and modcheck.md (default modcheck)")
     u = sub.add_parser("ui", help="open the measurement UI in your browser (local only)")
     u.add_argument("--port", type=int, default=0, choices=range(0, 65536), metavar="PORT", help="port (default: a free one)")
     u.add_argument("--host", default="127.0.0.1", help="loopback address only (default 127.0.0.1)")
@@ -250,6 +277,15 @@ def _main(argv=None):
         if a.scale <= 0:
             raise UserError("--scale must be above 0")
         return EXIT_OK if gate.run(a.old, a.new, a.scale, a.json_out) else EXIT_TESTS_FAILED
+    elif a.cmd == "modcheck":
+        from . import modcheck as mc
+        if a.compare:
+            same = mc.compare_hashes(*a.compare)
+            return EXIT_FATAL if same is None else EXIT_OK if same else EXIT_TESTS_FAILED
+        res = mc.run(None if a.reference else a.command, [mc.parse_rate(r) for r in a.rates], a.form, a.source, a.in_rate,
+                     a.out, a.stimuli, a.output_ext, a.timeout, a.keep, mc.floor_from(a.floor) if a.floor else None)
+        print(f"Result: {a.out}/modcheck.json")
+        return EXIT_OK if res["pass"] else EXIT_TESTS_FAILED
     elif a.cmd == "cache":
         from . import stimcache
         if a.key:
