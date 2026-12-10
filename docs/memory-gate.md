@@ -61,7 +61,7 @@ Near each threshold too (run only at `HEAP_FLAT_N` of 100 or more, where the mar
 
 As a CI job: `sh scripts/heap-flat.sh` (the gate: N=100, then the long fuzz run; exit status 0 only if all passed). By hand on the test machine: `HEAP_FLAT_N=1 pytest -q tests/heap_flat`, then 10, then 100 (`HEAP_FLAT_VERBOSE=1 pytest -q -s` prints each slope); calibration: three runs of N=100, record the slopes; fuzz: `HEAP_FLAT_FUZZ=200000 pytest -q tests/heap_flat -k mutated`.
 
-## Growth across repeated runs (candidate gate row 11i)
+## Growth across repeated runs (candidate gate row 11j)
 
 `scripts/repeat-growth.py` runs one short suite (the reference decoder, quick profile) five times in one process (`--jobs 1`, no stimulus cache, so nothing runs in a worker) and reads resident memory (`/proc/self/statm`, current, not peak) and the `tracemalloc` total after `gc.collect()` after each run. Run 1 is the warm-up. The job fails if either figure after a later run is more than 48 MiB (resident) or 512 KiB (traced) above run 1, or if both rise on every run after the warm-up by more than 64 KiB in total. The bounds are stated first; they have not yet been calibrated over several runs; the first candidate runs show the margin. Run it by hand with `python3 scripts/repeat-growth.py --runs 5 --json growth.json`.
 
