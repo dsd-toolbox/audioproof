@@ -38,6 +38,7 @@ python3 -m venv .venv
 | 11e | Repeatability, when `encode.py`, `decode.py` or `csrc` changed | `sh scripts/repeatability/run.sh ensemble 12 4` | the last lines report no figure with p < 0.001 and about as many with p < 0.01 as chance gives (the count is printed beside it); see [Repeatability](accuracy.md#repeatability) |
 | 11f | Gate action | `python3 -m pytest -q tests/test_ci_gate.py`, then the `gate-selftest` workflow on the release pull request | the tests pass; on the pull request both runners report the same-decoder case as pass and the noisier candidate as fail |
 | 11g | Full profile at DSD256 in bounded memory | see [Full profile at DSD256](#full-profile-at-dsd256) | the run exits 0 under the 4 GiB limit |
+| 11i | `csrc/dsm.c` under ASan, UBSan and valgrind | `python3 tests/csan/run.py asan` and `python3 tests/csan/run.py valgrind` | no sanitizer or memcheck report; the driver bits equal the normal build (the valgrind run is skipped with a note if the image has no valgrind) |
 | 11h | Null test alignment | `python3 -m pytest -q tests/test_null.py` (slow tests included) | no failures: two DSD outputs, a level difference and two decoders of different bandwidth align in the null band |
 | 12 | Version and changelog | `dsd-measure --version` and `grep -n '^## 0' CHANGELOG.md` | the version equals `pyproject.toml` and the top changelog section |
 

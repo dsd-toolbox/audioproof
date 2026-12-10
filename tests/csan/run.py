@@ -1,0 +1,114 @@
+"""Sanitizer / valgrind run of csrc/dsm.c (candidate gate row 11i).
+
+    python3 tests/csan/run.py asan        # driver + encode tests with the core built with ASan and UBSan
+    python3 tests/csan/run.py valgrind    # driver under valgrind memcheck (--error-exitcode=1)
+
+The driver is fed an NTF from ``design_ntf`` and a short test signal; its bits must equal the
+bits of the normal build (``encode._modulate``). Any sanitizer or valgrind report fails the run.
+"""
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+SRC = ROOT / "src" / "dsd_measure" / "csrc" / "dsm.c"
+DRIVER = Path(__file__).with_name("dsm_driver.c")
+SAN = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"]
+
+
+def fail(msg):
+    print("FAIL:", msg)
+    sys.exit(1)
+
+
+def make_input(path, order=8, hinf=1.3, n=300_003, block=65_537):
+    from dsd_measure import encode
+    b, a = encode.design_ntf(order, hinf)
+    t = np.arange(n)
+    u = 0.5 * np.sin(2 * np.pi * 1000 / (44100 * 64) * t) + 0.1 * np.sin(2 * np.pi * 19000 / (44100 * 64) * t)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<iqq", order, n, block))
+        for arr in (b, a, u):
+            f.write(np.ascontiguousarray(arr, dtype="<f8").tobytes())
+    # the reference bits: the normal build, same blocks, state carried
+    state = (np.zeros(order), np.zeros(order))
+    bits, wmax = np.empty(n, dtype=np.int8), 0.0
+    for s in range(0, n, block):
+        _, _, wmax = encode._modulate(u[s:s + block], b, a, state=state, wmax0=wmax, v=bits[s:s + block])
+    return bits
+
+
+def build_driver(out, flags):
+    subprocess.run(["cc", "-O1", "-g", "-std=c99", "-Wall", "-Wextra", "-Werror", *flags,
+                    str(DRIVER), str(SRC), "-o", str(out), "-lm"], check=True)
+
+
+def check_bits(out, want):
+    got = np.fromfile(out, dtype=np.int8)
+    if got.shape != want.shape or not np.array_equal(got, want):
+        fail("bits differ from the normal build")
+
+
+def asan(tmp):
+    inp, out = tmp / "in.bin", tmp / "out.bin"
+    want = make_input(inp)
+    exe = tmp / "dsm_asan"
+    build_driver(exe, SAN)
+    env = dict(os.environ, ASAN_OPTIONS="detect_leaks=1:halt_on_error=1:abort_on_error=0",
+               UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1")
+    r = subprocess.run([str(exe), str(inp), str(out)], env=env)
+    if r.returncode:
+        fail(f"driver under ASan/UBSan exited {r.returncode}")
+    check_bits(out, want)
+    print("driver: ASan/UBSan clean, bits equal the normal build")
+
+    # the encode tests and a short encode, with the core the library loads built with the sanitizers
+    lib = subprocess.run(["cc", "-print-file-name=libasan.so"], capture_output=True, text=True, check=True).stdout.strip()
+    if not os.path.isabs(lib):
+        fail("libasan.so not found: the image needs libasan and libubsan (gate.Containerfile)")
+    env = dict(os.environ, LD_PRELOAD=lib, ASAN_OPTIONS="detect_leaks=0:halt_on_error=1",
+               UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1",
+               DSD_MEASURE_CACHE_DIR=str(tmp / "cache"), DSD_MEASURE_NO_CACHE="1", DSM_SAN_FLAGS=" ".join(SAN))
+    code = ("import os, sys\n"
+            "from dsd_measure import encode\n"
+            "encode.CFLAGS += os.environ['DSM_SAN_FLAGS'].split()\n"
+            "import numpy as np, pytest\n"
+            "x = 0.5 * np.sin(2 * np.pi * 1000 * np.arange(4410) / 44100)\n"
+            "bits, info = encode.encode(x, 44100)\n"
+            "assert len(bits) == 4410 * 64 and info['overload_samples'] == 0, info\n"
+            "print('short encode ok', info['ntf'])\n"
+            "sys.exit(pytest.main(['-q', '-x', '-p', 'no:cacheprovider', 'tests/test_stream.py', 'tests/test_hardening.py']))\n")
+    r = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env)
+    if r.returncode:
+        fail(f"encode run or tests under ASan/UBSan exited {r.returncode}")
+    print("encode run and tests: ASan/UBSan clean")
+
+
+def valgrind(tmp):
+    vg = shutil.which("valgrind")
+    if not vg:
+        print("NOTE: valgrind is not in this image; the memcheck run is skipped")
+        return
+    inp, out = tmp / "in.bin", tmp / "out.bin"
+    want = make_input(inp, n=60_011, block=8_191)
+    exe = tmp / "dsm_vg"
+    build_driver(exe, [])
+    r = subprocess.run([vg, "--tool=memcheck", "--error-exitcode=1", "--leak-check=full",
+                        "--errors-for-leak-kinds=definite,possible", str(exe), str(inp), str(out)])
+    if r.returncode:
+        fail(f"valgrind exited {r.returncode}")
+    check_bits(out, want)
+    print("valgrind memcheck clean, bits equal the normal build")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2 or sys.argv[1] not in ("asan", "valgrind"):
+        sys.exit(__doc__)
+    with tempfile.TemporaryDirectory() as t:
+        {"asan": asan, "valgrind": valgrind}[sys.argv[1]](Path(t))
