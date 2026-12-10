@@ -4,6 +4,10 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.1.4 - 2026-12-10
+
 ### Added
 
 - `dsd-measure modcheck`: one command that judges a PCM-to-DSD or DSD-to-DSD modulator at DSD512 (22.5792 MHz) and DSD1024 (45.1584 MHz), and at 24.576 and 49.152 MHz, against fixed limits, with a JSON result and an exit status for a converter's CI. It measures noise and dynamic range to 20, 50 and 100 kHz, THD+N and harmonics at four levels, two-tone IMD, idle tones with zero and very low input, DC, overload recovery, the noise of the bitstream up to half the DSD rate, passband ripple and group delay, channel match, polarity and whether two runs give the same bits; `--form full` adds the multitone, a level ladder, three more frequencies and a 20 s hold. Lower rates are listed beside the high ones as reference rows, `--source dsd64` feeds DSD64, `--reference` measures the built-in reference modulator as the meter's own floor and reads two known defects back, and `--compare` compares the output bits of two machines. [DSD512 and DSD1024](docs/high-rates.md) has the method, the limits and the evidence.
