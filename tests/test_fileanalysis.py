@@ -113,6 +113,7 @@ def _chunk(cid, body):
 
 def test_dff_chunks_after_the_audio_cannot_replace_the_checked_header(tmp_path):
     import struct
+
     from dsd_measure.webui.dsdinfo import NotDsd
     bits = np.ones((2, 400_000), np.int8)
     late_prop = _chunk(b"PROP", b"SND " + _chunk(b"FS  ", struct.pack(">I", 44100 * 1021))
