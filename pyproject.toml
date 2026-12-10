@@ -23,6 +23,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff", "pyyaml"]
+e2e = ["pytest", "playwright"]
 
 [project.scripts]
 dsd-measure = "dsd_measure.cli:main"
@@ -31,7 +32,7 @@ dsd-measure = "dsd_measure.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-dsd_measure = ["csrc/*.c", "data/*.json"]
+dsd_measure = ["csrc/*.c", "data/*.json", "webui/static/*"]
 
 [tool.ruff]
 line-length = 100

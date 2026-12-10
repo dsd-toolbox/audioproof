@@ -17,6 +17,7 @@ Every command of `dsd-measure` and every key of the suite file.
 | `dsd-measure gate OLD NEW [--scale X] [--json FILE]` | Release gate: compare two device report folders (or `results.json` files) and exit 1 when a figure of `NEW` is worse than `OLD` beyond its repeatability; see [Release gate](#release-gate) |
 | `dsd-measure cache [--clear] [--key]` | Show the cache of encoded test signals (folder, entries, size); `--clear` empties it; `--key` prints the name to save and restore the folder under in a CI system |
 | `dsd-measure` | With no command, prints three lines saying what to type |
+| `dsd-measure ui [--port N] [--no-browser] [--data-dir DIR] [--only TEST ...]` | Open the [web interface](web-ui.md) (loopback only; `--host` accepts loopback addresses only) |
 | `dsd-measure init [PATH]` | Write an example `suite.toml` |
 | `dsd-measure signals DIR [--class A\|B] [--profile quick\|full] [--only TEST ...] [--rate HZ] [--rates HZ ...]` | Write every test signal a run feeds a device (a DSF per test for class A, a WAV per test for class B) and `signals.json`, for devices you run by hand |
 | `dsd-measure signals --list` | Print the catalogue of test signals, one plain sentence each |
@@ -132,7 +133,7 @@ When you give a `results.json` file, or a folder without `provenance.json`, only
 ## Report folder
 
 ```text
-report/<device>/index.html, index.md, results.csv, results.json, provenance.json, plots/*.svg      (each opens with "What was measured")
+report/<device>/index.html, index.md, results.csv, results.json, plot-data.json, provenance.json, plots/*.svg      (each opens with "What was measured")
 report/comparison/index.html, index.md, results.csv, plots/*.svg      (two or more devices)
 ```
 

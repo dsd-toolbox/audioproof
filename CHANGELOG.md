@@ -6,6 +6,9 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Added
 
+- `dsd-measure ui`: a local browser interface (loopback only, token and CSRF protected) with three pages: compare converters or encoders, compare two DSD files, analyse one file. Design: [docs/design/webui.md](docs/design/webui.md).
+- File analysis (`dsd_measure.fileanalysis`): level, dynamic range by the Pleasurize Music Foundation method and the bitstream spectrum with ultrasonic band levels, for DSF and DFF files read in chunks.
+- Every device report folder also holds `plot-data.json` (the arrays its plots are drawn from), so two runs can be drawn together later; the web UI uses it for overlay plots of two compared runs.
 - `dsd-measure check TARGET` and `dsd-measure compare ITEM ITEM ...`: two guided commands that choose the engine from what is named. `check` measures a converter as `quick` does, or prints the figures of a WAV or DSF file as `dr` does. `compare` measures two or more converters side by side, runs the null test for a DSF or DFF file followed by decoders, or puts the figures of two or more audio files side by side. No figure or report changes; `quick`, `run`, `null` and `dr` stay.
 - `dsd-measure schema`: every setting of `check` and `compare` as JSON (name, type, choices with labels, default, help), with the converters known by name and whether each is installed. The command line of the two commands is built from the same table, and `dsd_measure.verbs.run(verb, settings)` runs them from a dict, so a front end can generate its forms and call the engine without a suite file. First part of the guided front end (GitHub issue 2).
 - `requirements.lock`: NumPy, SciPy, matplotlib and their dependencies with the SHA-256 of every wheel (`pip install --require-hashes`).
