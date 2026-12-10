@@ -27,14 +27,14 @@ $py -c 'import numpy; numpy.show_config()' | grep -i -A8 "simd" || true
 
 case $mode in
   pr | full)
-    $py -m dsd_measure stimuli --check stimuli.sha256 || { echo "PCM signals differ from the x86-64 table (a DSD-only difference is reported, see docs/reproduce.md)"; exit 1; }
+    "$venv/bin/dsd-measure" stimuli --check stimuli.sha256 || { echo "the signal check failed, see the lines above (a DSD-only difference is reported and passes, see docs/reproduce.md)"; exit 1; }
     $py -m pytest -q -m "not slow" tests
     if [ "$mode" = full ]; then
       $py -m pytest -q -m slow tests
       out=$(mktemp -d)
-      $py -m dsd_measure run examples/suites/ref.toml --profile full -o "$out"
+      "$venv/bin/dsd-measure" run examples/suites/ref.toml --profile full -o "$out"
       for d in reference-decoder reference-modulator; do
-        $py -m dsd_measure gate "examples/reference-chain/$d" "$out/$d"
+        "$venv/bin/dsd-measure" gate "examples/reference-chain/$d" "$out/$d"
       done
     fi ;;
   simd)
