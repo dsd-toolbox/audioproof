@@ -1,4 +1,4 @@
-"""A truncated or corrupt DSF/DFF header raises ValueError, never struct.error (issue 86)."""
+"""A truncated or corrupt DSF/DFF header raises ValueError, never struct.error (issue 87)."""
 import struct
 
 import pytest
