@@ -17,6 +17,21 @@ To compare devices, put them in one suite file, one `[[device]]` table each. Eve
 
 You choose what is measured with the suite file (devices, `profile`, `in_rate`, `dsd_rate`, `rates`) and `--only TEST`. These synthetic measurements use no music; to compare decoders on your own DSD file use the [null test](#compare-decoders-on-your-own-music).
 
+### Two commands that choose for you
+
+If you do not want to pick between `quick`, `run`, `null` and `dr`, name what you have and let the tool choose:
+
+<!-- docs-run: skip="needs ffmpeg and audio files of the reader's own (track.dsf, old.wav, new.wav)" -->
+```sh
+dsd-measure check ffmpeg
+dsd-measure check track.dsf
+dsd-measure compare ffmpeg reference
+dsd-measure compare track.dsf ffmpeg
+dsd-measure compare old.wav new.wav
+```
+
+`check` with a converter measures it with the synthetic signals (`--profile full` for the long run); with a WAV or DSF file it prints the dynamic range and loudness of the music in it. `compare` with converters measures them side by side; with a DSD file and decoders it runs the null test on your file; with audio files it puts their figures side by side. The engines, figures and reports are the ones described in the rest of this guide; see [Guided commands](options.md#guided-commands) for what each form runs.
+
 ### See the plan first
 
 Add `--plan` to `run` or `quick`. Nothing is measured; the command prints and exits:
