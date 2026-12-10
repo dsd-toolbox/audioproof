@@ -40,6 +40,7 @@ python3 -m venv .venv
 | 11g | Full profile at DSD256 in bounded memory | see [Full profile at DSD256](#full-profile-at-dsd256) | the run exits 0 under the 4 GiB limit |
 | 11h | Null test alignment | `python3 -m pytest -q tests/test_null.py` (slow tests included) | no failures: two DSD outputs, a level difference and two decoders of different bandwidth align in the null band |
 | 11i | Soak | `sh scripts/soak.sh soak 90 4` | the last line reports 0 faults: no run hangs (each ends within an hour), no `dsd-measure` process is left after a run, and every `results.json` equals the first run's; see [Soak](#soak) |
+| 11j | Growth across repeated runs | `python3 scripts/repeat-growth.py --runs 5` | five identical short runs in one process; resident memory and traced memory after run 1 stay under 48 MiB and 512 KiB, and do not climb on every later run; see [Memory gate](memory-gate.md) |
 | 12 | Version and changelog | `dsd-measure --version` and `grep -n '^## 0' CHANGELOG.md` | the version equals `pyproject.toml` and the top changelog section |
 
 ## Class A at every output rate
