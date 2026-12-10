@@ -22,12 +22,16 @@ class DsdFile:
         self.path = Path(path)
         self._mm = np.memmap(self.path, dtype=np.uint8, mode="r")
         head = bytes(self._mm[:4])
-        if head == b"DSD ":
-            self._open_dsf()
-        elif head == b"FRM8":
-            self._open_dff()
-        else:
-            raise ValueError(f"{self.path.name}: not a DSF or DFF file")
+        try:
+            if head == b"DSD ":
+                self._open_dsf()
+            elif head == b"FRM8":
+                self._open_dff()
+            else:
+                raise ValueError(f"{self.path.name}: not a DSF or DFF file")
+        except struct.error:
+            # a header cut short: the unpack finds fewer bytes than the format needs
+            raise ValueError(f"{self.path.name}: truncated or corrupt header") from None
 
     def _open_dsf(self):
         mm = self._mm
