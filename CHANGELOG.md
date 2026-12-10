@@ -4,7 +4,9 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
-Nothing yet.
+### Added
+
+- `scripts/soak.sh` and a `soak` job in the candidate gate: repeated full-profile runs with parallel workers inside a time cap, checking for hangs, worker leaks and result drift ([release test plan](docs/release-test-plan.md#soak)).
 
 ## 0.1.4 - 2026-12-10
 
