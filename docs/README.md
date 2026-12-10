@@ -16,6 +16,7 @@ The documentation index for dsd-measure, the deterministic measurement kit for D
 - [Command line options](options.md): commands, the suite file and the null test.
 - [Use dsd-measure in your project's CI](ci-gate.md): the release gate as a GitHub Actions step, with worked examples.
 - [DSD512 and DSD1024](high-rates.md): the modulator check for the high DSD rates, its limits and the meter's own floor.
+- [Web interface](web-ui.md): `dsd-measure ui`, compare converters, compare and analyse files in the browser.
 
 ## Reference
 
@@ -31,6 +32,8 @@ The documentation index for dsd-measure, the deterministic measurement kit for D
 ## Internals
 
 - [Design](design.md): modules and decisions.
+- [Web UI design](design/webui.md): architecture, API, security model and test plan of `dsd-measure ui`.
+- [Memory gate (web UI and file analysis)](memory-gate.md): the heap-flat conditions, margins and gate runs.
 
 ## Project
 

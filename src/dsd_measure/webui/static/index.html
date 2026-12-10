@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dsd-measure</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header>
+  <h1>dsd-measure</h1>
+  <p class="lead">Measurements for DSD. Everything runs on this computer.</p>
+  <div role="tablist" aria-label="What do you want to do?" class="tabs">
+    <button role="tab" id="tab-conv" aria-controls="page-conv" aria-selected="true" type="button">Compare converters / encoders</button>
+    <button role="tab" id="tab-files" aria-controls="page-files" aria-selected="false" tabindex="-1" type="button">Compare two files</button>
+    <button role="tab" id="tab-one" aria-controls="page-one" aria-selected="false" tabindex="-1" type="button">Analyse one file</button>
+  </div>
+</header>
+<main id="main">
+
+<!-- ================= page 1: converters ================= -->
+<div role="tabpanel" id="page-conv" aria-labelledby="tab-conv">
+  <p class="what">Measures a converter or encoder with dsd-measure's own test signals. The figures are properties of the converter.</p>
+  <section aria-labelledby="h-choose">
+    <h2 id="h-choose">1. What to measure</h2>
+    <fieldset>
+      <legend>Converter</legend>
+      <div id="converters" class="choices"></div>
+    </fieldset>
+    <fieldset>
+      <legend>Profile</legend>
+      <div class="choices">
+        <label><input type="radio" name="profile" value="quick" checked> Quick check <span class="hint">minutes</span></label>
+        <label><input type="radio" name="profile" value="full"> Full analysis <span class="hint">much longer</span></label>
+      </div>
+    </fieldset>
+    <p id="limited" class="hint" hidden></p>
+  </section>
+  <section aria-labelledby="h-run">
+    <h2 id="h-run">2. Run</h2>
+    <div class="row">
+      <button id="run" type="button" class="primary">Run measurement</button>
+      <button id="cancel" type="button" hidden>Cancel</button>
+    </div>
+    <div id="progress-box" hidden>
+      <progress id="progress" max="100" value="0" aria-label="Measurement progress"></progress>
+      <p id="progress-text" role="status" aria-live="polite"></p>
+      <details><summary>Details</summary><pre id="log" tabindex="0"></pre></details>
+    </div>
+    <p id="error" class="error" role="alert" hidden></p>
+  </section>
+  <section aria-labelledby="h-result" id="result-sec" hidden>
+    <h2 id="h-result" tabindex="-1">3. Report</h2>
+    <p id="measured-with" class="hint"></p>
+    <div class="row"><a id="export" class="btn" href="#">Save report (zip)</a></div>
+    <iframe id="report" title="Measurement report" sandbox="allow-same-origin"></iframe>
+  </section>
+  <section aria-labelledby="h-hist">
+    <h2 id="h-hist">Earlier measurements</h2>
+    <p id="hist-empty" class="hint">Nothing yet.</p>
+    <ul id="history" class="history"></ul>
+    <div class="row"><button id="compare" type="button" disabled>Compare the two selected</button></div>
+    <div id="compare-out" tabindex="-1"></div>
+  </section>
+</div>
+
+<!-- ================= page 2: two files ================= -->
+<div role="tabpanel" id="page-files" aria-labelledby="tab-files" hidden>
+  <p class="what">Analyses two DSD files themselves and shows them side by side. The figures are properties of the files, not of a converter. Use it to compare two releases of an album.</p>
+  <div class="two">
+    <section aria-labelledby="h-fa"><h2 id="h-fa">File A</h2>
+      <div class="drop" id="drop-a" tabindex="0" role="button" aria-describedby="st-a"><strong>Drop a DSD file here</strong> or press Enter to choose (DSF or DFF)<input type="file" accept=".dsf,.dff" hidden></div>
+      <p id="st-a" role="status" aria-live="polite" class="filestat">No file yet.</p></section>
+    <section aria-labelledby="h-fb"><h2 id="h-fb">File B</h2>
+      <div class="drop" id="drop-b" tabindex="0" role="button" aria-describedby="st-b"><strong>Drop a DSD file here</strong> or press Enter to choose (DSF or DFF)<input type="file" accept=".dsf,.dff" hidden></div>
+      <p id="st-b" role="status" aria-live="polite" class="filestat">No file yet.</p></section>
+  </div>
+  <div class="row"><button id="go-files" type="button" class="primary" disabled>Compare the two files</button>
+    <button id="cancel-files" type="button" hidden>Cancel</button></div>
+  <div id="pb-files" hidden><progress max="100" value="0" aria-label="Analysis progress"></progress><p role="status" aria-live="polite" class="ptext"></p></div>
+  <p class="error" role="alert" hidden id="err-files"></p>
+  <div id="out-files" tabindex="-1"></div>
+</div>
+
+<!-- ================= page 3: one file or ISO ================= -->
+<div role="tabpanel" id="page-one" aria-labelledby="tab-one" hidden>
+  <p class="what">Measures the dynamic range and level of one DSD file. The figures are properties of the file.</p>
+  <section aria-labelledby="h-f1"><h2 id="h-f1">The file</h2>
+    <div class="drop" id="drop-1" tabindex="0" role="button" aria-describedby="st-1"><strong>Drop a DSD file here</strong> or press Enter to choose (DSF or DFF)<input type="file" accept=".dsf,.dff" hidden></div>
+    <p id="st-1" role="status" aria-live="polite" class="filestat">No file yet.</p>
+    <p class="hint">SACD ISO images (per track and per album) are not available in this version yet.</p></section>
+  <div class="row"><button id="go-one" type="button" class="primary" disabled>Analyse the file</button>
+    <button id="cancel-one" type="button" hidden>Cancel</button></div>
+  <div id="pb-one" hidden><progress max="100" value="0" aria-label="Analysis progress"></progress><p role="status" aria-live="polite" class="ptext"></p></div>
+  <p class="error" role="alert" hidden id="err-one"></p>
+  <div id="out-one" tabindex="-1"></div>
+</div>
+
+</main>
+<footer><p id="footer" class="hint"></p></footer>
+<script src="/app.js"></script>
+</body>
+</html>

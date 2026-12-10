@@ -175,6 +175,7 @@ To measure a different tool, use `adapter = "cli"` and give its `command`: `{inp
 - [Command line options](docs/options.md) and [suite file](docs/options.md#suite-file).
 - [Use dsd-measure in your project's CI](docs/ci-gate.md): the release gate as a GitHub Actions step.
 - [DSD512 and DSD1024](docs/high-rates.md): one command that judges a modulator at the high DSD rates against fixed limits, for a converter's CI.
+- [Web interface](docs/web-ui.md): `dsd-measure ui`, a local page in the browser to compare converters and to compare or analyse DSD files.
 - [Conclusions](docs/conclusions.md): the rules behind each report's conclusions, with the thresholds and their sources.
 - [Methodology limits](docs/methodology-limits.md): what dsd-measure can and cannot claim today.
 - [Null test](docs/user-guide.md#compare-decoders-on-your-own-music): do two decoders differ on your own DSD file?

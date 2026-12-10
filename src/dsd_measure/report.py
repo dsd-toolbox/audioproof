@@ -863,6 +863,25 @@ def _measured_with_md():
     return f"{_measured_with_safe()}, [github.com/dsd-toolbox/dsd-measure]({PROJECT_URL})."
 
 
+def _plain(o):
+    """JSON form of the NumPy values in a result (arrays become lists, NumPy numbers Python numbers)."""
+    if isinstance(o, np.ndarray):
+        return o.tolist()
+    if isinstance(o, np.generic):
+        return o.item()
+    raise TypeError(f"cannot store {type(o).__name__}")
+
+
+def plot_data(result):
+    """The part of a device's result that its plots are drawn from: metrics, plot arrays, not-run list and notes."""
+    return json.loads(json.dumps({k: result[k] for k in ("metrics", "plots", "not_run", "notes")}, default=_plain))
+
+
+def load_plot_data(path):
+    """A result as ``device_plots`` takes it, from a device folder's ``plot-data.json``."""
+    return json.loads(Path(path).read_text())
+
+
 def write_device_report(outdir, name, result, meta):
     out = Path(outdir)
     (out / "plots").mkdir(parents=True, exist_ok=True)
@@ -892,6 +911,7 @@ def write_device_report(outdir, name, result, meta):
     for _kind, key_, svg, *_ in plots:
         (out / "plots" / f"{key_}.svg").write_text(svg)
     (out / "results.json").write_text(json.dumps({"headline": headline, "conclusions": concl, "device_versions": meta.get("device_versions"), "versions": meta.get("versions"), "metrics": M, "not_run": result["not_run"], "notes": result["notes"]}, indent=1, default=str))
+    (out / "plot-data.json").write_text(json.dumps(plot_data(result)))  # what `load_plot_data` needs to draw this device again, e.g. overlaid with another
     (out / "provenance.json").write_text(json.dumps(meta, indent=1, default=str))
     with open(out / "results.csv", "w", newline="") as f:
         w = csv.writer(f)
