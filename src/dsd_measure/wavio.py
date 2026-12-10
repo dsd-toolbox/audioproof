@@ -54,6 +54,8 @@ def read_wav(path):
         cid, size = buf[pos : pos + 4], struct.unpack("<I", buf[pos + 4 : pos + 8])[0]
         body = buf[pos + 8 : pos + 8 + size]
         if cid == b"fmt ":
+            if len(body) < 16:
+                raise ValueError(f"truncated WAV fmt chunk: {len(body)} bytes, need 16")
             fmt = struct.unpack("<HHIIHH", body[:16])
             if fmt[0] == 0xFFFE and len(body) >= 26:  # WAVE_FORMAT_EXTENSIBLE
                 fmt = (struct.unpack("<H", body[24:26])[0],) + fmt[1:]

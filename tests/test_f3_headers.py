@@ -51,3 +51,11 @@ def test_bad_wav_header(tmp_path, ch, rate):
         wavio.read_wav(p)
     with pytest.raises(ValueError, match="usable"):
         WavTrack(p)
+
+
+def test_short_wav_fmt_chunk(tmp_path):
+    p = tmp_path / "short.wav"
+    body = b"fmt " + struct.pack("<I", 8) + b"\0" * 8
+    p.write_bytes(b"RIFF" + struct.pack("<I", 4 + len(body)) + b"WAVE" + body)
+    with pytest.raises(ValueError, match="truncated"):
+        wavio.read_wav(p)
