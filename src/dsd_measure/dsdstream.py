@@ -15,6 +15,14 @@ import numpy as np
 from .dsf import BLOCK
 
 
+def _unpack(fmt, mm, off):
+    """``struct.unpack`` on ``mm`` at ``off``; a header cut short raises ValueError, not struct.error."""
+    n = struct.calcsize(fmt)
+    if off < 0 or off + n > len(mm):
+        raise ValueError(f"truncated or corrupt header: need {n} bytes at offset {off}, file has {len(mm)}")
+    return struct.unpack(fmt, bytes(mm[off:off + n]))
+
+
 class DsdFile:
     """A DSF or DFF file opened for reading in ranges. ``bits(ch, start, stop)`` gives int8 +1 / -1."""
 
@@ -31,7 +39,7 @@ class DsdFile:
 
     def _open_dsf(self):
         mm = self._mm
-        fmt = struct.unpack("<4sQIIIIIIQI", bytes(mm[28:28 + 48]))
+        fmt = _unpack("<4sQIIIIIIQI", mm, 28)
         self.kind = "dsf"
         self.channels, self.rate, bps, self.samples, self.block = fmt[5], fmt[6], fmt[7], fmt[8], fmt[9]
         if not 1 <= self.channels <= 255 or self.block < 1 or self.rate < 1 or bps not in (1, 8):
@@ -40,28 +48,28 @@ class DsdFile:
         pos = 28 + 52
         if bytes(mm[pos:pos + 4]) != b"data":
             raise ValueError("DSF: missing data chunk")
-        size = struct.unpack("<Q", bytes(mm[pos + 4:pos + 12]))[0] - 12
+        size = _unpack("<Q", mm, pos + 4)[0] - 12
         self._data0 = pos + 12
         self._data_bytes = min(size, len(mm) - self._data0)
 
     def _open_dff(self):
         mm = self._mm
         self.kind = "dff"
-        total = struct.unpack(">Q", bytes(mm[4:12]))[0] + 12
+        total = _unpack(">Q", mm, 4)[0] + 12
         pos, self.channels, self.rate, cmpr, data = 16, None, None, b"DSD ", None
         while pos + 12 <= min(total, len(mm)):
             cid = bytes(mm[pos:pos + 4])
-            size = struct.unpack(">Q", bytes(mm[pos + 4:pos + 12]))[0]
+            size = _unpack(">Q", mm, pos + 4)[0]
             body = pos + 12
             if cid == b"PROP":
                 p, end = body + 4, body + size  # skips the "SND " property type
                 while p + 12 <= end:
                     sid = bytes(mm[p:p + 4])
-                    ssize = struct.unpack(">Q", bytes(mm[p + 4:p + 12]))[0]
+                    ssize = _unpack(">Q", mm, p + 4)[0]
                     if sid == b"FS  ":
-                        self.rate = struct.unpack(">I", bytes(mm[p + 12:p + 16]))[0]
+                        self.rate = _unpack(">I", mm, p + 12)[0]
                     elif sid == b"CHNL":
-                        self.channels = struct.unpack(">H", bytes(mm[p + 12:p + 14]))[0]
+                        self.channels = _unpack(">H", mm, p + 12)[0]
                     elif sid == b"CMPR":
                         cmpr = bytes(mm[p + 12:p + 16])
                     p += 12 + ssize + (ssize & 1)
