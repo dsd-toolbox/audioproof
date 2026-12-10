@@ -145,7 +145,7 @@ systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 nice -n 19 dsd-
 
 ## Soak
 
-Repeats the full profile of the reference chain with four worker processes for 90 minutes (at least two runs; a run that has started is finished) and checks three things: a run that takes longer than `RUN_LIMIT` seconds (default 3600) is a hang, a `dsd-measure` process left after a run ended is a worker leak, and a `results.json` that differs from the first run's is drift. The candidate gate runs it as the job `soak`. The script keeps only the first run's report; `soak-summary.txt` lists each run's exit status, time and process count.
+Repeats the full profile of the reference chain with four worker processes for 90 minutes (at least two runs; a run that has started is finished) and checks three things: a run that takes longer than `RUN_LIMIT` seconds (default 3600) is a hang, a `dsd-measure` process left after a run ended is a worker leak, and a `results.json` that differs from the first run's is drift. It is not part of `candidate-gate / verdict`: the workflow `soak-gate.yml` runs it as the job `soak` on a release-candidate tag, weekly on main and by hand, and the release review reads that run beside the verdict. The script keeps only the first run's report; `soak-summary.txt` lists each run's exit status, time and process count.
 
 <!-- docs-run: skip="release checklist for the maintainer, runs 90 minutes" -->
 ```sh
