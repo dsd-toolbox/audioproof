@@ -8,6 +8,9 @@ Every command of `dsd-measure` and every key of the suite file.
 
 | Command | What it does |
 |---|---|
+| `dsd-measure check TARGET [--profile quick\|full] [-o DIR] [--command TEMPLATE] [--args ARGS] [--class A\|B] [-j N] [--no-cache] [--plan] [-v]` | Guided: check one thing. A converter name (`reference`, a preset, or any name with `--command`) is measured as `quick` measures it; a WAV or DSF file gets the figures `dr` prints. See [Guided commands](#guided-commands) |
+| `dsd-measure compare ITEM ITEM [ITEM ...] [--profile quick\|full] [-o DIR] [-j N] [--no-cache] [--plan] [-v]` | Guided: compare. Converters only: all are measured with the same signals, side by side. A DSF or DFF file and decoders: the null test on that file. WAV or DSF files only: their figures side by side. See [Guided commands](#guided-commands) |
+| `dsd-measure schema [--no-detect]` | Print every setting of `check` and `compare` as JSON, with the converters known by name and whether each is installed, for a front end that builds its forms from it |
 | `dsd-measure run SUITE [-o DIR] [--profile gate\|quick\|full] [--only TEST ...] [-j N] [--no-cache] [--plan] [-v]` | Run a suite file and write the report folder. `--plan` prints what would run and exits; `-v` shows device details; `-j N` sets the number of worker processes and `--no-cache` switches the cache of encoded test signals off (see [Speed](user-guide.md#speed)) |
 | `dsd-measure quick CONVERTER [--command TEMPLATE] [--args ARGS] [--class A\|B] [-o DIR] [--profile P] [-j N] [--no-cache] [--plan] [-v]` | One device, no suite file. `CONVERTER` is a preset (`ffmpeg`, `dsd2pcm`, `sox-dsd`), `reference` (both halves of the reference chain) or any name with `--command`. `--plan` prints what would run and exits |
 | `dsd-measure null FILE [DEVICE ...] [OPTIONS]` | The real-music null test on your own DSF or DFF file, for example `dsd-measure null track.dsf ffmpeg`; see [Null test](#null-test) |
@@ -30,6 +33,22 @@ Tests for `--only`: `reference_floor`, `levels`, `thdn_freq`, `frequency_respons
 | `DSD_MEASURE_CACHE_DIR` | Folder for the cache (an absolute path) instead of `$XDG_CACHE_HOME/dsd-measure` or `~/.cache/dsd-measure` |
 | `DSD_MEASURE_RECORD_PATHS` | `1` records the absolute path of every program and of an imported folder in the report (also `record_paths = true` in `[suite]`). Off by default: a path through the user's home folder in a shared report names the person; the name, the version and the SHA-256 of the executable are recorded either way |
 | `DSD_MEASURE_CACHE_MAX_MB` | Size limit of the cached test signals in MiB (default 4096) |
+
+## Guided commands
+
+`check` and `compare` take what you name and choose the engine for it. They add no measurement of their own: the figures are those of `quick`, `run`, `null` and `dr`, and the report is the same.
+
+| You type | What runs |
+|---|---|
+| `dsd-measure check ffmpeg` | The converter is measured with the synthetic test signals, as by `quick ffmpeg`. `reference` measures both halves of the reference chain; `--command`, `--args` and `--class` are those of `quick` |
+| `dsd-measure check track.wav` | The content analysis of one WAV or DSF file, as by `dr`. With `-o DIR` the figures are also written to `DIR/content.json` |
+| `dsd-measure compare ffmpeg reference` | One run of every converter named, each as a DSD to PCM decoder (class A), with a `comparison` report. An item is `reference` or `reference@RATE` (the built-in decoder, 352800 Hz unless a rate is given), a preset, `PRESET:ARGS` (for example `dsd2pcm:--filter pysacd`) or `NAME=COMMAND` with `{input}` and `{output}` |
+| `dsd-measure compare track.dsf ffmpeg` | The [null test](#null-test) on your DSF or DFF file with its default settings. One decoder is compared with the built-in reference decoder; with two or more, the first is the baseline. The report folder is `null-report` unless `-o` names one |
+| `dsd-measure compare a.wav b.wav` | The content analysis of each file and one table with the difference of every figure from the first file. These are figures of the files, not of a converter |
+
+A name that ends in `.wav`, `.dsf` or `.dff` is read as a file. `--profile` is `quick` or `full` and applies when converters are measured; the `gate` profile, `--only`, the options of the null test and modulators in a comparison stay with `run`, `null` and the suite file. `--plan` prints what would be done and exits.
+
+`dsd-measure schema` prints the settings as JSON: `schema` (the version of this format, 1), `dsd_measure`, and under `verbs` each command with its `summary` and `options`. An option has `name`, `type` (`string`, `integer`, `boolean`, `choice` or `list`), `required`, `positional`, `advanced`, `flags`, `default`, `help` and, for a choice, `choices` with a `value` and a `label` each. `converters` lists `reference` and the presets with `program` and `installed` (whether the program is on `PATH` here); `--no-detect` leaves it out, and the rest is the same on every machine. The command line of `check` and `compare` is built from the same table, and a program can call them with a dict of these names: `dsd_measure.verbs.run("check", {"target": "ffmpeg", "profile": "full"})`. A removed or renamed option raises `schema`; a new option does not.
 
 ## Output of a run and of --plan
 

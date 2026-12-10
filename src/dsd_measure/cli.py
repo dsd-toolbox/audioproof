@@ -1,10 +1,9 @@
-"""Command line: ``dsd-measure run|quick|signals|init|versions``."""
+"""Command line: ``dsd-measure check|compare|run|quick|null|signals|init|versions`` and more."""
 
 import argparse
 import json
 import re
 import sys
-import tempfile
 import tomllib
 from pathlib import Path
 
@@ -146,6 +145,18 @@ def _main(argv=None):
     s.add_argument("--list", action="store_true", help="print the catalogue of test signals and what each is for, then exit")
 
     sub.add_parser("versions", help="print tool versions")
+    from . import verbs
+    examples = {"check": "dsd-measure check ffmpeg measures ffmpeg; dsd-measure check track.dsf reads the figures of a file.",
+                "compare": "dsd-measure compare ffmpeg reference measures both side by side; dsd-measure compare track.dsf ffmpeg "
+                           "compares ffmpeg with the reference decoder on track.dsf."}
+    for verb, example in examples.items():
+        vp = sub.add_parser(verb, help=verbs.OPTIONS[verb]["summary"],
+                            description=f"Guided command: {verbs.OPTIONS[verb]['summary']}. Examples: {example}")
+        verbs.add_arguments(vp, verb)
+    sc = sub.add_parser("schema", help="print the settings of check and compare as JSON (for a front end)",
+                        description="Prints every setting of the check and compare commands (name, type, choices, default, help) and "
+                                    "the converters known by name, with whether each is installed on this machine.")
+    sc.add_argument("--no-detect", action="store_true", help="leave out the list of converters (the rest is the same on every machine)")
     d = sub.add_parser("dr", help="dynamic range, loudness, peaks and clipping of one track (WAV or DSF)",
                        description="Content analysis of the music in one file: DR value, integrated loudness (LUFS), loudness range, "
                                    "sample and true peak, PLR, crest factor and clipped runs. A DSF file is decoded to 44.1 kHz and "
@@ -161,33 +172,11 @@ def _main(argv=None):
                               cache=False if a.no_cache else None)
         return EXIT_TESTS_FAILED if failed else EXIT_OK
     elif a.cmd == "quick":
-        from .adapters import NOT_A_CONVERTER, PRESETS, unknown_name_message
-        from .run import run_suite
-        if a.converter in NOT_A_CONVERTER and not a.command:
-            raise UserError(unknown_name_message(a.converter))
-        if a.converter == "reference":  # both halves of the reference chain
-            devs = [("reference decoder", "A", 'out_rate = 44100'), ("reference modulator", "B", "")]
-            spec = ["[suite]", 'name = "quick: reference chain"', f'profile = "{a.profile}"', f"out = {json.dumps(a.out)}"]
-            for name, k, extra in devs:
-                spec += ["", "[[device]]", f'name = "{name}"', 'adapter = "reference"', f'class = "{k}"']
-                spec += [extra] if extra else []
-        else:
-            if not a.command and a.converter not in PRESETS:
-                raise UserError(unknown_name_message(a.converter))
-            spec = ["[suite]", f'name = {json.dumps("quick: " + a.converter)}', f'profile = "{a.profile}"', f"out = {json.dumps(a.out)}", "", "[[device]]",
-                    f"name = {json.dumps(a.converter)}", f"adapter = {json.dumps('cli' if a.command else a.converter)}",
-                    f'class = "{a.klass}"']
-            if a.command and a.args:
-                raise UserError("--args goes with a preset; with --command, put the arguments in the command itself")
-            if a.command:
-                spec.append(f"command = {json.dumps(a.command)}")
-            elif a.args:
-                spec.append(f"args = {json.dumps(a.args)}")
-        with tempfile.TemporaryDirectory() as d:
-            p = Path(d) / "suite.toml"
-            p.write_text("\n".join(spec) + "\n")
-            _, failed = run_suite(p, a.out, a.profile, plan=a.plan, verbose=a.verbose, source=f"dsd-measure quick {a.converter}",
-                                  jobs=a.jobs, cache=False if a.no_cache else None)
+        from . import verbs
+        spec = verbs.one_device_suite(a.converter, a.command, a.args, a.klass, a.profile, a.out)
+        _, failed = verbs.run_suite_text(spec, a.out, a.profile, plan=a.plan, verbose=a.verbose,
+                                         source=f"dsd-measure quick {a.converter}", jobs=a.jobs,
+                                         cache=False if a.no_cache else None)
         return EXIT_TESTS_FAILED if failed else EXIT_OK
     elif a.cmd == "stimuli":
         from . import stimuli
@@ -264,6 +253,10 @@ def _main(argv=None):
         u = stimcache.usage()
         print(f"{u['directory']}: {u['entries']} test signals, {u['bytes'] / 2**20:.1f} MiB (limit {u['limit_bytes'] / 2**20:.0f} MiB)"
               + ("" if stimcache.enabled() else "; the cache is switched off (DSD_MEASURE_NO_CACHE)"))
+    elif a.cmd in ("check", "compare"):
+        return verbs.run(a.cmd, verbs.from_namespace(a.cmd, a))
+    elif a.cmd == "schema":
+        print(json.dumps(verbs.schema(detect=not a.no_detect), indent=1))
     elif a.cmd == "versions":
         from .run import versions
         print(json.dumps(versions(), indent=1))
