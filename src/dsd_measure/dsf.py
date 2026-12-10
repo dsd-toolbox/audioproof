@@ -47,6 +47,8 @@ def read_dsf(path):
     buf = bytes(mm[: 28 + 52 + 12])
     if buf[:4] != b"DSD ":
         raise ValueError("not a DSF file")
+    if len(buf) < 28 + 52 + 12:
+        raise ValueError("truncated DSF header")
     fmt = struct.unpack("<4sQIIIIIIQI", buf[28:28 + 52 - 4])
     ch, rate, bps, n, block = fmt[5], fmt[6], fmt[7], fmt[8], fmt[9]
     # a header that would divide by zero or make no sense is a bad file, not a crash
@@ -56,6 +58,8 @@ def read_dsf(path):
     if buf[pos : pos + 4] != b"data":
         raise ValueError("missing data chunk")
     size = struct.unpack("<Q", buf[pos + 4 : pos + 12])[0] - 12
+    if size < 0:
+        raise ValueError("corrupt DSF data chunk size")
     raw = mm[pos + 12 : pos + 12 + size]
     per = block * ch
     nblocks = len(raw) // per
