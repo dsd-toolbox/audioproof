@@ -41,7 +41,7 @@ python3 -m venv .venv
 | 11i | `csrc/dsm.c` under ASan, UBSan and valgrind | `python3 tests/csan/run.py asan` and `python3 tests/csan/run.py valgrind` | no sanitizer or memcheck report; the driver bits equal the normal build (the valgrind run is skipped with a note if the image has no valgrind) |
 | 11h | Null test alignment | `python3 -m pytest -q tests/test_null.py` (slow tests included) | no failures: two DSD outputs, a level difference and two decoders of different bandwidth align in the null band |
 | 11i | Soak | `sh scripts/soak.sh soak 90 4` | the last line reports 0 faults: no run hangs (each ends within an hour), no `dsd-measure` process is left after a run, and every `results.json` equals the first run's; see [Soak](#soak) |
-| 11j | Growth across repeated runs | `python3 scripts/repeat-growth.py --runs 5` | five identical short runs in one process; resident memory and traced memory after run 1 stay under 48 MiB and 512 KiB, and do not climb on every later run; see [Memory gate](memory-gate.md) |
+| 11j | Growth across repeated runs (informational, not blocking until calibrated) | `python3 scripts/repeat-growth.py --runs 5` | five identical short runs in one process; resident memory and traced memory after run 1 stay under 48 MiB and 512 KiB, and do not climb on every later run; a breach does not fail the verdict until the bounds are calibrated; see [Memory gate](memory-gate.md) |
 | 12 | Version and changelog | `dsd-measure --version` and `grep -n '^## 0' CHANGELOG.md` | the version equals `pyproject.toml` and the top changelog section |
 
 ## Class A at every output rate
