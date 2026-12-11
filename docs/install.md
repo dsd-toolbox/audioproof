@@ -17,6 +17,12 @@ dsd-measure --version
 
 On Debian or Ubuntu use `sudo apt install -y build-essential git python3-pip pipx`. To work on the code, clone the repository and run `python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'`.
 
+### Prebuilt wheels (Linux)
+
+A platform wheel for Linux x86-64 or aarch64 (`dsd_measure-VERSION-py3-none-manylinux_2_28_x86_64.whl`, or `..._aarch64.whl`) carries the C core already compiled, so no compiler is needed. It works with every Python 3.11 or later. The core is built with the same flags as the first-use build and the same source, so the bits are identical; its file name holds a hash of the source and flags, and a core with another name is ignored and compiled again. Install with `pip install` on the wheel file. Without a wheel for your system, nothing changes: the core is built the first time it is used.
+
+A maintainer builds the wheels with `scripts/build-wheel.sh` in a `manylinux_2_28` container, and `scripts/check-wheel.sh` installs one without a compiler and checks it; the `wheels` workflow does both. macOS and Windows wheels are not part of this.
+
 ## macOS
 
 These steps are for a Mac with Apple Silicon (M1 or later). Open the Terminal app (press Command and Space, type Terminal, press Return). Step 1 installs [Homebrew](https://brew.sh); it asks for your Mac password, may offer to install the Xcode command line tools (click Install; they provide git and the C compiler), and may take several minutes.

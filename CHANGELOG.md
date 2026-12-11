@@ -6,6 +6,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Added
 
+- Prebuilt C core: `DSD_MEASURE_PREBUILT=1` builds a platform wheel for Linux x86-64 or aarch64 (`scripts/build-wheel.sh`) that ships the compiled core, so no compiler is needed on first use; without a wheel the core is built on first use as before. The `wheels` workflow builds and checks both ([Install](docs/install.md#prebuilt-wheels-linux)). Refs the twin of the macOS and Windows part, which stays open.
 - `scripts/soak.sh` and a `soak` job in the candidate gate (and an extra weekly or by-hand run, `soak-gate.yml`): repeated full-profile runs with parallel workers inside a time cap, checking for hangs, worker leaks and result drift ([release test plan](docs/release-test-plan.md#soak)).
 - `scripts/fuzz_readers.py`: a time-boxed mutation fuzz of the DSF, DSDIFF and WAV readers, run by the candidate gate (plan row 11j; advisory, not in the verdict yet).
 

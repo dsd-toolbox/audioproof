@@ -318,3 +318,29 @@ def test_reports_without_notes_have_no_notes_section(tmp_path):
     assert "Notes" not in (tmp_path / "index.html").read_text()
 
 
+
+
+# ------------------------------------------------------------------ prebuilt core of a platform wheel
+
+
+def test_a_prebuilt_core_is_used_only_when_its_name_matches(tmp_path, monkeypatch):
+    import shutil
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    monkeypatch.setattr(encode, "__file__", str(pkg / "encode.py"))
+    real = Path(__import__("dsd_measure").__file__).parent / "csrc"
+    (pkg / "csrc").mkdir()
+    shutil.copy(real / "dsm.c", pkg / "csrc" / "dsm.c")
+    assert encode._prebuilt_lib() is None
+    pre = pkg / "_prebuilt"
+    pre.mkdir()
+    (pre / "dsm_0000000000000000.so").write_bytes(b"stale")
+    assert encode._prebuilt_lib() is None  # another source or flags: not picked
+    good = pre / f"dsm_{encode.core_tag()}.so"
+    good.write_bytes(b"x")
+    os.chmod(good, 0o755)
+    assert encode._prebuilt_lib() == good
+    os.chmod(good, 0o775)
+    assert encode._prebuilt_lib() is None  # writable by the group
+    os.chmod(good, 0o755)
+    assert encode._build_lib() == good
