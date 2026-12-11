@@ -8,7 +8,6 @@ does; ``--noise-dbfs`` adds seeded white noise (a decoder that got worse); ``--t
 
 import argparse
 import sys
-from pathlib import Path
 
 import numpy as np
 
@@ -29,9 +28,16 @@ ap.add_argument("--noise-dbfs", type=float, help="add white noise of this rms le
 a = ap.parse_args()
 
 if a.fail_after is not None:
-    st = Path(a.state)
-    n = int(st.read_text()) if st.exists() else 0
-    st.write_text(str(n + 1))
+    import fcntl
+
+    # read-increment-write under a lock: parallel calls must not both see the same count
+    with open(a.state, "a+") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        f.seek(0)
+        n = int(f.read() or 0)
+        f.seek(0)
+        f.truncate()
+        f.write(str(n + 1))
     if n >= a.fail_after:
         print("stubtool: simulated failure on a later call", file=sys.stderr)
         sys.exit(1)
