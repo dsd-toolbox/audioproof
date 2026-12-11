@@ -61,8 +61,10 @@ def test_heap_growth_past_the_bound_fails(rg, monkeypatch, capsys):
 
 
 def test_growth_at_the_bound_passes(rg, monkeypatch):
-    feed(monkeypatch, rg, [100 * MIB, 100 * MIB, 148 * MIB], [0, 0, 512 * 1024])
-    assert rg.main(["--runs", "3"]) == 0
+    # exactly at both bounds after run 1, then level: the bound itself passes (a rise on the last run alone would
+    # also trip the steady-climb rule, which is tested separately)
+    feed(monkeypatch, rg, [100 * MIB, 148 * MIB, 148 * MIB, 148 * MIB], [0, 512 * 1024, 512 * 1024, 512 * 1024])
+    assert rg.main(["--runs", "4"]) == 0
 
 
 def test_warm_up_growth_is_not_counted(rg, monkeypatch):
