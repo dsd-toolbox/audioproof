@@ -27,7 +27,14 @@ $py -c 'import numpy; numpy.show_config()' | grep -i -A8 "simd" || true
 
 case $mode in
   pr | full)
-    $py -m dsd_measure stimuli --check stimuli.sha256 || { echo "PCM signals differ from the x86-64 table (a DSD-only difference is reported, see docs/reproduce.md)"; exit 1; }
+    # The 39 informational DSD lines would push the lines that fail the check out of the log's tail: print those last.
+    if ! $py -m dsd_measure stimuli --check stimuli.sha256 > /tmp/stimuli-check.txt 2>&1; then
+      cat /tmp/stimuli-check.txt
+      echo "--- the lines that fail the check (a DSD-only difference is reported and passes, see docs/reproduce.md) ---"
+      grep -v -e "informational" -e "^making the class" /tmp/stimuli-check.txt || true
+      exit 1
+    fi
+    cat /tmp/stimuli-check.txt
     $py -m pytest -q -m "not slow" tests
     if [ "$mode" = full ]; then
       $py -m pytest -q -m slow tests
