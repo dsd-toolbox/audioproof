@@ -1,7 +1,7 @@
 # dsd-measure stimuli.sha256
-# dsd-measure: 0.1.3
+# dsd-measure: 0.1.4
 # reference-chain: 2
-# python: 3.15.2
+# python: 3.12.15
 # numpy: 2.5.5
 # scipy: 1.18.1
 # machine: x86_64
@@ -51,6 +51,10 @@ db72e865040b6fdfbad5afead2d581066bd382b0f3e1c4724fa473f8fdaf9965  B/crosstalk_10
 e92aa2e88977d6c9a2e6e66cbd8f42a32faa247474165230b33ccdae7e5549fd  B/crosstalk_1000_l.wav
 bf66ac419f6c046616b30fb79676976ec7701d69440c4caad4b0f39d8dc95a8a  B/crosstalk_1000_r.wav
 6f64302e3b9440f089999f67ad0e56f176c9d8d054c9c3dcefbebc07861625a4  B/fr.wav
+d90671e7bb4fcbe8a56f61c971d1e604c8b489b9eef51cbec30a6dfd4e8d2094  B/image_35280.wav
+ef7627ff7d01be932093fb94ea550c49a527bb42a001e2a769ee22055e03a730  B/image_39689.wav
+bd7e24190d8a240d0dd5ce6a0b983a5dfb5be68bfcf643d7b401f6a830147d9b  B/image_41894.wav
+e0ef7ada310c29c585a661e238cc95d1794608420d6e9f9474616a4ce7520ab9  B/image_43659.wav
 432dc9f965c26e678ae999bf35d4f937ccab1219b2852b14c5ab416814b377b8  B/imd_ccif.wav
 2da75f586aca38e036477ff2f597e1931a635e53daf8749e2d9723e47cd7b97d  B/imd_ccif_10000.wav
 37f18ac1242c162f81cff0b7f36ef16a47f5a9f3da5b002dc6df8e734112668b  B/imd_ccif_12000.wav
