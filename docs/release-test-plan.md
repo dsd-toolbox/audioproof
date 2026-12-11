@@ -36,6 +36,7 @@ python3 -m venv .venv
 | 11c | A delayed device | see [Other device conditions](#other-device-conditions) | filter type, ringing, step overshoot and overload recovery equal the aligned device's; polarity right for an inverted one |
 | 11d | Cache, jobs and the gate | see [Cache, jobs and the gate](#cache-jobs-and-the-gate) | the first run, the cached run and the serial run without the cache write the same `results.json` (`cmp` prints nothing) and the gate prints `PASS` |
 | 11e | Repeatability, when `encode.py`, `decode.py` or `csrc` changed | `sh scripts/repeatability/run.sh ensemble 12 4` | the last lines report no figure with p < 0.001 and about as many with p < 0.01 as chance gives (the count is printed beside it); see [Repeatability](accuracy.md#repeatability) |
+| 11j | Reader fuzz (advisory) | `python3 scripts/fuzz_readers.py --seconds 1200 --seed 1` | no finding: truncated, corrupt or oversized-header DSF, DSDIFF and WAV files raise `ValueError` (the tool's own errors) and never hang or allocate without bound; each finding is filed as its own issue. The job is not in the candidate verdict until it passes at seed 1 for the full 1200 s |
 | 11f | Gate action | `python3 -m pytest -q tests/test_ci_gate.py`, then the `gate-selftest` workflow on the release pull request | the tests pass; on the pull request both runners report the same-decoder case as pass and the noisier candidate as fail |
 | 11g | Full profile at DSD256 in bounded memory | see [Full profile at DSD256](#full-profile-at-dsd256) | the run exits 0 under the 4 GiB limit |
 | 11i | `csrc/dsm.c` under ASan, UBSan and valgrind | `python3 tests/csan/run.py asan` and `python3 tests/csan/run.py valgrind` | no sanitizer or memcheck report; the driver bits equal the normal build (the valgrind run is skipped with a note if the image has no valgrind) |
@@ -147,7 +148,7 @@ systemd-run --user --scope -q -p MemoryMax=4G -p MemorySwapMax=0 nice -n 19 dsd-
 
 ## Soak
 
-Repeats the full profile of the reference chain with four worker processes for 90 minutes (at least two runs; a run that has started is finished) and checks three things: a run that takes longer than `RUN_LIMIT` seconds (default 3600) is a hang, a `dsd-measure` process left after a run ended is a worker leak, and a `results.json` that differs from the first run's is drift. The candidate gate runs it as the job `soak`. The script keeps only the first run's report; `soak-summary.txt` lists each run's exit status, time and process count.
+Repeats the full profile of the reference chain with four worker processes for 90 minutes (at least two runs; a run that has started is finished) and checks three things: a run that takes longer than `RUN_LIMIT` seconds (default 3600) is a hang, a `dsd-measure` process left after a run ended is a worker leak, and a `results.json` that differs from the first run's is drift. The candidate gate runs it as the job `soak`, a need of `candidate-gate / verdict`; the workflow `soak-gate.yml` runs the same job weekly on main and by hand as an extra check. The script keeps only the first run's report; `soak-summary.txt` lists each run's exit status, time and process count.
 
 <!-- docs-run: skip="release checklist for the maintainer, runs 90 minutes" -->
 ```sh
