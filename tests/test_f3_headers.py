@@ -53,6 +53,13 @@ def test_bad_wav_header(tmp_path, ch, rate):
         WavTrack(p)
 
 
+def test_read_dsf_short_header_is_valueerror(tmp_path):
+    for n in (4, 30, 80, 91):
+        p = tmp_path / f"s{n}.dsf"
+        p.write_bytes((b"DSD " + b"\x00" * 100)[:n])
+        with pytest.raises(ValueError):
+            dsf.read_dsf(str(p))
+
 def test_short_wav_fmt_chunk(tmp_path):
     p = tmp_path / "short.wav"
     body = b"fmt " + struct.pack("<I", 8) + b"\0" * 8
