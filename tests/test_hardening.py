@@ -328,14 +328,14 @@ def test_a_prebuilt_core_is_used_only_when_its_name_matches(tmp_path, monkeypatc
     pkg = tmp_path / "pkg"
     pkg.mkdir()
     monkeypatch.setattr(encode, "__file__", str(pkg / "encode.py"))
+    real = Path(__import__("dsd_measure").__file__).parent / "csrc"
+    (pkg / "csrc").mkdir()
+    shutil.copy(real / "dsm.c", pkg / "csrc" / "dsm.c")
     assert encode._prebuilt_lib() is None
     pre = pkg / "_prebuilt"
     pre.mkdir()
     (pre / "dsm_0000000000000000.so").write_bytes(b"stale")
     assert encode._prebuilt_lib() is None  # another source or flags: not picked
-    real = Path(__import__("dsd_measure").__file__).parent / "csrc"
-    (pkg / "csrc").mkdir()
-    shutil.copy(real / "dsm.c", pkg / "csrc" / "dsm.c")
     good = pre / f"dsm_{encode.core_tag()}.so"
     good.write_bytes(b"x")
     os.chmod(good, 0o755)
