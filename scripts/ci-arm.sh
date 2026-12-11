@@ -10,9 +10,9 @@ cd "$(dirname "$0")/.."
 # CI_ARM_ANY_ARCH=1 lets the script itself be tried on another machine (a check of the script, not an ARM result).
 [ "$(uname -m)" = aarch64 ] || [ "${CI_ARM_ANY_ARCH:-}" = 1 ] || { echo "::error::this leg is for aarch64, this machine is $(uname -m)"; exit 1; }
 
-if ! command -v cc >/dev/null 2>&1 || ! python3 -c 'import venv' 2>/dev/null; then
-  if command -v dnf >/dev/null 2>&1; then dnf -y -q install --setopt=install_weak_deps=False gcc python3 python3-pip python3-devel git
-  elif command -v apt-get >/dev/null 2>&1; then apt-get update -q && apt-get install -y -q --no-install-recommends gcc libc6-dev python3 python3-venv python3-pip git
+if ! command -v cc >/dev/null 2>&1 || ! command -v pgrep >/dev/null 2>&1 || ! python3 -c 'import venv' 2>/dev/null; then
+  if command -v dnf >/dev/null 2>&1; then dnf -y -q install --setopt=install_weak_deps=False gcc python3 python3-pip python3-devel git procps-ng
+  elif command -v apt-get >/dev/null 2>&1; then apt-get update -q && apt-get install -y -q --no-install-recommends gcc libc6-dev python3 python3-venv python3-pip git procps
   else echo "::error::no dnf or apt-get in this userland"; exit 1; fi
 fi
 venv=${VENV:-/tmp/arm-venv}
@@ -28,7 +28,7 @@ $py -c 'import numpy; numpy.show_config()' | grep -i -A8 "simd" || true
 case $mode in
   pr | full)
     # The 39 informational DSD lines would push the lines that fail the check out of the log's tail: print those last.
-    if ! $py -m dsd_measure stimuli --check stimuli.sha256 > /tmp/stimuli-check.txt 2>&1; then
+    if ! "$venv/bin/dsd-measure" stimuli --check stimuli.sha256 > /tmp/stimuli-check.txt 2>&1; then
       cat /tmp/stimuli-check.txt
       echo "--- the lines that fail the check (a DSD-only difference is reported and passes, see docs/reproduce.md) ---"
       grep -v -e "informational" -e "^making the class" /tmp/stimuli-check.txt || true
@@ -39,9 +39,9 @@ case $mode in
     if [ "$mode" = full ]; then
       $py -m pytest -q -m slow tests
       out=$(mktemp -d)
-      $py -m dsd_measure run examples/suites/ref.toml --profile full -o "$out"
+      "$venv/bin/dsd-measure" run examples/suites/ref.toml --profile full -o "$out"
       for d in reference-decoder reference-modulator; do
-        $py -m dsd_measure gate "examples/reference-chain/$d" "$out/$d"
+        "$venv/bin/dsd-measure" gate "examples/reference-chain/$d" "$out/$d"
       done
     fi ;;
   simd)
