@@ -28,7 +28,7 @@ One slot, 6 cores and 7 GiB: the legs run one at a time. "Needs" is what must ex
 
 | Leg | Where | When | Blocks a release | Needs |
 |---|---|---|---|---|
-| `arm-pr`: lock install, signals check, fast tests, SIMD against scalar, on Fedora 43 (glibc 2.42, Python 3.14) | container on the board | nightly, by hand | no: ARM follows the other platforms (owner, 11 Dec 2026) | runner `lab-arm64`, rootless Podman for the test account, repository variable `LAB_ARM64=yes` |
+| `arm-pr`: lock install, signals check, fast tests, SIMD against scalar, on Fedora 43 (glibc 2.42, Python 3.14) | container on the board | nightly, by hand | no: ARM follows the other platforms (owner, 11 Dec 2026) | runner `lab-arm64`, support for `container:` jobs (the legs run in their userland image), repository variable `LAB_ARM64=yes` |
 | `arm-wide`, first row: as above plus the slow tests and the full reference-chain report against the x86-64 one | container on the board | nightly, by hand | no, for the same reason | same |
 | `arm-wide`, other rows: Debian 12 (glibc 2.36, Python 3.11), Debian 13 (Python 3.13), Ubuntu 24.04 (Python 3.12), CentOS Stream 10 (Python 3.12): lock install, signals, fast tests | containers on the board | nightly | no (reported) | same |
 | Kernels 5.14 to 7.3 under KVM (the board's guest images) | VM, one at a time, 2 GiB | not planned as a leg | no | a guest image with Python and a compiler, and a way to start it from a job; the tests do not depend on the kernel, so this is the last item |
