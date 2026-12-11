@@ -12,7 +12,6 @@ This is a *reference*, not a product: it is meant to be stable and reproducible.
 """
 
 import ctypes
-import hashlib
 import os
 import stat
 import subprocess
@@ -23,6 +22,8 @@ from pathlib import Path
 
 import numpy as np
 from scipy import signal
+
+from . import _core
 
 DSD_BASE = 44100 * 64  # DSD64
 
@@ -95,7 +96,7 @@ LADDERS = {
 OVERLOAD_LIMIT = 2.0  # stable loops keep |w| near 1 (largest seen about 1.2 at 0 dB SACD)
 
 
-CFLAGS = ["-O2", "-shared", "-fPIC", "-ffp-contract=off"]
+CFLAGS = list(_core.CFLAGS)
 
 
 class UnsafeCacheError(RuntimeError):
@@ -141,10 +142,34 @@ def _private_dir(d):
     return d
 
 
+def core_tag():
+    """Names the C core: a hash of ``csrc/dsm.c`` and the compiler flags."""
+    return _core.tag(Path(__file__).with_name("csrc") / "dsm.c", CFLAGS)
+
+
+def _prebuilt_lib():
+    """The core a platform wheel ships (``_prebuilt/dsm_<tag>.so``), or None.
+
+    The file name carries the hash of the source and flags it was built from, so a stale or foreign
+    file is never picked. It sits in the installed package, which only its owner may write; a
+    symbolic link or a file others can write is not used.
+    """
+    p = Path(__file__).with_name("_prebuilt") / f"dsm_{core_tag()}.so"
+    try:
+        st = os.lstat(p)
+    except OSError:
+        return None
+    if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o022:
+        return None
+    return p
+
+
 def _build_lib(cache=None):
-    """Compile ``csrc/dsm.c`` into the private cache (atomic rename) and return the library path."""
+    """Return the prebuilt core of a platform wheel, else compile ``csrc/dsm.c`` into the private cache (atomic rename)."""
+    if cache is None and (pre := _prebuilt_lib()) is not None:
+        return pre
     src = Path(__file__).with_name("csrc") / "dsm.c"
-    tag = hashlib.sha256(src.read_bytes() + " ".join(CFLAGS).encode()).hexdigest()[:16]
+    tag = core_tag()
     d = _private_dir(Path(cache) if cache else _cache_dir())
     out = d / f"dsm_{tag}.so"
     if out.exists() or out.is_symlink():
