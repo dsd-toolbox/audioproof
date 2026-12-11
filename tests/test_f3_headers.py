@@ -60,6 +60,14 @@ def test_read_dsf_short_header_is_valueerror(tmp_path):
         with pytest.raises(ValueError):
             dsf.read_dsf(str(p))
 
+def test_short_wav_fmt_chunk(tmp_path):
+    p = tmp_path / "short.wav"
+    body = b"fmt " + struct.pack("<I", 8) + b"\0" * 8
+    p.write_bytes(b"RIFF" + struct.pack("<I", 4 + len(body)) + b"WAVE" + body)
+    with pytest.raises(ValueError, match="truncated"):
+        wavio.read_wav(p)
+
+
 def test_short_headers_raise_valueerror(tmp_path):
     import pytest
     for name, data in (("a.dsf", b"DSD " + b"\0" * 20), ("b.dsf", b"DSD " + b"\0" * 60),
