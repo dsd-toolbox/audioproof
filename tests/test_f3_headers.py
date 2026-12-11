@@ -51,3 +51,13 @@ def test_bad_wav_header(tmp_path, ch, rate):
         wavio.read_wav(p)
     with pytest.raises(ValueError, match="usable"):
         WavTrack(p)
+
+
+def test_short_headers_raise_valueerror(tmp_path):
+    import pytest
+    for name, data in (("a.dsf", b"DSD " + b"\0" * 20), ("b.dsf", b"DSD " + b"\0" * 60),
+                       ("c.dff", b"FRM8" + b"\0" * 3), ("d.dff", b"FRM8" + b"\0" * 8 + b"DSD " + b"\0" * 4 + b"PROP")):
+        p = tmp_path / name
+        p.write_bytes(data)
+        with pytest.raises(ValueError):
+            DsdFile(p)

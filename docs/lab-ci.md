@@ -6,7 +6,7 @@ The release test plan and the per-change checks also run on the maintainer's own
 
 | Workflow | When | What |
 |---|---|---|
-| `ci.yml` | every push and pull request | ruff and the whole test suite on Python 3.11 to 3.14, the Linux gate self-test, zizmor on `.github`, the offline docs checks |
+| `ci.yml` | every push and pull request | ruff and the test suite on Python 3.11 to 3.14 (a pull request runs the tests marked `slow` on 3.14 only, a push to `main` on all four), the Linux gate self-test, zizmor on `.github`, the offline docs checks |
 | `arm64.yml` | pull requests that touch code, nightly, by hand | the aarch64 legs of the [ARM test plan](arm-test-plan.md); skipped with a notice until a runner with the label `lab-arm64` exists and the repository variable `LAB_ARM64` is `yes` |
 | `candidate-gate.yml` | tags `v*-rc*`, or by hand with a ref | one job per row of the [release test plan](release-test-plan.md), then `candidate-gate / verdict` |
 
