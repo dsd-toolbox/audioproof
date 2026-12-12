@@ -97,8 +97,9 @@ def _write_aiff(path, x, fs, bits=16, comp=None):
     q = np.round(x.T * (1 << (bits - 1))).astype(np.int64).clip(-(1 << (bits - 1)), (1 << (bits - 1)) - 1)
     order = "little" if comp == b"sowt" else "big"
     raw = b"".join(int(v).to_bytes(width, order, signed=True) for v in q.reshape(-1))
-    mant = int(fs * 2.0 ** (63 - 14))  # 80-bit extended for fs in [2**14, 2**15); exponent 16383 + 14
-    ext = struct.pack(">HQ", 16383 + 14, mant)
+    e = fs.bit_length() - 1  # 80-bit extended: fs = mant * 2**(e - 63)
+    mant = fs << (63 - e)
+    ext = struct.pack(">HQ", 16383 + e, mant)
     comm = struct.pack(">HIH", ch, n, bits) + ext + ((comp + b"\x0enot compressed\x00") if comp else b"")
     body = (b"AIFC" if comp else b"AIFF") + b"COMM" + struct.pack(">I", len(comm)) + comm
     body += b"SSND" + struct.pack(">III", 8 + len(raw), 0, 0) + raw
