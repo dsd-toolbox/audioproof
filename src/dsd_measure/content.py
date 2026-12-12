@@ -33,7 +33,7 @@ def _db(x):
 # ---------------------------------------------------------------- reading
 
 def load(path):
-    """Return (pcm[channels, samples] float64, rate, info dict). DSF is decoded to 44.1 kHz in 0..20 kHz."""
+    """Return (pcm[channels, samples] float64, rate, info dict). DSF and DFF are decoded to 44.1 kHz in 0..20 kHz."""
     p = Path(path)
     ext = p.suffix.lower()
     if not p.is_file():
@@ -45,30 +45,39 @@ def load(path):
         except ValueError as e:
             raise UserError(f"{path}: {e}") from e
         return data, int(fs), {"format": "WAV", "level_reference": "0 dBFS = full-scale PCM"}
-    if ext == ".dsf":
-        from . import decode
-        from .dsf import read_dsf
+    if ext in (".aiff", ".aif", ".aifc"):
+        from .aiffio import read_aiff
         try:
-            bits, rate = read_dsf(p)
+            data, fs = read_aiff(p)
+        except ValueError as e:
+            raise UserError(f"{path}: {e}") from e
+        return data, int(fs), {"format": "AIFF", "level_reference": "0 dBFS = full-scale PCM"}
+    if ext in (".dsf", ".dff"):
+        from . import decode
+        from .dsdstream import DsdFile
+        try:
+            f = DsdFile(p)
+            rate = f.rate
+            bits = [f.bits(c, 0, f.samples) for c in range(f.channels)]
         except ValueError as e:
             raise UserError(f"{path}: {e}") from e
         pcm = np.vstack([decode.decode(b, rate, DSD_PCM_RATE, DSD_BAND_HZ) for b in bits])
         info = {
-            "format": f"DSF {rate} Hz",
+            "format": f"{ext[1:].upper()} {rate} Hz",
             "decoder": "dsd-measure reference decoder",
             "decoder_filter": decode.total_taps_report(rate, DSD_PCM_RATE),
             "band": f"0-{DSD_BAND_HZ:g} Hz, output {DSD_PCM_RATE} Hz",
             "level_reference": "0 dB = full-scale DSD (all bits one), decoded value 1.0 = 0 dBFS",
         }
         return pcm, DSD_PCM_RATE, info
-    raise UserError(f"{path}: file type {ext or '(none)'} is not supported yet (WAV and DSF are)")
+    raise UserError(f"{path}: file type {ext or '(none)'} is not supported yet (WAV, AIFF, DSF and DFF are; FLAC is not)")
 
 
 # ---------------------------------------------------------------- DR
 
 def dr_channel(x, fs):
     """DR of one channel in dB, or None when the track is shorter than two blocks."""
-    n = int(round(DR_BLOCK_S * fs))
+    n = round(DR_BLOCK_S * fs)
     nb = len(x) // n
     if nb < 2:
         return None

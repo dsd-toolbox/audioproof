@@ -87,3 +87,58 @@ def test_unsupported_and_missing(tmp_path):
     f.write_bytes(b"x")
     with pytest.raises(UserError):
         content.load(f)
+
+
+def _write_aiff(path, x, fs, bits=16, comp=None):
+    """A small AIFF (comp None) or AIFF-C writer for the tests: x is channels x samples in -1..1."""
+    import struct
+    ch, n = x.shape
+    width = bits // 8
+    q = np.round(x.T * (1 << (bits - 1))).astype(np.int64).clip(-(1 << (bits - 1)), (1 << (bits - 1)) - 1)
+    order = "little" if comp == b"sowt" else "big"
+    raw = b"".join(int(v).to_bytes(width, order, signed=True) for v in q.reshape(-1))
+    e = fs.bit_length() - 1  # 80-bit extended: fs = mant * 2**(e - 63)
+    mant = fs << (63 - e)
+    ext = struct.pack(">HQ", 16383 + e, mant)
+    comm = struct.pack(">HIH", ch, n, bits) + ext + ((comp + b"\x0enot compressed\x00") if comp else b"")
+    body = (b"AIFC" if comp else b"AIFF") + b"COMM" + struct.pack(">I", len(comm)) + comm
+    body += b"SSND" + struct.pack(">III", 8 + len(raw), 0, 0) + raw
+    path.write_bytes(b"FORM" + struct.pack(">I", len(body)) + body)
+
+
+@pytest.mark.parametrize("bits,comp,ext", [(16, None, ".aiff"), (24, None, ".aif"), (16, b"sowt", ".aifc")])
+def test_aiff_matches_wav(tmp_path, bits, comp, ext):
+    x = np.vstack([sine(-12, 5, fs=FS), sine(-18, 5, f=440.0, fs=FS)])
+    a = tmp_path / f"t{ext}"
+    _write_aiff(a, x, 32768, bits, comp)  # 32768 Hz keeps the 80-bit rate helper exact
+    data, fs, info = content.load(a)
+    assert fs == 32768 and info["format"] == "AIFF"
+    assert data.shape == x.shape
+    assert np.max(np.abs(data - x)) < 2.0 ** -(bits - 2)
+
+
+def test_aiff_bad_file(tmp_path):
+    f = tmp_path / "bad.aiff"
+    f.write_bytes(b"FORM\0\0\0\4AIFF")
+    with pytest.raises(UserError):
+        content.load(f)
+
+
+def test_dff_reads_like_dsf(tmp_path):
+    from dsd_measure.dsf import write_dff, write_dsf
+    rng = np.random.default_rng(1)
+    bits = np.where(rng.random((2, 2822400 // 4)) > 0.5, 1, -1).astype(np.int8)
+    write_dsf(tmp_path / "t.dsf", bits, 2822400)
+    write_dff(tmp_path / "t.dff", bits, 2822400)
+    a, fa, ia = content.load(tmp_path / "t.dsf")
+    b, fb, ib = content.load(tmp_path / "t.dff")
+    assert fa == fb == 44100 and a.shape == b.shape
+    assert np.array_equal(a, b)
+    assert ia["format"].startswith("DSF") and ib["format"] == "DFF 2822400 Hz"
+
+
+def test_flac_is_named_as_unsupported(tmp_path):
+    f = tmp_path / "a.flac"
+    f.write_bytes(b"fLaC")
+    with pytest.raises(UserError, match="FLAC"):
+        content.load(f)
