@@ -220,6 +220,35 @@ def analyse(path):
     return res
 
 
+AUDIO_SUFFIXES = (".wav", ".aif", ".aiff", ".aifc", ".dsf", ".dff")
+
+
+def analyse_album(folder):
+    """Analyse every audio file directly in ``folder`` (sorted by name); add the album DR.
+
+    Album DR is the mean of the rounded track DR values, rounded half up; tracks too short for a
+    DR value are listed but left out of the mean.
+    """
+    d = Path(folder)
+    files = sorted(p for p in d.iterdir() if p.is_file() and p.suffix.lower() in AUDIO_SUFFIXES)
+    if not files:
+        raise UserError(f"{folder}: no WAV, AIFF, DSF or DFF files in this folder")
+    tracks = [analyse(p) for p in files]
+    drs = [t["dr"] for t in tracks if t["dr"] is not None]
+    album = int(math.floor(sum(int(v) for v in drs) / len(drs) + 0.5)) if drs else None
+    return {"album": d.name, "tracks": tracks, "album_dr": album, "tracks_with_dr": len(drs)}
+
+
+def format_album_report(r):
+    lines = [f"{r['album']}: {len(r['tracks'])} tracks", "  #  DR   LUFS    true peak  file"]
+    for i, t in enumerate(r["tracks"], 1):
+        lu = "n/a" if t["integrated_lufs"] is None else f"{t['integrated_lufs']:.1f}"
+        tp = "n/a" if t["true_peak_dbtp"] is None else f"{t['true_peak_dbtp']:.1f}"
+        lines.append(f" {i:>2}  {_fmt(t['dr']):>3} {lu:>6} {tp:>9}    {t['file']}")
+    lines.append(f"  album DR {_fmt(r['album_dr'])} (mean of {r['tracks_with_dr']} rounded track values)")
+    return "\n".join(lines)
+
+
 def _r(v):
     return None if v is None or math.isinf(v) else round(v, 2)
 

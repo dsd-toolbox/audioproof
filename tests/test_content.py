@@ -142,3 +142,22 @@ def test_flac_is_named_as_unsupported(tmp_path):
     f.write_bytes(b"fLaC")
     with pytest.raises(UserError, match="FLAC"):
         content.load(f)
+
+
+def test_album_folder(tmp_path, capsys):
+    for name, db in (("02.wav", -20), ("01.wav", -6)):
+        x = sine(db, 8)
+        x[::FS] *= 0.5
+        write_wav(tmp_path / name, np.vstack([x, x]), FS)
+    (tmp_path / "notes.txt").write_text("x")
+    r = content.analyse_album(tmp_path)
+    assert [t["file"] for t in r["tracks"]] == ["01.wav", "02.wav"]
+    drs = [t["dr"] for t in r["tracks"]]
+    assert r["album_dr"] == int(math.floor(sum(drs) / 2 + 0.5))
+    assert main(["dr", str(tmp_path)]) == 0
+    assert "album DR" in capsys.readouterr().out
+
+
+def test_album_folder_without_audio(tmp_path):
+    with pytest.raises(UserError):
+        content.analyse_album(tmp_path)
