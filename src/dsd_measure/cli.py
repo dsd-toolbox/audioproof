@@ -191,11 +191,11 @@ def _main(argv=None):
                         description="Prints every setting of the check and compare commands (name, type, choices, default, help) and "
                                     "the converters known by name, with whether each is installed on this machine.")
     sc.add_argument("--no-detect", action="store_true", help="leave out the list of converters (the rest is the same on every machine)")
-    d = sub.add_parser("dr", help="dynamic range, loudness, peaks and clipping of one track (WAV or DSF)",
+    d = sub.add_parser("dr", help="dynamic range, loudness, peaks and clipping of one track (WAV, AIFF, DSF or DFF)",
                        description="Content analysis of the music in one file: DR value, integrated loudness (LUFS), loudness range, "
                                    "sample and true peak, PLR, crest factor and clipped runs. A DSF file is decoded to 44.1 kHz and "
                                    "measured in 0-20 kHz. Example: dsd-measure dr track.wav")
-    d.add_argument("file", help="a WAV or DSF file")
+    d.add_argument("file", help="a WAV, AIFF, DSF or DFF file")
     d.add_argument("--json", dest="json_out", help="also write the figures to this file")
 
     a = ap.parse_args(argv)

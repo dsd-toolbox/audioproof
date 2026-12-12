@@ -53,7 +53,7 @@ OPTIONS = {
         "options": [
             {"name": "target", "type": "string", "positional": True, "required": True,
              "help": "what to check: 'reference', a converter preset (ffmpeg, dsd2pcm, sox-dsd), any name with --command, "
-                     "or a WAV or DSF file"},
+                     "or a WAV, AIFF, DSF or DFF file"},
             _PROFILE,
             _OUT,
             {"name": "command", "type": "string", "flags": ["--command"], "default": None, "advanced": True,
@@ -72,7 +72,7 @@ OPTIONS = {
         "options": [
             {"name": "items", "type": "list", "positional": True, "required": True, "min_items": 2,
              "help": "two or more converters (reference[@RATE], a preset, PRESET:ARGS or NAME=COMMAND with {input} and {output}); "
-                     "or a DSF or DFF file followed by the decoders to compare on it; or two or more WAV or DSF files"},
+                     "or a DSF or DFF file followed by the decoders to compare on it; or two or more WAV, AIFF, DSF or DFF files"},
             _PROFILE,
             _OUT,
             *_COMMON,
