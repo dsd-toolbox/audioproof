@@ -161,3 +161,39 @@ def test_album_folder(tmp_path, capsys):
 def test_album_folder_without_audio(tmp_path):
     with pytest.raises(UserError):
         content.analyse_album(tmp_path)
+
+
+def _track(name, dr, lufs=-20.0, tp=-1.0):
+    return {"file": name, "dr": dr, "integrated_lufs": lufs, "true_peak_dbtp": tp}
+
+
+def _fake_album(tmp_path, monkeypatch, tracks):
+    for t in tracks:
+        (tmp_path / t["file"]).write_bytes(b"")
+    by_name = {t["file"]: t for t in tracks}
+    monkeypatch.setattr(content, "analyse", lambda p: by_name[p.name])
+
+
+def test_album_dr_rounds_half_up_and_skips_short_tracks(tmp_path, monkeypatch):
+    _fake_album(tmp_path, monkeypatch, [_track("01.wav", 7), _track("02.wav", 8), _track("03.wav", None)])
+    r = content.analyse_album(tmp_path)
+    assert r["tracks_with_dr"] == 2  # the short track is listed but not averaged
+    assert len(r["tracks"]) == 3
+    assert r["album_dr"] == 8  # mean 7.5 rounds half up
+
+
+def test_album_without_any_dr_value(tmp_path, monkeypatch):
+    _fake_album(tmp_path, monkeypatch, [_track("01.wav", None, lufs=None, tp=None)])
+    r = content.analyse_album(tmp_path)
+    assert r["album_dr"] is None
+    text = content.format_album_report(r)
+    assert "album DR n/a (mean of 0 rounded track values)" in text
+    assert "n/a" in text.splitlines()[2]
+
+
+def test_album_ignores_subfolders_and_upper_case_suffix(tmp_path, monkeypatch):
+    _fake_album(tmp_path, monkeypatch, [_track("A.WAV", 10)])
+    (tmp_path / "sub.wav").mkdir()  # a folder named like a track is not a track
+    r = content.analyse_album(tmp_path)
+    assert [t["file"] for t in r["tracks"]] == ["A.WAV"]
+    assert r["album"] == tmp_path.name
