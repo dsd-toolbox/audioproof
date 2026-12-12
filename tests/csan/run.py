@@ -44,6 +44,16 @@ def make_input(path, order=8, hinf=1.3, n=300_003, block=65_537):
     return bits
 
 
+def need_sanitizer_libs(tmp):
+    """Link a trivial program with the sanitizers; fail with a clear line when the image lacks libasan or libubsan."""
+    probe = tmp / "probe.c"
+    probe.write_text("int main(void) { return 0; }\n")
+    r = subprocess.run(["cc", *SAN, str(probe), "-o", str(tmp / "probe")], capture_output=True, text=True)
+    if r.returncode:
+        print(r.stderr)
+        fail("cannot link with -fsanitize=address,undefined: rebuild the gate image from .forgejo/gate.Containerfile (libasan, libubsan)")
+
+
 def build_driver(out, flags):
     subprocess.run(["cc", "-O1", "-g", "-std=c99", "-Wall", "-Wextra", "-Werror", *flags,
                     str(DRIVER), str(SRC), "-o", str(out), "-lm"], check=True)
@@ -56,6 +66,7 @@ def check_bits(out, want):
 
 
 def asan(tmp):
+    need_sanitizer_libs(tmp)
     inp, out = tmp / "in.bin", tmp / "out.bin"
     want = make_input(inp)
     exe = tmp / "dsm_asan"
