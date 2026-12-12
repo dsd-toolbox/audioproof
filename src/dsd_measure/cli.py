@@ -194,8 +194,8 @@ def _main(argv=None):
     d = sub.add_parser("dr", help="dynamic range, loudness, peaks and clipping of one track (WAV, AIFF, DSF or DFF)",
                        description="Content analysis of the music in one file: DR value, integrated loudness (LUFS), loudness range, "
                                    "sample and true peak, PLR, crest factor and clipped runs. A DSF file is decoded to 44.1 kHz and "
-                                   "measured in 0-20 kHz. Example: dsd-measure dr track.wav")
-    d.add_argument("file", help="a WAV, AIFF, DSF or DFF file")
+                                   "measured in 0-20 kHz. A folder gives a list of its tracks and the album DR. Example: dsd-measure dr track.wav")
+    d.add_argument("file", help="a WAV, AIFF, DSF or DFF file, or a folder of them (one album)")
     d.add_argument("--json", dest="json_out", help="also write the figures to this file")
 
     a = ap.parse_args(argv)
@@ -252,8 +252,12 @@ def _main(argv=None):
             return EXIT_TESTS_FAILED  # the report is written, but a pair could not be aligned
     elif a.cmd == "dr":
         from . import content
-        res = content.analyse(a.file)
-        print(content.format_report(res))
+        if Path(a.file).is_dir():
+            res = content.analyse_album(a.file)
+            print(content.format_album_report(res))
+        else:
+            res = content.analyse(a.file)
+            print(content.format_report(res))
         if a.json_out:
             Path(a.json_out).write_text(json.dumps(res, indent=1) + "\n")
     elif a.cmd == "init":

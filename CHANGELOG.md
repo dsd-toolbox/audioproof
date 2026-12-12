@@ -6,6 +6,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Added
 
+- `dsd-measure dr FOLDER` measures every WAV, AIFF, DSF and DFF file in a folder: one line per track and the album DR (mean of the rounded track values; issue 9, follow-up 2). `--json` writes all tracks.
 - `dsd-measure dr` reads DFF (uncompressed DSDIFF) and AIFF, AIFF-C files as well as WAV and DSF (issue 9, follow-up 1; FLAC follows). Figures for existing inputs do not change.
 - Prebuilt C core: `DSD_MEASURE_PREBUILT=1` builds a platform wheel for Linux x86-64 or aarch64 (`scripts/build-wheel.sh`) that ships the compiled core, so no compiler is needed on first use; without a wheel the core is built on first use as before. The `wheels` workflow builds and checks both ([Install](docs/install.md#prebuilt-wheels-linux)). Refs the twin of the macOS and Windows part, which stays open.
 - `scripts/soak.sh` and a `soak` job in the candidate gate (and an extra weekly or by-hand run, `soak-gate.yml`): repeated full-profile runs with parallel workers inside a time cap, checking for hangs, worker leaks and result drift ([release test plan](docs/release-test-plan.md#soak)).
