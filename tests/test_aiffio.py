@@ -64,7 +64,12 @@ def test_sowt_is_little_endian(tmp_path):
 @pytest.mark.parametrize("comp,bits,fmt", [(b"fl32", 32, ">f4"), (b"FL64", 64, ">f8")])
 def test_float_formats(tmp_path, comp, bits, fmt):
     v = np.array([0.25, -0.75, 1.5])
-    p = _file(tmp_path / "a.aifc", _comm(1, 3, bits, comp=comp), _ssnd(v.astype(fmt).tobytes()), form=b"AIFC")
+    p = _file(
+        tmp_path / "a.aifc",
+        _comm(1, 3, bits, comp=comp),
+        _ssnd(v.astype(fmt).tobytes()),
+        form=b"AIFC",
+    )
     x, _ = read_aiff(p)
     assert x.tolist() == [v.tolist()]
 
@@ -96,7 +101,13 @@ def test_partial_trailing_frame_is_dropped(tmp_path):
 
 def test_unknown_and_odd_sized_chunks_are_skipped(tmp_path):
     raw = struct.pack(">h", 16384)
-    p = _file(tmp_path / "a.aiff", _chunk(b"NAME", b"odd"), _comm(1, 1, 16), _chunk(b"ANNO", b"xyzzy"), _ssnd(raw))
+    p = _file(
+        tmp_path / "a.aiff",
+        _chunk(b"NAME", b"odd"),
+        _comm(1, 1, 16),
+        _chunk(b"ANNO", b"xyzzy"),
+        _ssnd(raw),
+    )
     x, _ = read_aiff(p)
     assert x.tolist() == [[0.5]]
 
@@ -132,7 +143,9 @@ def test_truncated_chunks(tmp_path):
         read_aiff(_file(tmp_path / "c.aiff", _comm(1, 1, 16), _chunk(b"SSND", b"\0\0")))
 
 
-@pytest.mark.parametrize("ch,bits,ext", [(0, 16, None), (1, 0, None), (1, 16, struct.pack(">HQ", 0, 0))])
+@pytest.mark.parametrize(
+    "ch,bits,ext", [(0, 16, None), (1, 0, None), (1, 16, struct.pack(">HQ", 0, 0))]
+)
 def test_unusable_header(tmp_path, ch, bits, ext):
     p = _file(tmp_path / "a.aiff", _comm(ch, 1, bits, ext=ext), _ssnd(b"\0\0"))
     with pytest.raises(ValueError, match="not a usable AIFF header"):
@@ -140,7 +153,11 @@ def test_unusable_header(tmp_path, ch, bits, ext):
 
 
 def test_infinite_rate_rejected(tmp_path):
-    p = _file(tmp_path / "a.aiff", _comm(1, 1, 16, ext=struct.pack(">HQ", 0x7FFF, 1 << 63)), _ssnd(b"\0\0"))
+    p = _file(
+        tmp_path / "a.aiff",
+        _comm(1, 1, 16, ext=struct.pack(">HQ", 0x7FFF, 1 << 63)),
+        _ssnd(b"\0\0"),
+    )
     with pytest.raises(ValueError, match="bad AIFF sample rate"):
         read_aiff(p)
 
