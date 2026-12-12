@@ -344,3 +344,46 @@ def test_a_prebuilt_core_is_used_only_when_its_name_matches(tmp_path, monkeypatc
     assert encode._prebuilt_lib() is None  # writable by the group
     os.chmod(good, 0o755)
     assert encode._build_lib() == good
+
+
+def test_core_tag_follows_source_and_flags(tmp_path):
+    from dsd_measure import _core
+    src = tmp_path / "dsm.c"
+    src.write_bytes(b"int a;")
+    t = _core.tag(src, _core.CFLAGS)
+    assert len(t) == 16 and t == _core.tag(src, list(_core.CFLAGS))
+    assert t != _core.tag(src, [*_core.CFLAGS, "-DX"])
+    src.write_bytes(b"int b;")
+    assert t != _core.tag(src, _core.CFLAGS)
+    assert encode.CFLAGS == _core.CFLAGS  # the first-use build and the wheel build use the same flags
+
+
+def _fake_pkg(tmp_path, monkeypatch):
+    import shutil
+    pkg = tmp_path / "pkg"
+    (pkg / "csrc").mkdir(parents=True)
+    (pkg / "_prebuilt").mkdir()
+    monkeypatch.setattr(encode, "__file__", str(pkg / "encode.py"))
+    real = Path(__import__("dsd_measure").__file__).parent / "csrc"
+    shutil.copy(real / "dsm.c", pkg / "csrc" / "dsm.c")
+    return pkg / "_prebuilt" / f"dsm_{encode.core_tag()}.so"
+
+
+def test_a_prebuilt_core_that_is_a_symlink_is_not_used(tmp_path, monkeypatch):
+    good = _fake_pkg(tmp_path, monkeypatch)
+    real = tmp_path / "elsewhere.so"
+    real.write_bytes(b"x")
+    os.chmod(real, 0o755)
+    good.symlink_to(real)
+    assert encode._prebuilt_lib() is None
+
+
+def test_an_explicit_cache_folder_skips_the_prebuilt_core(tmp_path, monkeypatch):
+    good = _fake_pkg(tmp_path, monkeypatch)
+    good.write_bytes(b"x")
+    os.chmod(good, 0o755)
+    assert encode._build_lib() == good
+    built = []
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: built.append(cmd) or Path(cmd[-1]).write_bytes(b"y"))
+    out = encode._build_lib(cache=tmp_path / "cache")
+    assert out.parent == tmp_path / "cache" and built
