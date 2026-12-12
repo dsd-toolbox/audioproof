@@ -62,7 +62,7 @@ Result: in the audio band, ffmpeg and reference decoder measure the same within 
 
 After the report path, one line per device gives its SINAD, its dynamic range and whether it is at the reference floor. The last line, `Result:`, is the same sentence that opens the report; it is the answer in one line. The time left is an estimate from the planned times of the tests still to run, scaled by how long the first tests took.
 
-`-v` adds the device details (command, what it is fed, gain) before each device.
+`-v` (or `--verbose`) adds the device details (command, what it is fed, gain) before each device.
 
 ### What was measured
 

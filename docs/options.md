@@ -79,7 +79,7 @@ TOML. `[suite]` sets `name`, `profile` (`gate`, `quick` or `full`), `in_rate` (P
 | `FILE` or `--source FILE` | | DSF or DFF file (not DST-compressed); read only. Given first on the command line, or with `--source` |
 | `DEVICE ...` or `--device TEXT` | | The decoders, positional or repeated with `--device`: a preset name (`ffmpeg`, `dsd2pcm`, `sox-dsd`), `reference` or `reference@RATE` (the built-in decoder, default 352800 Hz; the rate must divide the DSD rate), `NAME=COMMAND` (a template with `{input}` and `{output}`; start the command with `dff:` to give the tool a DFF file), or the name of a `[[device]]` in `--suite` |
 | `--suite FILE` | | Suite file with `[[device]]` tables and an optional `[null]` table; the options below override the table |
-| `-o`, `--out DIR` | `null-report` | Report folder |
+| `-o`, `--out DIR` (also `--out-dir`) | `null-report` | Report folder |
 | `--trim-start`, `--trim-end` SECONDS | 0.5 | Cut at each end |
 | `--start`, `--duration` SECONDS | whole file | Analyse part of the track |
 | `--rate HZ` | the lower of the two device rates | Common rate; not above either device's rate |
