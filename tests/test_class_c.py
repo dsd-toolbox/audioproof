@@ -123,3 +123,43 @@ def test_quick_class_c_suites():
     with pytest.raises(UserError):
         verbs.one_device_suite("reference", command="x {input} {output}", klass="C")
 
+
+
+def _write_bits(path, rate, n=4096):
+    import numpy as np
+
+    from dsd_measure.dsf import write_dsf
+    bits = (np.arange(n) % 3 == 0).astype(np.uint8)
+    write_dsf(path, bits, rate)
+    return bits
+
+
+def test_class_c_import_adapter_reads_the_file_and_logs_its_hash(tmp_path):
+    from dsd_measure.adapters import ImportRateConverter
+    _write_bits(tmp_path / "rate_null.dsf", 5644800)
+    a = ImportRateConverter("files", str(tmp_path), target_rate=5644800)
+    a.current = "rate_null"
+    out, rate = a.dsd_to_dsd([0, 1], 2822400)
+    assert rate == 5644800 and len(out) >= 4096
+    assert len(a.log) == 1 and len(a.log[0]["output_sha256"]) == 64 and a.log[0]["rate"] == 5644800
+    assert a.describe()["command"] == "produced elsewhere"
+    assert a.tool_versions()["program"] == "produced elsewhere"
+
+
+def test_class_c_import_adapter_refuses_a_file_at_another_rate(tmp_path):
+    import pytest
+
+    from dsd_measure.adapters import ImportRateConverter
+    _write_bits(tmp_path / "rate_null.dsf", 2822400)
+    a = ImportRateConverter("files", str(tmp_path), target_rate=5644800)
+    a.current = "rate_null"
+    with pytest.raises(RuntimeError, match="2822400 Hz, but target_rate is 5644800 Hz"):
+        a.dsd_to_dsd([0, 1], 2822400)
+
+
+def test_class_c_signal_set_manifest_says_class_c(tmp_path):
+    from dsd_measure.adapters import write_signal_set
+    m = write_signal_set(tmp_path, "C", "quick", only=["polarity"])
+    assert m["class"] == "C" and m["files"]
+    assert all(f["feeds"] == "DSD, to a class C device" for f in m["files"])
+    assert 'class = "C"' in m["how"] and "<tag>.dsf" in m["how"]
