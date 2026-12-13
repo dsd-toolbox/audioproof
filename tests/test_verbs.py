@@ -253,3 +253,57 @@ def test_quick_is_unchanged_by_the_shared_builder(tmp_path, monkeypatch, capsys)
     assert cli.main(["quick", "reference", "--plan", "-o", "rep"]) == 0
     out = capsys.readouterr().out
     assert "Plan for dsd-measure quick reference" in out and "Suite: quick: reference chain" in out
+
+
+# ---------------------------------------------------------------- pure builders (no measurement)
+
+def _suite(text):
+    return tomllib.loads(text)
+
+
+def test_content_table_shows_difference_from_first_file():
+    a = {"dr": 10, "integrated_lufs": -14.0, "true_peak_dbtp": -1.0, "clipped_runs": 0}
+    b = {"dr": 12, "integrated_lufs": -16.5, "true_peak_dbtp": None, "clipped_runs": 3}
+    out = verbs.content_table([a, b])
+    rows = {label: line for _, label, _ in verbs.CONTENT_ROWS for line in out.splitlines() if line.startswith(f"  {label} ")}
+    assert "10   12 (+2)" in rows["DR"]
+    assert "-14.0 LUFS   -16.5 LUFS (-2.50)" in rows["integrated loudness"]
+    assert "-1.0 dBTP   n/a" in rows["true peak"]  # a missing figure gives no difference
+    assert "0   3 (+3)" in rows["clipped runs"]
+    assert "n/a   n/a" in rows["PLR"]
+    assert out.splitlines()[-1].startswith("These are figures of the files")
+
+
+def test_compare_device_lines_for_each_item_form():
+    job = verbs.resolve("compare", {"items": ["reference@176400", "mytool=mytool {input} {output}", "ffmpeg:-af x"]})
+    devs = _suite(job["suite"])["device"]
+    assert devs[0] == {"name": "reference decoder 176.4 kHz", "adapter": "reference", "class": "A", "out_rate": 176400}
+    assert devs[1]["name"] == "mytool" and devs[1]["adapter"] == "cli" and devs[1]["command"] == "mytool {input} {output}"
+    assert devs[2]["adapter"] == "ffmpeg" and devs[2]["args"] == "-af x" and devs[2]["name"] == "ffmpeg -af x"
+
+
+def test_compare_plain_reference_defaults_to_352800():
+    devs = _suite(verbs.resolve("compare", {"items": ["reference", "ffmpeg"]})["suite"])["device"]
+    assert devs[0]["name"] == "reference decoder" and devs[0]["out_rate"] == 352800
+    assert "args" not in devs[1]
+
+
+def test_compare_refuses_an_unknown_converter_and_lists_the_forms():
+    with pytest.raises(UserError, match="unknown converter 'nosuchtool'.*NAME=COMMAND"):
+        verbs.resolve("compare", {"items": ["reference", "nosuchtool"]})
+
+
+def test_one_device_suite_with_command_and_with_args():
+    text = verbs.one_device_suite("mytool", command="mytool {input} {output}", klass="B", profile="standard", out="o", label="check")
+    s = _suite(text)
+    assert s["suite"] == {"name": "check: mytool", "profile": "standard", "out": "o"}
+    assert s["device"][0] == {"name": "mytool", "adapter": "cli", "class": "B", "command": "mytool {input} {output}"}
+    s = _suite(verbs.one_device_suite("ffmpeg", args="-af x"))
+    assert s["device"][0]["adapter"] == "ffmpeg" and s["device"][0]["args"] == "-af x"
+    with pytest.raises(UserError, match="--args goes with a preset"):
+        verbs.one_device_suite("mytool", command="mytool {input} {output}", args="-x")
+
+
+def test_is_file_name_goes_by_the_suffix_only():
+    assert verbs.is_file_name("missing/Song.DSF") and verbs.is_file_name("a.wav")
+    assert not verbs.is_file_name("ffmpeg") and not verbs.is_file_name("a.txt")
