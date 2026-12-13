@@ -218,6 +218,8 @@ A suite file can hold the same settings in a `[null]` table next to the `[[devic
 
 `dsd-measure dr track.wav` (or `track.dsf`, `track.dff`, `track.aiff`) measures the music in a file, not a converter: the DR value, integrated loudness (LUFS), loudness range, sample peak, true peak (4x oversampled), PLR, crest factor and the number of clipped runs (three or more full-scale samples in a row). The DR figure is implemented from the published description of the DR meter method (3 s blocks, the loudest 20 % of the RMS values against the second-highest block peak, averaged over the channels); a track shorter than two blocks reads `n/a`. Loudness follows ITU-R BS.1770-4 and EBU R128 (loudness range: EBU Tech 3342). Mono and stereo are supported.
 
+`dsd-measure dr FOLDER` measures every WAV, AIFF, DSF and DFF file in a folder (one album): one line per track, in file-name order, and the album DR (the mean of the rounded track values). `--json FILE` also writes the figures of all tracks.
+
 A DSF file is decoded to 44.1 kHz with the built-in reference decoder and measured in 0 to 20 kHz, so ultrasonic noise does not enter the figures; the decoder, its filter and the level reference are printed. `--json FILE` also writes the figures. Only uncompressed WAV, AIFF, DSF and DFF are read for now; a DFF file is decoded like a DSF file.
 
 ## Read the report
