@@ -45,6 +45,12 @@ One slot, 6 cores and 7 GiB: the legs run one at a time. "Needs" is what must ex
 - **Performance**: run times on the board are logged, not compared, and no speed claim is made for ARM.
 - Everything above, and the whole table, until the first run is linked from the pull request that made this page.
 
+## Open points until the first runs
+
+- **Container jobs on the board.** The legs use `container:` images. If the runner's backend cannot run them, the legs fail; they are not required checks, so no merge waits for them. The first run shows whether it works.
+- **No runner while `LAB_ARM64` is `yes`.** A queued job has no timeout, so a leg stays pending while the runner is down. Unset `LAB_ARM64` for that time; the notice job then says the legs were skipped.
+- **Node.js on Debian 12.** The `arm-wide` row for Debian 12 installs `nodejs` from the distribution (18.x) to run `actions/checkout@v4`. Not verified: the first nightly run shows whether the checkout step works there. If it fails, that row is the cause, not the code.
+
 ## See also
 
 - [Release test plan](release-test-plan.md)
