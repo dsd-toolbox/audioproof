@@ -197,3 +197,21 @@ def test_album_ignores_subfolders_and_upper_case_suffix(tmp_path, monkeypatch):
     r = content.analyse_album(tmp_path)
     assert [t["file"] for t in r["tracks"]] == ["A.WAV"]
     assert r["album"] == tmp_path.name
+
+
+def test_cli_album_json_and_listing(tmp_path, monkeypatch, capsys):
+    _fake_album(tmp_path, monkeypatch, [_track("b.AIFF", 9), _track("a.dff", 6), _track("c.txt", 1)])
+    out = tmp_path / "album.json"
+    assert main(["dr", str(tmp_path), "--json", str(out)]) == 0
+    text = capsys.readouterr().out
+    assert text.index("a.dff") < text.index("b.AIFF")  # sorted by name, any supported suffix
+    assert "c.txt" not in text
+    r = json.loads(out.read_text())
+    assert [t["file"] for t in r["tracks"]] == ["a.dff", "b.AIFF"]
+    assert r["album_dr"] == 8 and r["tracks_with_dr"] == 2  # mean 7.5 rounds half up
+
+
+def test_cli_album_without_audio_is_a_user_error(tmp_path, capsys):
+    (tmp_path / "notes.txt").write_text("x")
+    assert main(["dr", str(tmp_path)]) != 0
+    assert "no WAV, AIFF, DSF or DFF files" in capsys.readouterr().err
