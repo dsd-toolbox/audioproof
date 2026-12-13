@@ -164,7 +164,7 @@ def test_album_folder_without_audio(tmp_path):
 
 
 def _track(name, dr, lufs=-20.0, tp=-1.0):
-    return {"file": name, "dr": dr, "integrated_lufs": lufs, "true_peak_dbtp": tp}
+    return {"file": name, "dr": dr, "integrated_lufs": lufs, "true_peak_dbtp": tp, "duration_s": 180.0}
 
 
 def _fake_album(tmp_path, monkeypatch, tracks):
@@ -215,3 +215,43 @@ def test_cli_album_without_audio_is_a_user_error(tmp_path, capsys):
     (tmp_path / "notes.txt").write_text("x")
     assert main(["dr", str(tmp_path)]) != 0
     assert "no WAV, AIFF, DSF or DFF files" in capsys.readouterr().err
+
+
+def _rel(name, tracks):
+    return {"album": name, "tracks": tracks, "album_dr": 8, "tracks_with_dr": len(tracks)}
+
+
+def test_compare_albums_by_title_and_flags_different_master():
+    a = _rel("old", [_track("01 Intro.wav", 12, lufs=-14.0), _track("02 Song.wav", 11, lufs=-15.0)])
+    b = _rel("remaster", [_track("2 - song.flac", 7, lufs=-9.0), _track("1. Intro.wav", 12, lufs=-14.2)])
+    r = content.compare_albums(a, b)
+    intro, song = r["pairs"]
+    assert intro["b"] == "1. Intro.wav" and intro["matched_by"] == "title" and not intro["different_master"]
+    assert song["b"] == "2 - song.flac" and song["dr_change"] == -4 and song["different_master"]
+    assert "1 of 2" in r["result"] and "different masters" in r["result"]
+
+
+def test_compare_albums_by_position_and_unmatched():
+    a = _rel("a", [_track("x.wav", 10), _track("y.wav", 10)])
+    b = _rel("b", [_track("p.wav", 10), _track("q.wav", 10)])
+    r = content.compare_albums(a, b)
+    assert [p["matched_by"] for p in r["pairs"]] == ["position", "position"]
+    assert "alike" in r["result"]
+    c = _rel("c", [_track("p.wav", 10)])
+    r = content.compare_albums(a, c)  # different track counts: no position match
+    assert all(p["b"] is None for p in r["pairs"]) and r["only_in_b"] == ["p.wav"]
+    assert "no tracks could be matched" in r["result"]
+    assert "(no match in the second release)" in content.format_album_comparison(r)
+
+
+def test_cli_dr_against(tmp_path, monkeypatch, capsys):
+    one, two = tmp_path / "one", tmp_path / "two"
+    for d in (one, two):
+        d.mkdir()
+        (d / "t.wav").write_bytes(b"")
+    monkeypatch.setattr(content, "analyse", lambda p: _track("t.wav", 12 if p.parent.name == "one" else 6))
+    out = tmp_path / "c.json"
+    assert main(["dr", str(one), "--against", str(two), "--json", str(out)]) == 0
+    assert "differs" in capsys.readouterr().out
+    assert json.loads(out.read_text())["pairs"][0]["dr_change"] == -6
+    assert main(["dr", str(one / "t.wav"), "--against", str(two)]) != 0

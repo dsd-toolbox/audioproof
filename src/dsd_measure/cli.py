@@ -198,6 +198,8 @@ def _main(argv=None):
                                    "sample and true peak, PLR, crest factor and clipped runs. A DSF file is decoded to 44.1 kHz and "
                                    "measured in 0-20 kHz. A folder gives a list of its tracks and the album DR. Example: dsd-measure dr track.wav")
     d.add_argument("file", help="a WAV, AIFF, DSF or DFF file, or a folder of them (one album)")
+    d.add_argument("--against", metavar="FOLDER", help="with a folder: compare it track by track with another release in FOLDER "
+                                                      "(tracks matched by title, then by position)")
     d.add_argument("--json", dest="json_out", help="also write the figures to this file")
 
     a = ap.parse_args(argv)
@@ -254,7 +256,12 @@ def _main(argv=None):
             return EXIT_TESTS_FAILED  # the report is written, but a pair could not be aligned
     elif a.cmd == "dr":
         from . import content
-        if Path(a.file).is_dir():
+        if a.against:
+            if not (Path(a.file).is_dir() and Path(a.against).is_dir()):
+                raise UserError("--against compares two album folders; give a folder first and a folder after --against")
+            res = content.compare_albums(content.analyse_album(a.file), content.analyse_album(a.against))
+            print(content.format_album_comparison(res))
+        elif Path(a.file).is_dir():
             res = content.analyse_album(a.file)
             print(content.format_album_report(res))
         else:

@@ -249,6 +249,85 @@ def format_album_report(r):
     return "\n".join(lines)
 
 
+# ---------------------------------------------------------------- two releases
+
+MATCH_DURATION_S = 2.0   # tracks match by position only when their lengths differ by less than this
+DIFF_MASTER_DR = 1       # a DR difference of this many points or more
+DIFF_MASTER_LUFS = 1.0   # or a loudness difference of this many LU or more means a different master
+
+
+def _title_key(name):
+    import re
+    stem = Path(name).stem.lower()
+    stem = re.sub(r"^[\s\d._)\-]+", "", stem)  # leading track number
+    return re.sub(r"[^0-9a-z]+", "", stem)
+
+
+def _delta(a, b):
+    return None if a is None or b is None else round(b - a, 2)
+
+
+def compare_albums(a, b):
+    """Match the tracks of two ``analyse_album`` results and compare them pair by pair.
+
+    A track matches by title (the file name without its track number); when the titles do not
+    match, by position if both releases have the same number of tracks and the lengths agree.
+    A pair is flagged ``different_master`` when DR differs by 1 or more or loudness by 1 LU or more.
+    """
+    tb = list(b["tracks"])
+    used = set()
+    pairs = []
+    same_count = len(a["tracks"]) == len(tb)
+    for i, ta in enumerate(a["tracks"]):
+        j = None
+        key = _title_key(ta["file"])
+        for k, t in enumerate(tb):
+            if k not in used and key and _title_key(t["file"]) == key:
+                j, how = k, "title"
+                break
+        if j is None and same_count and i not in used and abs(tb[i]["duration_s"] - ta["duration_s"]) < MATCH_DURATION_S:
+            j, how = i, "position"
+        if j is None:
+            pairs.append({"a": ta["file"], "b": None})
+            continue
+        used.add(j)
+        t = tb[j]
+        d_dr, d_lu = _delta(ta["dr"], t["dr"]), _delta(ta["integrated_lufs"], t["integrated_lufs"])
+        diff = (d_dr is not None and abs(d_dr) >= DIFF_MASTER_DR) or (d_lu is not None and abs(d_lu) >= DIFF_MASTER_LUFS)
+        pairs.append({"a": ta["file"], "b": t["file"], "matched_by": how, "dr_a": ta["dr"], "dr_b": t["dr"],
+                      "dr_change": d_dr, "lufs_change": d_lu,
+                      "true_peak_change": _delta(ta["true_peak_dbtp"], t["true_peak_dbtp"]),
+                      "duration_change_s": round(t["duration_s"] - ta["duration_s"], 3), "different_master": bool(diff)})
+    only_b = [t["file"] for k, t in enumerate(tb) if k not in used]
+    matched = [p for p in pairs if p["b"]]
+    n_diff = sum(p["different_master"] for p in matched)
+    if not matched:
+        verdict = "no tracks could be matched between the two releases"
+    elif n_diff == 0:
+        verdict = f"all {len(matched)} matched tracks measure alike: DR and loudness within the limits of one master"
+    else:
+        verdict = f"{n_diff} of {len(matched)} matched tracks differ in DR or loudness: the releases are probably different masters"
+    return {"a": a["album"], "b": b["album"], "album_dr_a": a["album_dr"], "album_dr_b": b["album_dr"],
+            "pairs": pairs, "only_in_b": only_b, "result": verdict}
+
+
+def format_album_comparison(r):
+    lines = [f"{r['a']} -> {r['b']}", "  #  DR a  DR b  change  LU change  master   track"]
+    for i, p in enumerate(r["pairs"], 1):
+        if not p["b"]:
+            lines.append(f" {i:>2}  (no match in the second release)  {p['a']}")
+            continue
+        ch = "n/a" if p["dr_change"] is None else f"{p['dr_change']:+.0f}"
+        lu = "n/a" if p["lufs_change"] is None else f"{p['lufs_change']:+.1f}"
+        lines.append(f" {i:>2}  {_fmt(p['dr_a']):>4}  {_fmt(p['dr_b']):>4}  {ch:>6}  {lu:>9}  "
+                     f"{'differs' if p['different_master'] else 'same':<7}  {p['a']}")
+    for f in r["only_in_b"]:
+        lines.append(f"      (not in the first release)  {f}")
+    lines.append(f"  album DR {_fmt(r['album_dr_a'])} -> {_fmt(r['album_dr_b'])}")
+    lines.append(f"  {r['result']}")
+    return "\n".join(lines)
+
+
 def _r(v):
     return None if v is None or math.isinf(v) else round(v, 2)
 
