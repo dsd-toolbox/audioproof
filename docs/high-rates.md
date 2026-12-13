@@ -132,7 +132,52 @@ dsd-measure modcheck --command "MODULATOR {input} {output} --rate {rate}" --rate
 
 writes one table with a column per rate. The DSD64, DSD128 and DSD256 columns are marked as reference rows: the limits are printed for them but not applied, because a DSD64 stream cannot be quiet to 100 kHz. A figure that is worse at DSD512 than at DSD256 is then in plain sight in one row.
 
-The table of the reference modulator at the five rates is not in this page yet: it has not been run on a machine whose figures can be quoted.
+The reference modulator at the five rates, gate form (`dsd-measure modcheck --reference --form gate --rates 64 128 256 512 1024`, main `6f2f596`, x86_64 lab runner, 13 Dec 2026). DSD64, 128 and 256 are reference rows (not judged).
+
+| Figure | Limit | DSD64 | DSD128 | DSD256 | DSD512 | DSD1024 |
+|---|---:|---:|---:|---:|---:|---:|
+| Noise 20 Hz-20 kHz, zero input | at most -140 dBFS | -159.1 | -183.7 | -180.0 | -190.4 | -178.0 |
+| Noise 20 Hz-50 kHz, zero input | at most -130 dBFS | -59.8 | -107.0 | -152.1 | -183.9 | -177.6 |
+| Noise 20 Hz-100 kHz, zero input | at most -120 dBFS | -34.2 | -57.1 | -104.8 | -150.1 | -177.0 |
+| Dynamic range 20 Hz-20 kHz (-60 dB method) | at least 134 dB | 148.2 | 176.1 | 177.1 | 184.0 | 176.2 |
+| Dynamic range 20 Hz-50 kHz | at least 124 dB | 50.4 | 96.0 | 139.9 | 178.0 | 175.1 |
+| Dynamic range 20 Hz-100 kHz | at least 114 dB | 19.0 | 48.1 | 93.1 | 137.8 | 173.5 |
+| THD+N, 1 kHz at 0 dB SACD | at most -130 dB | -146.9 | -175.7 | -177.8 | -186.6 | -181.6 |
+| THD (harmonics 2-9), 1 kHz at 0 dB SACD | at most -135 dB | -164.3 | -183.9 | -196.5 | -207.6 | -197.4 |
+| THD+N, 1 kHz at -20 dB SACD | at most -110 dB | -127.5 | -156.5 | -158.2 | -168.0 | -163.9 |
+| THD, 1 kHz at -20 dB SACD | at most -110 dB | -148.2 | -174.1 | -173.5 | -186.7 | -177.7 |
+| THD+N, 1 kHz at +3.1 dB SACD (peak) | at most -125 dB | -129.2 | -145.0 | -149.1 | -149.9 | -145.5 |
+| Bitstream not saturated at the peak level | must hold | yes | yes | yes | yes | yes |
+| IMD, 19 + 20 kHz (CCIF) | at most -125 dB | -133.8 | -163.7 | -196.3 | -204.7 | -198.1 |
+| IMD, 60 Hz + 7 kHz 4:1 (SMPTE) | at most -125 dB | -145.1 | -179.1 | -183.3 | -194.8 | -188.2 |
+| Largest idle tone 20 Hz-20 kHz, zero input | at most -140 dBFS | none | none | -182.0 | none | none |
+| Largest idle tone 20-100 kHz, zero input | at most -130 dBFS | none | none | none | none | none |
+| Largest spurious tone 20 Hz-20 kHz, -100 dB SACD with DC | at most -140 dBFS | -163.2 | -196.2 | -187.5 | -191.4 | -182.4 |
+| Largest spurious tone 20-100 kHz, -100 dB SACD with DC | at most -130 dBFS | none | none | none | none | none |
+| DC with zero input | at most -120 dBFS | -160.4 | -158.2 | -199.9 | -211.4 | below -250 |
+| Level error at -60 dB SACD re 0 dB SACD | within +-0.5 dB | 0.000 | -0.000 | -0.000 | 0.000 | -0.000 |
+| Level error at -100 dB SACD re 0 dB SACD | within +-0.5 dB | 0.000 | -0.000 | -0.000 | -0.000 | 0.000 |
+| Noise 100 kHz-1 MHz, zero input | at most -25 dBFS | 1.4 | -8.0 | -21.8 | -35.4 | -44.4 |
+| Passband ripple 20 Hz-20 kHz, peak to peak | at most 0.1 dB | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 |
+| Group delay variation 20 Hz-20 kHz | at most 50 us | 0.603 | 0.046 | 0.114 | 0.054 | 0.264 |
+| Polarity kept | must hold | yes | yes | yes | yes | yes |
+| Channel gain difference at 1 kHz | within +-0.01 dB | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 |
+| Channel phase difference at 1 kHz | within +-0.1 deg | -0.000 | -0.000 | -0.000 | -0.000 | -0.000 |
+| Two runs give the same bits | must hold | yes | yes | yes | yes | yes |
+| Self-check: a -110 dB third harmonic read back | within +-0.5 dB | -0.034 | -0.046 | -0.046 | -0.046 | -0.046 |
+| Self-check: 18-bit dither noise read back | within +-0.5 dB | -0.131 | -0.133 | -0.133 | -0.133 | -0.133 |
+
+The two rows after a full-scale burst are not measured on the reference modulator, which has no overload protection. Verdict: DSD512 PASS, DSD1024 PASS.
+
+| Rate | Modulator | Analysis |
+|---|---:|---:|
+| DSD64 | 4.2 s | 1.6 s |
+| DSD128 | 6.7 s | 1.5 s |
+| DSD256 | 13.1 s | 2.5 s |
+| DSD512 | 25.3 s | 4.6 s |
+| DSD1024 | 50.3 s | 7.5 s |
+
+The whole gate run for the five rates took 117.4 s (1:58 wall clock), peak memory 662 MiB (678 312 KiB resident, `/usr/bin/time -v`). The full form and the aarch64 run are not measured yet.
 
 ## A DSD source
 
@@ -174,7 +219,7 @@ dsd-measure modcheck --command "MODULATOR {input} {output} --rate {rate}" --rate
 ```
 
 - **Result:** `modcheck/modcheck.json`. `pass` is the verdict; `rates[].verdict[]` has one row per limit with `key`, `value`, `limit` and `pass`; `rates[].errors[]` names a signal that could not be measured.
-- **Gate form:** ten signals, 19 seconds of audio per rate, each converted once and the 0 dB SACD tone twice. How long the analysis takes on a CI runner has not been measured yet; the modulator's own run time comes on top.
+- **Gate form:** ten signals, 19 seconds of audio per rate, each converted once and the 0 dB SACD tone twice. On an x86_64 lab runner the analysis took 4.6 s at DSD512 and 7.5 s at DSD1024 and the reference modulator 25.3 s and 50.3 s (table above); the five-rate run took 117 s.
 - **Full form:** `--form full --rates 64 128 256 512 1024` for the validation before a release. It adds nine signals, among them a 20 s hold and a 16 s multitone. Its run time has not been measured yet.
 - **Disk:** the modulator's output files are deleted one by one as they are analysed, so the gate needs room for one file at a time the longest gate signal is 2.7 s: 29 MiB at DSD1024; the 20 s hold of the full form is 215 MiB.
 - **A DSD-to-DSD converter:** add `--source dsd64`.
@@ -209,7 +254,7 @@ Plain DSD is one bit per sample and channel:
 
 That is why the gate uses generated signals of a second or two and never a music file: a five-minute stereo track is 3.2 GiB at DSD1024.
 
-The last column is the 21 seconds of stereo DSD a modulator writes for one rate in the gate form (the ten signals, one of them twice); the files are deleted one at a time. Memory: the files are read in ranges and only the analysed stretch is decoded, so the largest array is the bits of one stretch (one byte per bit while it is analysed: 38 MiB for a tone window at DSD1024, about 420 MiB for the multitone of the full form). The run time and the peak memory are printed at the end of every run and stored in the result (`seconds`, `peak_rss_mib`, `timing_s` per rate); figures from a CI runner are not in this page yet.
+The last column is the 21 seconds of stereo DSD a modulator writes for one rate in the gate form (the ten signals, one of them twice); the files are deleted one at a time. Memory: the files are read in ranges and only the analysed stretch is decoded, so the largest array is the bits of one stretch (one byte per bit while it is analysed: 38 MiB for a tone window at DSD1024, about 420 MiB for the multitone of the full form). The run time and the peak memory are printed at the end of every run and stored in the result (`seconds`, `peak_rss_mib`, `timing_s` per rate); for the gate form on five rates the peak was 662 MiB (table above).
 
 ## What the kit could and could not do before
 
