@@ -132,7 +132,7 @@ dsd-measure modcheck --command "MODULATOR {input} {output} --rate {rate}" --rate
 
 writes one table with a column per rate. The DSD64, DSD128 and DSD256 columns are marked as reference rows: the limits are printed for them but not applied, because a DSD64 stream cannot be quiet to 100 kHz. A figure that is worse at DSD512 than at DSD256 is then in plain sight in one row.
 
-The reference modulator at the five rates, gate form (`dsd-measure modcheck --reference --form gate --rates 64 128 256 512 1024`, main `6f2f596`, x86_64 lab runner, 13 Dec 2026). DSD64, 128 and 256 are reference rows (not judged).
+The reference modulator at the five rates, gate form (`dsd-measure modcheck --reference --form gate --rates 64 128 256 512 1024`, main `6f2f596`, x86_64 CI runner, 13 Dec 2026). DSD64, 128 and 256 are reference rows (not judged).
 
 | Figure | Limit | DSD64 | DSD128 | DSD256 | DSD512 | DSD1024 |
 |---|---:|---:|---:|---:|---:|---:|
