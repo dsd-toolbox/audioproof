@@ -327,6 +327,70 @@ def format_album_comparison(r):
     lines.append(f"  {r['result']}")
     return "\n".join(lines)
 
+NULL_MAX_LAG_S = 1.0     # the search for the offset between two files stops at this lag
+NULL_SAME_DB = -60.0     # a residual this far below the track (after level and offset) reads as the same recording
+
+
+def aligned_null(path_a, path_b):
+    """Null two files of the same track: find the offset and gain that fit B to A, report what is left.
+
+    Channel 0..n of both are summed to a mono mix; the offset comes from the peak of the FFT cross-correlation
+    (within 1 s), the gain from a least-squares fit over the overlap. Returns a dict with the offset in samples,
+    the gain in dB and the residual level in dB relative to A (more negative = closer to identical), or
+    ``{"null": None, "why": ...}`` when the two cannot be compared (different rates).
+    """
+    xa, fa, _ = load(path_a)
+    xb, fb, _ = load(path_b)
+    if fa != fb:
+        return {"null": None, "why": f"sample rates differ ({fa} Hz and {fb} Hz)"}
+    a, b = xa.mean(axis=0), xb.mean(axis=0)
+    if not np.any(a) or not np.any(b):
+        return {"null": None, "why": "a file is silent"}
+    lag_max = min(int(NULL_MAX_LAG_S * fa), len(a) - 1, len(b) - 1)
+    n = 1 << (len(a) + len(b)).bit_length()
+    cc = np.fft.irfft(np.fft.rfft(a, n) * np.conj(np.fft.rfft(b, n)), n)
+    cand = np.concatenate([cc[: lag_max + 1], cc[n - lag_max:]])
+    lags = np.concatenate([np.arange(lag_max + 1), np.arange(-lag_max, 0)])
+    lag = int(lags[int(np.argmax(cand))])  # b[i] lines up with a[i + lag]
+    if lag >= 0:
+        sa, sb = a[lag:], b
+    else:
+        sa, sb = a, b[-lag:]
+    m = min(len(sa), len(sb))
+    sa, sb = sa[:m], sb[:m]
+    den = float(np.dot(sb, sb))
+    if m == 0 or den <= 0:
+        return {"null": None, "why": "no overlap"}
+    g = float(np.dot(sa, sb)) / den
+    ref = math.sqrt(float(np.mean(sa**2)))
+    res = math.sqrt(float(np.mean((sa - g * sb) ** 2)))
+    resid = _db(res / ref) if ref > 0 else None
+    return {"null": _r(resid), "offset_samples": lag, "gain_db": _r(_db(abs(g))),
+            "same_recording": bool(resid is not None and resid <= NULL_SAME_DB)}
+
+
+def null_pairs(cmp, folder_a, folder_b):
+    """Add an aligned null to every matched pair of a ``compare_albums`` result (in place)."""
+    for p in cmp["pairs"]:
+        if p["b"]:
+            p["aligned_null"] = aligned_null(Path(folder_a) / p["a"], Path(folder_b) / p["b"])
+    return cmp
+
+
+def format_null_lines(r):
+    lines = ["  aligned null (B fitted to A in offset and level; residual relative to A):"]
+    for p in r["pairs"]:
+        n = p.get("aligned_null")
+        if not n:
+            continue
+        if n["null"] is None:
+            lines.append(f"    {p['a']}: not compared, {n['why']}")
+        else:
+            word = "same recording, differs by level or offset only" if n["same_recording"] else "differs beyond level and offset"
+            lines.append(f"    {p['a']}: residual {n['null']:.1f} dB, offset {n['offset_samples']} samples, "
+                         f"gain {n['gain_db']:+.2f} dB: {word}")
+    return "\n".join(lines)
+
 
 def _r(v):
     return None if v is None or math.isinf(v) else round(v, 2)

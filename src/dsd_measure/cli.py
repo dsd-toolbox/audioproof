@@ -200,6 +200,7 @@ def _main(argv=None):
     d.add_argument("file", help="a WAV, AIFF, DSF or DFF file, or a folder of them (one album)")
     d.add_argument("--against", metavar="FOLDER", help="with a folder: compare it track by track with another release in FOLDER "
                                                       "(tracks matched by title, then by position)")
+    d.add_argument("--null", action="store_true", help="with --against: also null each matched pair after fitting offset and level")
     d.add_argument("--json", dest="json_out", help="also write the figures to this file")
 
     a = ap.parse_args(argv)
@@ -256,11 +257,17 @@ def _main(argv=None):
             return EXIT_TESTS_FAILED  # the report is written, but a pair could not be aligned
     elif a.cmd == "dr":
         from . import content
+        if a.null and not a.against:
+            raise UserError("--null needs --against")
         if a.against:
             if not (Path(a.file).is_dir() and Path(a.against).is_dir()):
                 raise UserError("--against compares two album folders; give a folder first and a folder after --against")
             res = content.compare_albums(content.analyse_album(a.file), content.analyse_album(a.against))
+            if a.null:
+                content.null_pairs(res, a.file, a.against)
             print(content.format_album_comparison(res))
+            if a.null:
+                print(content.format_null_lines(res))
         elif Path(a.file).is_dir():
             res = content.analyse_album(a.file)
             print(content.format_album_report(res))

@@ -255,3 +255,30 @@ def test_cli_dr_against(tmp_path, monkeypatch, capsys):
     assert "differs" in capsys.readouterr().out
     assert json.loads(out.read_text())["pairs"][0]["dr_change"] == -6
     assert main(["dr", str(one / "t.wav"), "--against", str(two)]) != 0
+
+
+def _wav(path, x):
+    write_wav(path, np.vstack([x, x]), FS, "pcm24")
+
+
+def test_aligned_null_same_recording_with_offset_and_gain(tmp_path):
+    rng = np.random.default_rng(1)
+    x = rng.standard_normal(FS * 4) * 0.1
+    _wav(tmp_path / "a.wav", x)
+    _wav(tmp_path / "b.wav", np.concatenate([np.zeros(300), x * 0.5])[: len(x)])
+    n = content.aligned_null(tmp_path / "a.wav", tmp_path / "b.wav")
+    assert n["offset_samples"] == -300  # b[i] lines up with a[i - 300]: b starts 300 samples late
+    assert n["gain_db"] == pytest.approx(6.02, abs=0.05)
+    assert n["same_recording"] and n["null"] < -60
+
+
+def test_aligned_null_different_masters(tmp_path):
+    rng = np.random.default_rng(2)
+    _wav(tmp_path / "a.wav", rng.standard_normal(FS * 3) * 0.1)
+    _wav(tmp_path / "b.wav", rng.standard_normal(FS * 3) * 0.1)
+    n = content.aligned_null(tmp_path / "a.wav", tmp_path / "b.wav")
+    assert not n["same_recording"] and n["null"] > -10
+
+
+def test_cli_dr_null_needs_against(tmp_path):
+    assert main(["dr", str(tmp_path), "--null"]) != 0

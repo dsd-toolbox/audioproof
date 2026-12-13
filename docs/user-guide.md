@@ -222,6 +222,8 @@ A suite file can hold the same settings in a `[null]` table next to the `[[devic
 
 `dsd-measure dr FOLDER_A --against FOLDER_B` compares two releases of the same album. Tracks are matched by title (the file name without its track number); if the titles differ but both folders have the same number of tracks, by position when the lengths agree within 2 s. For each pair it prints both DR values, the DR and loudness change and `differs` when DR changed by 1 or more or loudness by 1 LU or more, the usual sign of a different master. Tracks without a match are listed, and one sentence sums up the result.
 
+Add `--null` to null each matched pair: file B is fitted to file A in offset (within 1 s) and level, and the residual is printed in dB relative to A. A residual at or below -60 dB reads as the same recording, differing by level or offset only; anything higher differs beyond that. Both files must have the same sample rate (the stereo channels are averaged for this test).
+
 A DSF file is decoded to 44.1 kHz with the built-in reference decoder and measured in 0 to 20 kHz, so ultrasonic noise does not enter the figures; the decoder, its filter and the level reference are printed. `--json FILE` also writes the figures. Only uncompressed WAV, AIFF, DSF and DFF are read for now; a DFF file is decoded like a DSF file.
 
 ## Read the report
