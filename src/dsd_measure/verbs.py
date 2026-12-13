@@ -204,6 +204,21 @@ def one_device_suite(converter, command=None, args=None, klass="A", profile="qui
     from .adapters import NOT_A_CONVERTER, PRESETS, unknown_name_message
     if converter in NOT_A_CONVERTER and not command:
         raise UserError(unknown_name_message(converter))
+    if klass == "C":
+        if converter == "reference":
+            if command or args:
+                raise UserError("the built-in reference converter takes no --command or --args")
+            adapter_lines = ['adapter = "reference"']
+        elif command:
+            if args:
+                raise UserError("--args goes with a preset; with --command, put the arguments in the command itself")
+            adapter_lines = ['adapter = "cli"', f"command = {json.dumps(command)}"]
+        else:
+            raise UserError("class C (DSD in, DSD out) needs --command \"tool {input} {output}\" (both DSF files), "
+                            "or the name 'reference' for the built-in converter; the presets are DSD to PCM tools")
+        return "\n".join(["[suite]", f'name = {json.dumps(f"{label}: {converter}")}', f'profile = "{profile}"',
+                          f"out = {json.dumps(out)}", "", "[[device]]", f"name = {json.dumps(converter)}", *adapter_lines,
+                          'class = "C"']) + "\n"
     if converter == "reference":  # both halves of the reference chain
         devs = [("reference decoder", "A", 'out_rate = 44100'), ("reference modulator", "B", "")]
         spec = ["[suite]", f'name = "{label}: reference chain"', f'profile = "{profile}"', f"out = {json.dumps(out)}"]

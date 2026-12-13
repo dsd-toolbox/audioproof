@@ -90,3 +90,36 @@ def test_class_c_command_summary_says_dsd_out():
     assert "{output} the DSF the tool writes" in text
     assert "out: DSD at 11289600" in text and "decoded by the reference decoder" in text
     assert "WAV the tool writes" not in text
+
+
+def test_class_c_import_adapter_from_suite_table(tmp_path):
+    from dsd_measure.adapters import ImportRateConverter
+    a = make_adapter({"class": "C", "name": "files", "adapter": "import", "directory": str(tmp_path), "target_rate": 5644800})
+    assert isinstance(a, ImportRateConverter)
+    assert a.device_class == "C" and a.target_rate == 5644800
+
+
+def test_class_c_import_adapter_missing_file_is_named(tmp_path):
+    import pytest
+
+    from dsd_measure.adapters import ImportRateConverter
+    a = ImportRateConverter("files", str(tmp_path))
+    a.current = "rate_null"
+    with pytest.raises(FileNotFoundError, match="rate_null.dsf"):
+        a.dsd_to_dsd([0, 1], 2822400)
+
+
+def test_quick_class_c_suites():
+    import pytest
+
+    from dsd_measure import verbs
+    from dsd_measure.errors import UserError
+    ref = verbs.one_device_suite("reference", klass="C")
+    assert 'adapter = "reference"' in ref and 'class = "C"' in ref and "command" not in ref
+    cmd = verbs.one_device_suite("mytool", command="mytool {input} {output}", klass="C")
+    assert 'adapter = "cli"' in cmd and 'class = "C"' in cmd and "mytool {input} {output}" in cmd
+    with pytest.raises(UserError, match="--command"):
+        verbs.one_device_suite("ffmpeg", klass="C")
+    with pytest.raises(UserError):
+        verbs.one_device_suite("reference", command="x {input} {output}", klass="C")
+

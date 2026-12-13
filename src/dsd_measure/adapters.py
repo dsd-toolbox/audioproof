@@ -351,6 +351,36 @@ class RateConverter(Adapter):
         return y, self.out_rate
 
 
+class ImportRateConverter(RateConverter):
+    """Class C results produced elsewhere: reads ``<dir>/<signal id>.dsf``, the DSD the device wrote for each signal."""
+
+    kind = "import"
+
+    def __init__(self, name, directory, target_rate=11289600, **opts):
+        super().__init__(name, command=None, target_rate=target_rate, **opts)
+        self.dir = Path(directory)
+        self.current = None  # set by the runner before each call
+
+    def describe(self):
+        d = super().describe()
+        d["command"] = "produced elsewhere"
+        return d
+
+    def tool_versions(self):
+        return {"program": "produced elsewhere", "directory": str(self.dir) if record_paths() else self.dir.name,
+                "version": None, "note": "dsd-measure cannot know the tool or version behind these files; each file's SHA-256 is in the provenance"}
+
+    def dsd_to_dsd(self, bits, rate):
+        p = self.dir / f"{self.current}.dsf"
+        if not p.exists():
+            raise FileNotFoundError(p)
+        out, orate = read_dsf(p)
+        if orate != self.target_rate:
+            raise RuntimeError(f"{self.name}: {p.name} is DSD at {orate} Hz, but target_rate is {self.target_rate} Hz")
+        self.log.append({"output_sha256": sha256_file(p), "rate": orate})
+        return _pick(np.array(out), bits), orate
+
+
 class Recorder(Reference):
     """The reference chain that also writes what it is fed, one file per call tag.
 
@@ -362,8 +392,13 @@ class Recorder(Reference):
 
     kind = "recorder"
 
-    def __init__(self, directory, klass="A", dsd_rate=2822400, out_rate=44100, **opts):
-        super().__init__("signals", klass=klass, out_rate=out_rate, dsd_rate=dsd_rate, **opts)
+    def __init__(self, directory, klass="A", dsd_rate=2822400, out_rate=44100, target_rate=11289600, **opts):
+        # class C is fed what class A is fed (DSD); it only differs in what the device writes back (a DSF)
+        super().__init__("signals", klass="A" if klass == "C" else klass, out_rate=out_rate, dsd_rate=dsd_rate, **opts)
+        if klass == "C":
+            self.device_class = "C"
+            self.target_rate = int(target_rate)
+            self.reference_convert = RateConverter.reference_convert
         self.dir = Path(directory)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.current = None
@@ -385,7 +420,8 @@ class Recorder(Reference):
             self.entries.append({"tag": self.current or "call", "file": f"{name}.dsf", "sha256": sha256_file(self.dir / f"{name}.dsf"),
                                  "samples_sha256": h, "rate": int(rate),
                                  "channels": 1 if np.ndim(bits) == 1 else len(bits),
-                                 "seconds": round(np.shape(bits)[-1] / rate, 3), "feeds": "DSD, to a class A device"})
+                                 "seconds": round(np.shape(bits)[-1] / rate, 3),
+                                 "feeds": "DSD, to a class C device" if getattr(self, "device_class", None) == "C" else "DSD, to a class A device"})
         return super().dsd_to_pcm(bits, rate)
 
     def pcm_to_dsd(self, x, fs):
@@ -702,10 +738,13 @@ def write_signal_set(outdir, klass="A", profile="quick", in_rate=88200, dsd_rate
     # out_rate 44100 so that the alias-tone stimuli (they need an output Nyquist frequency below 24 kHz) are made too
     rec = Recorder(outdir, klass=klass, dsd_rate=dsd_rate, out_rate=44100, rates=rates)
     res = measure_device(rec, profile, in_rate, log=log or (lambda *a, **k: None), only=only)
+    how = ("Feed each file to the device and save its output as <tag>.wav (class A) or <tag>.dsf (class B) in one "
+           "folder; then run a suite with adapter = \"import\" and directory = that folder.")
+    if klass == "C":
+        how = ("Feed each file to the device and save its output as <tag>.dsf (DSD at the target rate) in one folder; then run "
+               "a suite with class = \"C\", adapter = \"import\", target_rate = the rate the device writes and directory = that folder.")
     manifest = {"dsd_measure": __version__, "class": klass, "profile": profile, "pcm_input_rate": in_rate,
-                "dsd_rate": dsd_rate, "files": rec.entries,
-                "how": ("Feed each file to the device and save its output as <tag>.wav (class A) or <tag>.dsf (class B) in one "
-                        "folder; then run a suite with adapter = \"import\" and directory = that folder.")}
+                "dsd_rate": dsd_rate, "files": rec.entries, "how": how}
     (Path(outdir) / "signals.json").write_text(json.dumps(manifest, indent=1) + "\n")
     manifest["errors"] = res["errors"]
     return manifest
@@ -718,9 +757,12 @@ def make_adapter(spec):
     name = spec.pop("name", kind)
     klass = spec.pop("class", "A")
     if klass == "C":
-        if kind not in ("reference", "cli", "rate-converter"):
-            raise UserError("a class C device (DSD in, DSD out) is the built-in reference converter or a command: "
-                            "adapter = \"reference\" or \"cli\" with a command that reads a DSF file and writes a DSF file")
+        if kind not in ("reference", "cli", "rate-converter", "import"):
+            raise UserError("a class C device (DSD in, DSD out) is the built-in reference converter, a command or files made "
+                            "elsewhere: adapter = \"reference\", \"cli\" with a command that reads a DSF file and writes a DSF "
+                            "file, or \"import\" with the DSF files the device wrote")
+        if kind == "import":
+            return ImportRateConverter(name, **spec)
         if kind == "cli" and not spec.get("command"):
             raise UserError("a class C device with adapter = \"cli\" needs a command (reading a DSF file, writing a DSF file); "
                             "without one, use adapter = \"reference\" for the built-in reference converter")

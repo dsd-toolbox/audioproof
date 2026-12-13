@@ -77,7 +77,8 @@ def _main(argv=None):
     q.add_argument("converter", help="'reference', a tool preset (ffmpeg, dsd2pcm, sox-dsd) or any name with --command")
     q.add_argument("--command", help="command template with {input} and {output}")
     q.add_argument("--args", help="extra arguments for a preset, put after the program name (for example --args '--filter pysacd'; write --args=--dither when the value starts with a dash)")
-    q.add_argument("--class", dest="klass", choices=["A", "B"], default="A", help="A: DSD to PCM, B: PCM to DSD")
+    q.add_argument("--class", dest="klass", choices=["A", "B", "C"], default="A",
+                   help="A: DSD to PCM, B: PCM to DSD, C: DSD to DSD (needs --command, or 'reference' for the built-in converter)")
     q.add_argument("-o", "--out", default="report")
     q.add_argument("--profile", choices=["gate", "quick", "full"], default="quick")
     q.add_argument("--plan", action="store_true", help="print what would be measured, then exit")
@@ -137,8 +138,9 @@ def _main(argv=None):
     s = sub.add_parser("signals", help="write every test signal a run feeds a device (to feed a device by hand)")
     s.add_argument("outdir", nargs="?", help="folder for the files (not needed with --list)")
     s.add_argument("--rate", type=int, default=88200, help="PCM rate of the test signals (default 88200)")
-    s.add_argument("--class", dest="klass", choices=["A", "B"], default="A",
-                   help="A: DSF files for a DSD to PCM converter (default), B: WAV files for a PCM to DSD modulator")
+    s.add_argument("--class", dest="klass", choices=["A", "B", "C"], default="A",
+                   help="A: DSF files for a DSD to PCM converter (default), B: WAV files for a PCM to DSD modulator, "
+                        "C: DSF files for a DSD to DSD converter")
     s.add_argument("--profile", choices=["quick", "full"], default="quick")
     s.add_argument("--only", nargs="+", metavar="TEST", help="write the signals of these tests only (names as for run --only)")
     s.add_argument("--rates", type=int, nargs="*", default=[], help="extra DSD rates for the rate table, for example 5644800 11289600")
