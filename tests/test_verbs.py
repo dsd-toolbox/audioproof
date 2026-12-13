@@ -265,7 +265,7 @@ def test_content_table_shows_difference_from_first_file():
     a = {"dr": 10, "integrated_lufs": -14.0, "true_peak_dbtp": -1.0, "clipped_runs": 0}
     b = {"dr": 12, "integrated_lufs": -16.5, "true_peak_dbtp": None, "clipped_runs": 3}
     out = verbs.content_table([a, b])
-    rows = {line.split("  ")[1].strip(): line for line in out.splitlines() if line.startswith("  ")}
+    rows = {label: line for _, label, _ in verbs.CONTENT_ROWS for line in out.splitlines() if line.startswith(f"  {label} ")}
     assert "10   12 (+2)" in rows["DR"]
     assert "-14.0 LUFS   -16.5 LUFS (-2.50)" in rows["integrated loudness"]
     assert "-1.0 dBTP   n/a" in rows["true peak"]  # a missing figure gives no difference
