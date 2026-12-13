@@ -177,7 +177,17 @@ The two rows after a full-scale burst are not measured on the reference modulato
 | DSD512 | 25.3 s | 4.6 s |
 | DSD1024 | 50.3 s | 7.5 s |
 
-The whole gate run for the five rates took 117.4 s (1:58 wall clock), peak memory 662 MiB (678 312 KiB resident, `/usr/bin/time -v`). The full form and the aarch64 run are not measured yet.
+The whole gate run for the five rates took 117.4 s (1:58 wall clock), peak memory 662 MiB (678 312 KiB resident, `/usr/bin/time -v`). The aarch64 run is not measured yet.
+
+The full form on the same five rates (x86_64 CI runner, run 1584, main `ca9bced`) passed at DSD512 and DSD1024. The whole run took 689.5 s (11:30 wall clock), peak memory 2021 MiB (2 069 604 KiB resident, `/usr/bin/time -v`). The nine extra signals include the 20 s hold and the 16 s multitone:
+
+| Rate | Reference modulator | Analysis |
+|---|---:|---:|
+| DSD64 | 15.2 s | 5.1 s |
+| DSD128 | 30.4 s | 5.3 s |
+| DSD256 | 77.1 s | 10.6 s |
+| DSD512 | 133.8 s | 19.3 s |
+| DSD1024 | 361.6 s | 30.8 s |
 
 ## A DSD source
 
@@ -220,7 +230,7 @@ dsd-measure modcheck --command "MODULATOR {input} {output} --rate {rate}" --rate
 
 - **Result:** `modcheck/modcheck.json`. `pass` is the verdict; `rates[].verdict[]` has one row per limit with `key`, `value`, `limit` and `pass`; `rates[].errors[]` names a signal that could not be measured.
 - **Gate form:** ten signals, 19 seconds of audio per rate, each converted once and the 0 dB SACD tone twice. On an x86_64 CI runner the analysis took 4.6 s at DSD512 and 7.5 s at DSD1024 and the reference modulator 25.3 s and 50.3 s (table above); the five-rate run took 117 s.
-- **Full form:** `--form full --rates 64 128 256 512 1024` for the validation before a release. It adds nine signals, among them a 20 s hold and a 16 s multitone. Its run time has not been measured yet.
+- **Full form:** `--form full --rates 64 128 256 512 1024` for the validation before a release. It adds nine signals, among them a 20 s hold and a 16 s multitone. On an x86_64 CI runner the five-rate run took 689.5 s with a peak of 2021 MiB (table above), so it belongs in the release validation, not in a gate.
 - **Disk:** the modulator's output files are deleted one by one as they are analysed, so the gate needs room for one file at a time the longest gate signal is 2.7 s: 29 MiB at DSD1024; the 20 s hold of the full form is 215 MiB.
 - **A DSD-to-DSD converter:** add `--source dsd64`.
 - **Needs:** Python 3.11 or later and a C compiler, as for [the release gate](ci-gate.md#what-the-runner-needs).
