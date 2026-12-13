@@ -219,7 +219,7 @@ dsd-measure modcheck --command "MODULATOR {input} {output} --rate {rate}" --rate
 ```
 
 - **Result:** `modcheck/modcheck.json`. `pass` is the verdict; `rates[].verdict[]` has one row per limit with `key`, `value`, `limit` and `pass`; `rates[].errors[]` names a signal that could not be measured.
-- **Gate form:** ten signals, 19 seconds of audio per rate, each converted once and the 0 dB SACD tone twice. On an x86_64 lab runner the analysis took 4.6 s at DSD512 and 7.5 s at DSD1024 and the reference modulator 25.3 s and 50.3 s (table above); the five-rate run took 117 s.
+- **Gate form:** ten signals, 19 seconds of audio per rate, each converted once and the 0 dB SACD tone twice. On an x86_64 CI runner the analysis took 4.6 s at DSD512 and 7.5 s at DSD1024 and the reference modulator 25.3 s and 50.3 s (table above); the five-rate run took 117 s.
 - **Full form:** `--form full --rates 64 128 256 512 1024` for the validation before a release. It adds nine signals, among them a 20 s hold and a 16 s multitone. Its run time has not been measured yet.
 - **Disk:** the modulator's output files are deleted one by one as they are analysed, so the gate needs room for one file at a time the longest gate signal is 2.7 s: 29 MiB at DSD1024; the 20 s hold of the full form is 215 MiB.
 - **A DSD-to-DSD converter:** add `--source dsd64`.
