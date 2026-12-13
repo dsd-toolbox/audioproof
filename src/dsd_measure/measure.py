@@ -305,6 +305,19 @@ def measure_device(adapter, profile="quick", in_rate=88200, log=None, only=None,
                 f"The -60 dB step gave dynamic-range figures that differ by {M['dynamic_range']['dr_spread_db']:.1f} dB "
                 "between windows of one run (A-weighted). The device's low-level noise may depend on its recent "
                 "history, so a single figure can differ between runs; the headline is the last window.")
+        if M["dynamic_range"]["dr_spread_flag"]:
+            # A separate -60 dB tone that starts from silence with a raised-cosine ramp: it has no
+            # staircase history, so it shows whether the spread comes from the steps before it.
+            lead = int(0.5 * in_rate)
+            r = int(0.05 * in_rate)
+            tone = sg.sine(f_tone, REF_DBFS - 60, in_rate, seg)
+            tone[:r] *= 0.5 - 0.5 * np.cos(np.pi * np.arange(r) / r)
+            yi, fsi, _ = ch.run(np.concatenate([np.zeros(lead), tone]), "levels_60db_isolated")
+            M["dynamic_range"]["isolated"] = an.dynamic_range(_tail(yi, n), fsi, f_tone, n)
+            res["notes"].append(
+                "A separate -60 dB tone, ramped in from silence, gave "
+                f"{M['dynamic_range']['isolated']['dr_a_db']:.1f} dB (A-weighted) without the steps before it; "
+                "it is reported as dynamic_range.isolated and the headline is unchanged.")
         # walk down from the top and stop at the first level that is out: a pass below a failure
         # (noise happening to line up) does not count
         lowest = None

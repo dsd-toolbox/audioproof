@@ -246,3 +246,21 @@ def test_dynamic_range_windows_flags_history_dependent_noise():
     assert r["dr_a_db"] == pytest.approx(steady["dr_a_db"], abs=0.01)  # headline is the last window
     one = an.dynamic_range_windows((tone + quiet)[:NFFT], FS, f0, NFFT)
     assert one["dr_spread_db"] is None and not one["dr_spread_flag"]
+
+
+def test_flagged_spread_adds_an_isolated_minus_60_db_run(monkeypatch):
+    from dsd_measure import adapters, measure
+    real = an.dynamic_range_windows
+
+    def flagged(*a, **k):
+        r = real(*a, **k)
+        r["dr_spread_flag"], r["dr_spread_db"] = True, 2.0
+        return r
+
+    monkeypatch.setattr(an, "dynamic_range_windows", flagged)
+    ad = adapters.Reference("a", klass="A", out_rate=44100)
+    r = measure.measure_device(ad, "quick", only=["levels"], log=lambda *_, **__: None)
+    assert r["errors"] == [], r["not_run"]
+    dr = r["metrics"]["dynamic_range"]
+    assert dr["isolated"]["dr_a_db"] > 0
+    assert any("ramped in from silence" in n for n in r["notes"])
