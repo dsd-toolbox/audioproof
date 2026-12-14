@@ -34,6 +34,8 @@ One slot, 6 cores and 7 GiB: the legs run one at a time. "Needs" is what must ex
 | Kernels 5.14 to 7.3 under KVM (the board's guest images) | VM, one at a time, 2 GiB | not planned as a leg | no | a guest image with Python and a compiler, and a way to start it from a job; the tests do not depend on the kernel, so this is the last item |
 | Bare board, RHEL 9.8 | host | by hand once | no | none |
 
+The full leg also runs the DSD512 and DSD1024 modulator check on the reference modulator ([High rates](high-rates.md), gate form at five rates): about 2 minutes more and 0.7 GiB of memory at its peak on x86-64 (not yet measured on the board). Its folder is not kept; only the sha256 of `modcheck.json` is printed.
+
 ## Not covered
 
 - **musl** (Alpine) and other userlands not in the table: the lock has no checked musl wheels. Not tried.

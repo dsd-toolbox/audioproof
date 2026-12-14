@@ -43,7 +43,7 @@ case $mode in
       for d in reference-decoder reference-modulator; do
         "$venv/bin/dsd-measure" gate "examples/reference-chain/$d" "$out/$d"
       done
-      # DSD512 and DSD1024 on the reference modulator (docs/high-rates.md); modcheck.json holds the bit hashes for `modcheck --compare` against an x86-64 run.
+      # DSD512 and DSD1024 on the reference modulator (docs/high-rates.md); the folder is not kept, only the sha256 of modcheck.json is printed.
       mc=$(mktemp -d)
       "$venv/bin/dsd-measure" modcheck --reference --form gate --rates 64 128 256 512 1024 -o "$mc"
       echo "modcheck.json sha256 (bit hashes of every stream are inside):"; sha256sum "$mc/modcheck.json"
