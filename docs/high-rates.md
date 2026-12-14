@@ -249,7 +249,7 @@ dsd-measure modcheck --compare x86/modcheck.json arm/modcheck.json
 
 The first run writes the input files into `stimuli/`; carry that folder to the second machine and give it to the same command there, with `-o arm`. `--compare` exits 0 when every output is bit for bit the same, 1 when one differs for the same input, and 2 when nothing could be compared because the inputs were not the same files. What is compared is the SHA-256 of the bits of both channels, not of the file, so a header field cannot hide or cause a difference.
 
-The candidate gate runs the gate form on the reference modulator at the five rates on every candidate and every night (row 11e of the [release test plan](release-test-plan.md)), and the aarch64 full leg (`scripts/ci-arm.sh full`) runs it on aarch64. The two results have not been compared with `--compare` yet; `--reference` records the hash of every bitstream it makes, so two such results can be compared the same way.
+The candidate gate runs the gate form on the reference modulator at the five rates on every candidate and every night (row 11k of the [release test plan](release-test-plan.md)), and the aarch64 full leg (`scripts/ci-arm.sh full`) runs it on aarch64. The aarch64 leg prints only the sha256 of `modcheck.json` and does not keep the folder, so the two results are compared by that printed hash alone, not with `--compare`; `--reference` records the hash of every bitstream it makes, so two such results can be compared the same way.
 
 ## File sizes, time and memory
 
