@@ -20,7 +20,7 @@ adapter = "cli"
 class = "B"
 command = "$PY $PWD/scripts/ref_modulate.py {input} {output} 11289600"
 TOML
-/usr/bin/time -v -o "$OUT/time.txt" nice -n 19 $PY -m dsd_measure run "$OUT/suite.toml" --profile "${PROFILE:-full}" --jobs "${JOBS:-1}" --no-cache -o "$OUT/report" > "$OUT/run.log" 2>&1 || { tail -20 "$OUT/run.log"; exit 1; }
+/usr/bin/time -v -o "$OUT/time.txt" nice -n 19 dsd-measure run "$OUT/suite.toml" --profile "${PROFILE:-full}" --jobs "${JOBS:-1}" --no-cache -o "$OUT/report" > "$OUT/run.log" 2>&1 || { tail -20 "$OUT/run.log"; exit 1; }
 grep -E "Maximum resident|Elapsed" "$OUT/time.txt"
 kb=$(sed -n "s/.*Maximum resident set size (kbytes): //p" "$OUT/time.txt")
 echo "peak ${kb} KB, limit ${LIMIT_KB} KB"
