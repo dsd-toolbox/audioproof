@@ -175,7 +175,13 @@ def store(k, bits, info):
     """Write an entry (private file, atomic rename). A full disk only loses the cache, not the run."""
     bits = np.asarray(bits)
     head = json.dumps({"n": int(len(bits)), "info": info}).encode()
-    body = head + np.packbits(bits > 0).tobytes()
+    n = len(bits)
+    packed = np.empty((n + 7) // 8, np.uint8)
+    step = 1 << 20  # a multiple of 8 bits: packed a piece at a time, so no whole-signal boolean copy
+    for i in range(0, n, step):
+        piece = np.packbits(bits[i : i + step] > 0)
+        packed[i // 8 : i // 8 + len(piece)] = piece
+    body = head + packed.tobytes()
     blob = MAGIC + struct.pack("<Q", len(head)) + hashlib.sha256(body).digest() + body
     d = directory()
     try:
