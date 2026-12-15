@@ -253,12 +253,16 @@ class Reference(Adapter):
         clipped = bool(np.max(np.abs(x)) > lim)
         x = np.clip(x, -lim, lim)
         chans = x if x.ndim == 2 else x[None]
-        out = []
-        for c in chans:
+        out = None
+        for i, c in enumerate(chans):
             bits, info = _encode.encode(c, fs, self.dsd_rate)
-            out.append(bits)
+            if out is None:  # one array for all channels, filled in turn: no list of channels plus a stacked copy
+                out = bits[None] if x.ndim == 1 else np.empty((len(chans), len(bits)), np.int8)
+            if x.ndim == 2:
+                out[i] = bits
+            del bits
         self.log.append({"clipped_to_peak_level": clipped, "ntf": info["ntf"], "fallbacks": info["fallbacks"]})
-        return (np.array(out) if x.ndim == 2 else out[0]), self.dsd_rate
+        return (out if x.ndim == 2 else out[0]), self.dsd_rate
 
 
 class RateConverter(Adapter):
@@ -315,7 +319,15 @@ class RateConverter(Adapter):
             y = _decode.decode(b, rate, RateConverter.DECODE_RATE)
             lim = PEAK_PCT / 100 * 1.0005
             return _encode.encode(np.clip(y, -lim, lim), RateConverter.DECODE_RATE, target_rate)[0]
-        return np.array([one(b) for b in bits]) if np.ndim(bits) == 2 else one(bits)
+        if np.ndim(bits) != 2:
+            return one(bits)
+        out = None
+        for i, b in enumerate(bits):  # filled channel by channel: no list of channels plus a stacked copy
+            r = one(b)
+            if out is None:
+                out = np.empty((len(bits), len(r)), np.int8)
+            out[i] = r
+        return out
 
     def dsd_to_dsd(self, bits, rate):
         """DSD in, DSD out: returns ``(bits, rate)`` of what the device wrote."""
@@ -333,8 +345,7 @@ class RateConverter(Adapter):
         run_checked(cmd, shell=self.shell, timeout=self.timeout)
         if not o.exists():
             raise RuntimeError(f"{self.name}: the command ran but wrote no file at the {{output}} path")
-        out, orate = read_dsf(o)
-        out = np.array(out)
+        out, orate = read_dsf(o)  # already an array: no second copy of the whole output
         self.log.append({"input_sha256": sha256_file(i), "output_sha256": sha256_file(o), "rate": orate})
         self._work.discard(i, o)
         if orate != self.target_rate:
@@ -378,7 +389,7 @@ class ImportRateConverter(RateConverter):
         if orate != self.target_rate:
             raise RuntimeError(f"{self.name}: {p.name} is DSD at {orate} Hz, but target_rate is {self.target_rate} Hz")
         self.log.append({"output_sha256": sha256_file(p), "rate": orate})
-        return _pick(np.array(out), bits), orate
+        return _pick(out, bits), orate
 
 
 class Recorder(Reference):
