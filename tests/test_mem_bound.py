@@ -2,6 +2,7 @@
 import tracemalloc
 
 import numpy as np
+import pytest
 
 from dsd_measure import adapters, stimcache
 
@@ -52,9 +53,6 @@ def test_packed_bits_equal_unpacked(tmp_path):
     a = an.stability_report(pk[0], rate, start=4001)
     b = an.stability_report(full[0][4001:], rate)
     assert a == b
-
-
-import pytest
 
 
 @pytest.mark.slow
