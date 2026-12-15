@@ -7,10 +7,10 @@ The release test plan and the per-change checks also run on the maintainer's own
 | Workflow | When | What |
 |---|---|---|
 | `ci.yml` | every push and pull request | ruff and the test suite on Python 3.11 to 3.14 (a pull request runs the tests marked `slow` on 3.14 only, a push to `main` on all four), the Linux gate self-test, zizmor on `.github`, the offline docs checks |
-| `arm64.yml` | nightly, by hand (no pull request waits for it) | the aarch64 legs of the [ARM test plan](arm-test-plan.md); skipped with a notice until a runner with the label `lab-arm64` exists and the repository variable `LAB_ARM64` is `yes` |
+| `arm64.yml` | by hand only; the nightly start is suspended (owner, 14 Dec 2026) | the aarch64 legs of the [ARM test plan](arm-test-plan.md); skipped with a notice until a runner with the label `lab-arm64` exists and the repository variable `LAB_ARM64` is `yes` |
 | `candidate-gate.yml` | tags `v*-rc*`, or by hand with a ref | one job per row of the [release test plan](release-test-plan.md), then `candidate-gate / verdict` |
 | `soak-gate.yml` | weekly, or by hand with a ref | an extra run of the 90-minute soak (plan row 11i); the soak that counts is the job `soak` of `candidate-gate.yml`, a need of the verdict |
-| `wheels.yml` | weekly, or by hand (no pull request, merge or release waits for it) | builds the prebuilt wheels for Linux x86-64 and aarch64 ([Install](install.md#prebuilt-wheels-linux)), installs each into a clean environment with no C compiler and checks that the core comes from the wheel and gives the same bits as the pure-Python reference; the aarch64 leg runs only when `LAB_ARM64` is `yes` |
+| `wheels.yml` | weekly, or by hand (no pull request, merge or release waits for it) | builds the prebuilt wheels for Linux x86-64 and aarch64 ([Install](install.md#prebuilt-wheels-linux)), installs each into a clean environment with no C compiler and checks that the core comes from the wheel and gives the same bits as the pure-Python reference; the aarch64 leg is suspended (by hand only, and only when `LAB_ARM64` is `yes`) |
 
 Jobs run in the image built from `.forgejo/gate.Containerfile` (Fedora 43, Python 3.11 to 3.14, gcc, ffmpeg-free, stock SoX, and SoX-DSD and sacd_extract built exactly as in `containers/`). A job container cannot start Podman, so `tools/reftool.sh` runs with `REFTOOL_ENGINE=reftool-engine`, a small stand-in that runs the same pinned binaries.
 
