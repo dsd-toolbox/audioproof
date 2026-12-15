@@ -678,9 +678,11 @@ class StabilityScan:
         self._last, self._run, self.longest = None, 0, 0
         self._rows = []  # per row: [largest count, smallest count, sum of counts]
 
-    def feed(self, bits):
-        bits = np.asarray(bits)
-        for i in range(0, len(bits), self.PIECE):
+    def feed(self, bits, start=0):
+        """Scan ``bits[start:]``; a packed record is unpacked one piece at a time."""
+        if not hasattr(bits, "_slice"):
+            bits = np.asarray(bits)
+        for i in range(start, len(bits), self.PIECE):
             self._piece(bits[i : i + self.PIECE] > 0)
 
     def _piece(self, b):
@@ -732,7 +734,7 @@ class StabilityScan:
         return np.array(out).reshape(-1, 3).T
 
 
-def stability_report(bits, fs_dsd, window=28):
+def stability_report(bits, fs_dsd, window=28, start=0):
     scan = StabilityScan(window)
-    scan.feed(bits)
+    scan.feed(bits, start)
     return scan.report()

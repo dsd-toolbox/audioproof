@@ -41,8 +41,73 @@ def write_dsf(path, bits, rate):
             f.write(packed.tobytes())
 
 
-def read_dsf(path):
-    """Return (bits[channels, samples] int8 +-1, rate)."""
+class PackedBits:
+    """DSD bits (channels x samples) kept packed, one bit per bit, and unpacked to int8 +1 / -1 a slice at a time.
+
+    Behaves like the int8 array ``read_dsf`` returns for what the readers need: ``shape``, ``ndim``,
+    ``len``, rows, ``[row, a:b]`` and ``[a:b]`` slices (each unpacked on demand), iteration over rows
+    and ``np.asarray`` (the whole array, for code that wants it). Memory is 1/8 of the int8 array.
+    """
+
+    dtype = np.dtype(np.int8)
+
+    def __init__(self, packed, n, bitorder="little", row=None):
+        self._p, self.n, self._order = packed, int(n), bitorder  # packed: channels x bytes, uint8
+        self._row = row  # None: 2-D; an int: one channel (1-D view)
+
+    @property
+    def shape(self):
+        return (self.n,) if self._row is not None else (self._p.shape[0], self.n)
+
+    @property
+    def ndim(self):
+        return len(self.shape)
+
+    def __len__(self):
+        return self.shape[0]
+
+    def _slice(self, c, a, b):
+        a, b, _ = slice(a, b).indices(self.n)
+        if b <= a:
+            return np.empty(0, np.int8)
+        k0, k1 = a // 8, -(-b // 8)
+        u = np.unpackbits(self._p[c, k0:k1], bitorder=self._order)[a - 8 * k0 : b - 8 * k0]
+        return u.astype(np.int8) * 2 - 1
+
+    def __getitem__(self, key):
+        if self._row is not None:
+            if isinstance(key, slice) and key.step in (None, 1):
+                return self._slice(self._row, key.start, key.stop)
+            return self._slice(self._row, None, None)[key]
+        if isinstance(key, (int, np.integer)):
+            return PackedBits(self._p, self.n, self._order, row=int(key) % self._p.shape[0])
+        if (isinstance(key, tuple) and len(key) == 2 and isinstance(key[0], (int, np.integer))
+                and isinstance(key[1], slice) and key[1].step in (None, 1)):
+            return self._slice(int(key[0]) % self._p.shape[0], key[1].start, key[1].stop)
+        return np.asarray(self)[key]
+
+    def __iter__(self):
+        if self._row is not None:
+            yield from self._slice(self._row, None, None)
+        else:
+            for c in range(self._p.shape[0]):
+                yield self[c]
+
+    def __array__(self, dtype=None, copy=None):
+        if self._row is not None:
+            out = self._slice(self._row, None, None)
+        else:
+            out = np.empty(self.shape, np.int8)
+            for c in range(self.shape[0]):
+                out[c] = self._slice(c, None, None)
+        return out if dtype is None else out.astype(dtype)
+
+    def astype(self, dtype):
+        return np.asarray(self).astype(dtype)
+
+
+def read_dsf(path, packed=False):
+    """Return (bits[channels, samples] int8 +-1, rate); with ``packed`` a ``PackedBits`` that holds 1 bit per bit."""
     mm = np.memmap(path, dtype=np.uint8, mode="r")
     buf = bytes(mm[: 28 + 52 + 12])
     if buf[:4] != b"DSD ":
@@ -65,6 +130,19 @@ def read_dsf(path):
     nblocks = len(raw) // per
     n = min(n, nblocks * block * 8)
     bitorder = "little" if bps == 1 else "big"
+    if packed:
+        # DSF blocks hold ``block`` bytes per channel in turn: gather each channel's bytes, no unpacking
+        nb = -(-n // 8)
+        pk = np.empty((ch, nb), np.uint8)
+        for k0 in range(0, nblocks, GROUP):
+            lo, hi = k0 * block, min(nb, min(nblocks, k0 + GROUP) * block)
+            if hi <= lo:
+                break
+            grp = np.asarray(raw[k0 * per : min(nblocks, k0 + GROUP) * per]).reshape(-1, ch, block)
+            for c in range(ch):
+                pk[c, lo:hi] = grp[:, c, :].reshape(-1)[: hi - lo]
+        del raw, mm
+        return PackedBits(pk, n, bitorder), rate
     bits = np.empty((ch, n), np.int8)
     for k0 in range(0, nblocks, GROUP):
         k1 = min(nblocks, k0 + GROUP)

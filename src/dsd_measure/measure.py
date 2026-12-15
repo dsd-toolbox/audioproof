@@ -657,7 +657,7 @@ def measure_device(adapter, profile="quick", in_rate=88200, log=None, only=None,
             bits, rate = adapter.pcm_to_dsd(x, in_rate)
             # the density and run figures are taken piece by piece: no copy of the hold is made
             scan = an.StabilityScan(row=rate)
-            scan.feed(bits[int(0.5 * rate):])
+            scan.feed(bits, int(0.5 * rate))
             s = scan.report()
             d = int(2**18 / REF_FS * rate)
             y0 = dec.decode(bits[int(0.5 * rate) : int(0.5 * rate) + d + 2**22], rate, REF_FS)
@@ -940,7 +940,7 @@ def measure_device(adapter, profile="quick", in_rate=88200, log=None, only=None,
                             "thdn_a_db": m["thdn_a_db"], "dr_a_db": dr["dr_a_db"]})
                 if not A:
                     pk, rate = adapter.pcm_to_dsd(sg.sine(f_tone, PEAK_DBFS, in_rate, int(4 * in_rate)), in_rate)
-                    row["stability_peak"] = {"saturated": an.stability_report(pk[int(0.5 * rate):], rate)["saturated"]}
+                    row["stability_peak"] = {"saturated": an.stability_report(pk, rate, start=int(0.5 * rate))["saturated"]}
                     rng = np.random.default_rng(7)
                     xs = tpdf(int(5 * in_rate), rng)
                     bits, rate = adapter.pcm_to_dsd(xs, in_rate)

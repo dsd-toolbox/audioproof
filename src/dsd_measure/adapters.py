@@ -524,7 +524,7 @@ class Cli(Adapter):
         i, o = d / f"in{n}.wav", d / f"out{n}.{self.output_ext}"
         write_wav(i, x, fs, "pcm32")
         self._run(i, o)
-        bits, rate = read_dsf(o)
+        bits, rate = read_dsf(o, packed=True)
         self.log.append({"input_sha256": sha256_file(i), "output_sha256": sha256_file(o), "rate": rate})
         self._work.discard(i, o)
         return _pick(bits, x), rate
@@ -638,7 +638,7 @@ class ReftoolSox(Adapter):
         mod = AUTO_SDM.get(self.dsd_rate // 44100, "clans-8") if self.modulator == "auto" else self.modulator
         self._call(["/in/x.wav", "/out/x.dsf", "rate", "-v", str(self.dsd_rate), "sdm", "-f", mod]
                    + self.TRELLIS[self.trellis])
-        bits, rate = read_dsf(self._out / "x.dsf")
+        bits, rate = read_dsf(self._out / "x.dsf", packed=True)
         self.log.append({"input_sha256": sha256_file(self._in / "x.wav"),
                          "output_sha256": sha256_file(self._out / "x.dsf"), "rate": rate,
                          "input_gain_db": self.input_gain_db, "clipped_at_full_scale": clipped})
@@ -676,7 +676,7 @@ class Import(Adapter):
         p = self.dir / f"{self.current}.dsf"
         if not p.exists():
             raise FileNotFoundError(p)
-        bits, rate = read_dsf(p)
+        bits, rate = read_dsf(p, packed=True)
         self.log.append({"output_sha256": sha256_file(p), "rate": rate})
         return _pick(bits, x), rate
 
