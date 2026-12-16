@@ -37,6 +37,7 @@ Tests for `--only`: `reference_floor`, `levels`, `thdn_freq`, `frequency_respons
 | `DSD_MEASURE_CACHE_DIR` | Folder for the cache (an absolute path) instead of `$XDG_CACHE_HOME/dsd-measure` or `~/.cache/dsd-measure` |
 | `DSD_MEASURE_RECORD_PATHS` | `1` records the absolute path of every program and of an imported folder in the report (also `record_paths = true` in `[suite]`). Off by default: a path through the user's home folder in a shared report names the person; the name, the version and the SHA-256 of the executable are recorded either way |
 | `DSD_MEASURE_CACHE_MAX_MB` | Size limit of the cached test signals in MiB (default 4096) |
+| `DSD_MEASURE_UI_DEBUG` | Any non-empty value makes the web interface worker print the full traceback of a failed job to its error output; it shows install paths. For developers; off by default |
 
 ## Guided commands
 
