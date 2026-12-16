@@ -22,6 +22,21 @@ DRIVER = Path(__file__).with_name("dsm_driver.c")
 SAN = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"]
 
 
+def asan_runtime():
+    """Path of the real libasan runtime. `cc -print-file-name=libasan.so` can name a short linker-script stub, which LD_PRELOAD cannot load."""
+    def ask(name):
+        out = subprocess.run(["cc", f"-print-file-name={name}"], capture_output=True, text=True).stdout.strip()
+        return out if os.path.isabs(out) and os.path.exists(out) else ""
+    for name in ["libasan.so"] + [f"libasan.so.{n}" for n in range(12, 5, -1)]:
+        p = ask(name)
+        if p:
+            real = os.path.realpath(p)
+            with open(real, "rb") as f:
+                if f.read(4) == b"\x7fELF":
+                    return real
+    return ""
+
+
 def fail(msg):
     print("FAIL:", msg)
     sys.exit(1)
@@ -80,9 +95,9 @@ def asan(tmp):
     print("driver: ASan/UBSan clean, bits equal the normal build")
 
     # the encode tests and a short encode, with the core the library loads built with the sanitizers
-    lib = subprocess.run(["cc", "-print-file-name=libasan.so"], capture_output=True, text=True, check=True).stdout.strip()
-    if not os.path.isabs(lib):
-        fail("libasan.so not found: the image needs libasan and libubsan (gate.Containerfile)")
+    lib = asan_runtime()
+    if not lib:
+        fail("libasan runtime not found: the image needs libasan and libubsan (gate.Containerfile)")
     env = dict(os.environ, LD_PRELOAD=lib, ASAN_OPTIONS="detect_leaks=0:halt_on_error=1",
                UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1",
                DSD_MEASURE_CACHE_DIR=str(tmp / "cache"), DSD_MEASURE_NO_CACHE="1", DSM_SAN_FLAGS=" ".join(SAN))
