@@ -125,8 +125,7 @@ def asan(tmp):
 def valgrind(tmp):
     vg = shutil.which("valgrind")
     if not vg:
-        print("NOTE: valgrind is not in this image; the memcheck run is skipped")
-        return
+        fail("valgrind is not in this image (use ci-dsdmeasure:2); the memcheck run cannot be skipped")
     inp, out = tmp / "in.bin", tmp / "out.bin"
     want = make_input(inp, n=60_011, block=8_191)
     exe = tmp / "dsm_vg"
