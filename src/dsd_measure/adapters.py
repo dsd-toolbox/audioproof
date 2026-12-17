@@ -10,7 +10,6 @@ documented level-convention difference (for example a tool that maps WAV full sc
 import hashlib
 import os
 import re
-import shlex
 import shutil
 import signal
 import subprocess
@@ -19,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import cmdline
 from . import decode as _decode
 from . import encode as _encode
 from .dsf import read_dsf, write_dff, write_dsf
@@ -59,13 +59,13 @@ def program_identity(command, version_command=None, timeout=20):
     a missing version is recorded, never guessed.
     """
     try:
-        words = shlex.split(str(command))
+        words = cmdline.split(str(command))
     except ValueError:
         words = str(command).split()
     exe = words[0] if words else ""
     paths = record_paths()
     rec = {"program": exe if paths else os.path.basename(exe), "path": None, "sha256": None, "version": None}
-    found = shutil.which(exe) if exe and "/" not in exe else (exe if exe and os.path.isfile(exe) else None)
+    found = cmdline.find(exe)
     if found:
         real = os.path.realpath(found)
         rec["path"] = real if paths else None
@@ -73,7 +73,7 @@ def program_identity(command, version_command=None, timeout=20):
             rec["sha256"] = sha256_file(real)
         except OSError:
             pass
-    tries = [shlex.split(version_command)] if version_command else ([[found or exe, "--version"], [found or exe, "-version"]] if exe else [])
+    tries = [cmdline.split(version_command)] if version_command else ([[found or exe, "--version"], [found or exe, "-version"]] if exe else [])
     for cmd in tries:
         try:
             r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout, text=True, errors="replace")
@@ -90,6 +90,17 @@ def sha256_array(a):
     return hashlib.sha256(np.ascontiguousarray(a).tobytes()).hexdigest()
 
 
+def _kill_tree(p):
+    if cmdline.is_windows():  # pragma: no cover - Windows only
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
+        p.kill()
+        return
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
 def run_checked(cmd, shell=False, timeout=3600):
     """Run a command in its own process group; keep the tool's error text in the exception.
 
@@ -97,14 +108,11 @@ def run_checked(cmd, shell=False, timeout=3600):
     outlive the run.
     """
     p = subprocess.Popen(cmd, shell=shell, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.PIPE, start_new_session=True)
+                         stderr=subprocess.PIPE, **cmdline.popen_flags())
     try:
         _, err = p.communicate(timeout=timeout)
     except BaseException as e:  # TimeoutExpired, KeyboardInterrupt, anything else
-        try:
-            os.killpg(p.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+        _kill_tree(p)
         p.communicate()
         if isinstance(e, subprocess.TimeoutExpired):
             raise TimeoutError(f"command timed out after {timeout} s and was killed") from None
@@ -339,9 +347,9 @@ class RateConverter(Adapter):
         write_dsf(i, bits, rate)
         a, b = str(i), str(o)
         if self.shell:
-            cmd = substitute(self.command, input=shlex.quote(a), output=shlex.quote(b))
+            cmd = substitute(self.command, input=cmdline.quote(a), output=cmdline.quote(b))
         else:
-            cmd = [substitute(w, input=a, output=b) for w in shlex.split(self.command)]
+            cmd = [substitute(w, input=a, output=b) for w in cmdline.split(self.command)]
         run_checked(cmd, shell=self.shell, timeout=self.timeout)
         if not o.exists():
             raise RuntimeError(f"{self.name}: the command ran but wrote no file at the {{output}} path")
@@ -494,9 +502,9 @@ class Cli(Adapter):
     def _run(self, in_path, out_path):
         i, o = str(in_path), str(out_path)
         if self.shell:
-            cmd = substitute(self.command, input=shlex.quote(i), output=shlex.quote(o))
+            cmd = substitute(self.command, input=cmdline.quote(i), output=cmdline.quote(o))
         else:
-            cmd = [substitute(w, input=i, output=o) for w in shlex.split(self.command)]
+            cmd = [substitute(w, input=i, output=o) for w in cmdline.split(self.command)]
         run_checked(cmd, shell=self.shell, timeout=self.timeout)
 
     def _tmp(self):

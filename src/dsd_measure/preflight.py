@@ -5,12 +5,12 @@ tool's own error printed once, instead of after a minute of identical errors and
 """
 
 import os
-import shlex
 import shutil
 import time
 
 import numpy as np
 
+from . import cmdline
 from . import outformat as of
 from . import signals as sg
 from .errors import MissingTool, UserError
@@ -25,7 +25,7 @@ TIMEOUT = 120
 def exe_of(command, shell=False):
     """The program a command template starts, or None when it cannot be told."""
     try:
-        words = shlex.split(command)
+        words = cmdline.split(command)
     except ValueError:
         return None
     return words[0] if words else None
@@ -36,8 +36,9 @@ def check_program(command, shell=False, what="the command"):
     exe = exe_of(command, shell)
     if exe is None or shell:
         return exe
-    if "/" in exe:
-        if not (os.path.isfile(exe) and os.access(exe, os.X_OK)):
+    if cmdline.has_dir(exe):
+        found = cmdline.find(exe)
+        if not (found and os.access(found, os.X_OK)):
             raise UserError(f"{what}: {exe} is not an executable file. Check the path.")
     elif shutil.which(exe) is None:
         raise MissingTool(f"{what}: {exe} is not on PATH. Install it, or give its full path in the command.")
