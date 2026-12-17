@@ -3,15 +3,20 @@
 # that the C core is the one the wheel ships (not compiled) and that it gives the same bits as the pure-Python loop.
 set -eu
 wheel="$1"; py="$2"
-case "$wheel" in *-py3-none-manylinux*) ;; *) echo "check-wheel: $wheel is not a platform wheel" >&2; exit 1 ;; esac
+case "$wheel" in *-py3-none-manylinux*|*-py3-none-macosx*|*-py3-none-win_amd64.whl) ;; *) echo "check-wheel: $wheel is not a platform wheel" >&2; exit 1 ;; esac
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 "$py" -m venv "$tmp/venv"
-"$tmp/venv/bin/pip" install -q "$wheel"
-# A PATH with python and the shell tools but no compiler.
-mkdir "$tmp/bin"
-for t in sh env; do ln -s "$(command -v $t)" "$tmp/bin/$t"; done
+if [ -d "$tmp/venv/Scripts" ]; then vpy="$tmp/venv/Scripts/python.exe"; else vpy="$tmp/venv/bin/python"; fi
+"$vpy" -m pip install -q "$wheel"
 cd "$tmp"  # not the source tree: the installed package is imported
-XDG_CACHE_HOME="$tmp/cache" PATH="$tmp/bin" "$tmp/venv/bin/python" -I - <<'PY'
+if [ "$(uname -s)" = Linux ]; then
+  # A PATH with python and the shell tools but no compiler. (On macOS and Windows the PATH is left alone: the
+  # core must come from the wheel, which the check below proves, because a compiled core would sit in the cache.)
+  mkdir "$tmp/bin"
+  for t in sh env; do ln -s "$(command -v $t)" "$tmp/bin/$t"; done
+  PATH="$tmp/bin"; export PATH
+fi
+XDG_CACHE_HOME="$tmp/cache" "$vpy" -I - <<'PY'
 import numpy as np
 from dsd_measure import encode
 lib = encode._build_lib()

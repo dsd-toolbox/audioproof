@@ -21,7 +21,11 @@ On Debian or Ubuntu use `sudo apt install -y build-essential git python3-pip pip
 
 A platform wheel for Linux x86-64 or aarch64 (`dsd_measure-VERSION-py3-none-manylinux_2_28_x86_64.whl`, or `..._aarch64.whl`) carries the C core already compiled, so no compiler is needed. It works with every Python 3.11 or later. The core is built with the same flags as the first-use build and the same source, so the bits are identical; its file name holds a hash of the source and flags, and a core with another name is ignored and compiled again. Install with `pip install` on the wheel file. Without a wheel for your system, nothing changes: the core is built the first time it is used.
 
-A maintainer builds the wheels with `scripts/build-wheel.sh` in a `manylinux_2_28` container, and `scripts/check-wheel.sh` installs one without a compiler and checks it; the `wheels` workflow does both. macOS and Windows wheels are not part of this.
+A maintainer builds the wheels with `scripts/build-wheel.sh` in a `manylinux_2_28` container, and `scripts/check-wheel.sh` installs one without a compiler and checks it; the `wheels` workflow does both.
+
+### Prebuilt wheels (macOS and Windows)
+
+`scripts/build-wheel.sh` also builds a macOS wheel (`macosx_11_0_arm64` or `macosx_10_13_x86_64`, by the Mac it runs on) and a Windows x64 wheel (`win_amd64`, in Git Bash with a MinGW-w64 `gcc`), and `scripts/check-wheel.sh` checks them the same way. The `wheels` workflow runs those two jobs by hand when a Mac or Windows runner is on. They are not yet published, and the macOS app and the Windows installer around them are not part of this.
 
 ## macOS
 

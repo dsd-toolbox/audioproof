@@ -346,6 +346,23 @@ def test_a_prebuilt_core_is_used_only_when_its_name_matches(tmp_path, monkeypatc
     assert encode._build_lib() == good
 
 
+def test_a_prebuilt_core_on_windows_ignores_the_group_and_other_write_bits(tmp_path, monkeypatch):
+    """Windows reports st_mode 0o666 for every file, so the Unix write-bit test would refuse every wheel there."""
+    import shutil
+    import types
+    pkg = tmp_path / "pkg"
+    (pkg / "csrc").mkdir(parents=True)
+    (pkg / "_prebuilt").mkdir()
+    monkeypatch.setattr(encode, "__file__", str(pkg / "encode.py"))
+    shutil.copy(Path(__import__("dsd_measure").__file__).parent / "csrc" / "dsm.c", pkg / "csrc" / "dsm.c")
+    core = pkg / "_prebuilt" / f"dsm_{encode.core_tag()}.so"
+    core.write_bytes(b"x")
+    os.chmod(core, 0o777)
+    assert encode._prebuilt_lib() is None
+    monkeypatch.setattr(encode, "os", types.SimpleNamespace(name="nt", lstat=os.lstat))
+    assert encode._prebuilt_lib() == core
+
+
 def test_core_tag_follows_source_and_flags(tmp_path):
     from dsd_measure import _core
     src = tmp_path / "dsm.c"
