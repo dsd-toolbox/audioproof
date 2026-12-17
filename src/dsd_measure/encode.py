@@ -159,7 +159,9 @@ def _prebuilt_lib():
         st = os.lstat(p)
     except OSError:
         return None
-    if not stat.S_ISREG(st.st_mode) or st.st_mode & 0o022:
+    if not stat.S_ISREG(st.st_mode):
+        return None
+    if os.name != "nt" and st.st_mode & 0o022:  # Windows has no group/other write bits: st_mode is always 0o666 there
         return None
     return p
 
