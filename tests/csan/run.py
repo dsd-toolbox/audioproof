@@ -106,7 +106,10 @@ def asan(tmp):
                XDG_CACHE_HOME=str(tmp / "cache"), DSD_MEASURE_NO_CACHE="1", DSM_SAN_FLAGS=" ".join(SAN))
     code = ("import os, sys\n"
             "from dsd_measure import encode\n"
-            "encode.CFLAGS += os.environ['DSM_SAN_FLAGS'].split()\n"
+            "from dsd_measure import _core\n"
+            "san = os.environ['DSM_SAN_FLAGS'].split()\n"
+            "encode.CFLAGS += san\n"
+            "_core.CFLAGS += san  # tests/test_hardening.py checks that both lists are equal\n"
             "import numpy as np, pytest\n"
             "x = 0.5 * np.sin(2 * np.pi * 1000 * np.arange(4410) / 44100)\n"
             "bits, info = encode.encode(x, 44100)\n"
