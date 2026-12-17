@@ -98,9 +98,12 @@ def asan(tmp):
     lib = asan_runtime()
     if not lib:
         fail("libasan runtime not found: the image needs libasan and libubsan (gate.Containerfile)")
-    env = dict(os.environ, LD_PRELOAD=lib, ASAN_OPTIONS="detect_leaks=0:halt_on_error=1",
+    # A private XDG_CACHE_HOME keeps the sanitized core out of the user's cache. DSD_MEASURE_CACHE_DIR must stay unset:
+    # it overrides XDG_CACHE_HOME, and tests/test_hardening.py checks that XDG_CACHE_HOME is followed.
+    env = {k: v for k, v in os.environ.items() if k != "DSD_MEASURE_CACHE_DIR"}
+    env.update(LD_PRELOAD=lib, ASAN_OPTIONS="detect_leaks=0:halt_on_error=1",
                UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1",
-               DSD_MEASURE_CACHE_DIR=str(tmp / "cache"), DSD_MEASURE_NO_CACHE="1", DSM_SAN_FLAGS=" ".join(SAN))
+               XDG_CACHE_HOME=str(tmp / "cache"), DSD_MEASURE_NO_CACHE="1", DSM_SAN_FLAGS=" ".join(SAN))
     code = ("import os, sys\n"
             "from dsd_measure import encode\n"
             "encode.CFLAGS += os.environ['DSM_SAN_FLAGS'].split()\n"
