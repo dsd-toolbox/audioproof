@@ -6,7 +6,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Added
 
-- `dsd-measure dr` reads FLAC (8 to 24 bit, 1 to 8 channels) with a decoder in the tree: no flac tool or other package is needed. Frame CRCs and the STREAMINFO MD5 are checked, and a file that fails them is refused (issue 9, follow-up 5). Figures for existing inputs do not change.
+- `dsd-measure dr` reads FLAC (8 to 24 bit, 1 to 8 channels) with a decoder in the tree: no FLAC tool or other package is needed. Frame CRCs and the STREAMINFO MD5 are checked, and a file that fails them is refused (issue 9, follow-up 5). Figures for existing inputs do not change.
 - `dsd-measure dr FOLDER --against FOLDER` compares two releases of an album: tracks matched by title, then by position; per-pair DR and loudness change, a flag for a probably different master, and one sentence of result (issue 9, follow-up 3). `--json` writes the pairs.
 - `dsd-measure dr FOLDER --against FOLDER --null` nulls each matched pair after fitting offset and level and prints the residual, so two releases of one master can be told from two masters (issue 9, follow-up 4).
 - `dsd-measure dr FOLDER` measures every WAV, AIFF, FLAC, DSF and DFF file in a folder: one line per track and the album DR (mean of the rounded track values; issue 9, follow-up 2). `--json` writes all tracks.
