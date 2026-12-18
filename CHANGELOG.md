@@ -6,6 +6,8 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## 0.1.4 - 2026-12-18
 
+This release carries the first parts of two larger requests: GitHub issue 9 (content analysis with `dr`) and GitHub issue 2 (the guided front end). Both stay open for the parts that follow.
+
 ### Added
 
 - `dsd-measure dr FOLDER --against FOLDER` compares two releases of an album: tracks matched by title, then by position; per-pair DR and loudness change, a flag for a probably different master, and one sentence of result (issue 9, follow-up 3). `--json` writes the pairs.
