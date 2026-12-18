@@ -25,7 +25,7 @@ A maintainer builds the wheels with `scripts/build-wheel.sh` in a `manylinux_2_2
 
 ### Prebuilt wheels (macOS and Windows)
 
-`scripts/build-wheel.sh` also builds a macOS wheel (`macosx_11_0_arm64` or `macosx_10_13_x86_64`, by the Mac it runs on) and a Windows x64 wheel (`win_amd64`, in Git Bash with a MinGW-w64 `gcc`), and `scripts/check-wheel.sh` checks them the same way. The `wheels` workflow runs those two jobs by hand when a Mac or Windows runner is on. They are not yet published, and the macOS app and the Windows installer around them are not part of this.
+`scripts/build-wheel.sh` also builds a macOS wheel (`macosx_11_0_arm64` or `macosx_10_13_x86_64`, by the Mac it runs on) and a Windows x64 wheel (`win_amd64`, in Git Bash with a MinGW-w64 `gcc`), and `scripts/check-wheel.sh` checks them the same way. The `wheels` workflow runs the Windows job by hand when the lab Windows runner is on; the public `wheels-macos` workflow builds and checks the macOS arm64 and x86-64 wheels on hosted runners, on a release tag and by hand, and keeps them as job artifacts. They are not yet published, and the macOS app and the Windows installer around them are not part of this.
 
 ## macOS
 
