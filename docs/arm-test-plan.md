@@ -2,7 +2,7 @@
 
 # ARM (aarch64 Linux) test plan
 
-What is tested on 64-bit ARM Linux, where, and what is not. Status (18 Dec 2026): ARM is restored on real ARM hardware only (a dedicated ARM board; owner order of 18 Dec 2026, no emulation, no nightly schedule). **No result is claimed here until a leg has run green on it; the run times are recorded here when measured.** The legs below exist in `.forgejo/workflows/arm64.yml` and are skipped, with a notice, until the lab has a runner for them. This page claims no result.
+What is tested on 64-bit ARM Linux, where, and what is not. Status (18 Dec 2026): ARM is restored on real ARM hardware only (a dedicated ARM board; owner order of 18 Dec 2026, no emulation, no nightly schedule). **No result is claimed here until a leg has run green on it; the run times are recorded here when measured.** The legs below exist in `.forgejo/workflows/arm64.yml` and are skipped, with a notice, until the lab has a runner for them.
 
 ## What is published for ARM
 
