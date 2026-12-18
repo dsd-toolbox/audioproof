@@ -162,6 +162,7 @@ dsd-upsample streams, so its memory is small and does not grow with the album. R
 | 5 min | all threads | 66 MB | 26 s | 0.85 GB |
 | 5 min | `--single-thread` | 16 MB | 65 s | 0.85 GB |
 | 20 min | all threads | 67 MB | 105 s | 3.4 GB |
+| 2 min, six channels, 96 kHz | all threads | 174 MB | 12 s | not recorded |
 
 So a 45 minute stereo album at DSD256 is about 7.6 GB on disk and a few minutes of work on a many-core machine (about 3 CPU-seconds per second of audio, so on 4 cores roughly 0.75 of real time). The earlier figure of tens of gigabytes belongs to dsd-measure measuring a DSD256 output in the full profile (item 196), not to the conversion. Limits and warnings that follow:
 
