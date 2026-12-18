@@ -2,7 +2,7 @@
 
 # ARM (aarch64 Linux) test plan
 
-What is tested on 64-bit ARM Linux, where, and what is not. Status on the day of writing (9 Dec 2026): **nothing has run on aarch64 Linux yet.** The legs below exist in `.forgejo/workflows/arm64.yml` and are skipped, with a notice, until the lab has a runner for them. This page claims no result.
+What is tested on 64-bit ARM Linux, where, and what is not. Status (18 Dec 2026): ARM is restored on real ARM hardware only (the lab runner, labels `lab-arm64` and `lab-arm64-fuse`; owner order of 18 Dec 2026, no emulation, no nightly schedule). **No result is claimed here until a leg has run green on it; the run times are recorded here when measured.** The legs below exist in `.forgejo/workflows/arm64.yml` and are skipped, with a notice, until the lab has a runner for them. This page claims no result.
 
 ## What is published for ARM
 
@@ -28,9 +28,9 @@ One slot, 6 cores and 7 GiB: the legs run one at a time. "Needs" is what must ex
 
 | Leg | Where | When | Blocks a release | Needs |
 |---|---|---|---|---|
-| `arm-pr`: lock install, signals check, fast tests, SIMD against scalar, on Fedora 43 (glibc 2.42, Python 3.14) | container on the board | nightly, by hand | no: ARM follows the other platforms (owner, 11 Dec 2026) | runner `lab-arm64` with a container engine (the jobs use `container:` images; the engine is the one the runner's own container backend uses, Docker-compatible socket or rootless Podman for the runner's account), outbound HTTPS to registry.fedoraproject.org, docker.io and quay.io (images are pulled at run time; if the host cannot reach them, mirror the images into the lab registry and change the `image:` lines), repository variable `LAB_ARM64=yes` |
-| `arm-wide`, first row: as above plus the slow tests and the full reference-chain report against the x86-64 one | container on the board | nightly, by hand | no, for the same reason | same |
-| `arm-wide`, other rows: Debian 12 (glibc 2.36, Python 3.11), Debian 13 (Python 3.13), Ubuntu 24.04 (Python 3.12), CentOS Stream 10 (Python 3.12): lock install, signals, fast tests | containers on the board | nightly | no (reported) | same |
+| `arm-pr`: lock install, signals check, fast tests, SIMD against scalar, on Fedora 43 (glibc 2.42, Python 3.14) | container on the board | by hand (the gate leg follows after 0.1.4) | no: ARM follows the other platforms (owner, 11 Dec 2026) | runner `lab-arm64` with a container engine (the jobs use `container:` images; the engine is the one the runner's own container backend uses, Docker-compatible socket or rootless Podman for the runner's account), outbound HTTPS to registry.fedoraproject.org, docker.io and quay.io (images are pulled at run time; if the host cannot reach them, mirror the images into the lab registry and change the `image:` lines), repository variable `LAB_ARM64=yes` |
+| `arm-wide`, first row: as above plus the slow tests and the full reference-chain report against the x86-64 one | container on the board | by hand (the gate leg follows after 0.1.4) | no, for the same reason | same |
+| `arm-wide`, other rows: Debian 12 (glibc 2.36, Python 3.11), Debian 13 (Python 3.13), Ubuntu 24.04 (Python 3.12), CentOS Stream 10 (Python 3.12): lock install, signals, fast tests | containers on the board | by hand | no (reported) | same |
 | Kernels 5.14 to 7.3 under KVM (the board's guest images) | VM, one at a time, 2 GiB | not planned as a leg | no | a guest image with Python and a compiler, and a way to start it from a job; the tests do not depend on the kernel, so this is the last item |
 | Bare board, RHEL 9.8 | host | by hand once | no | none |
 
