@@ -769,3 +769,141 @@ def test_pid_alive_on_posix(monkeypatch):
         p.wait()
     assert srvmod.pid_alive(p.pid) is False  # reaped: no such process
     assert srvmod.pid_alive(os.getpid()) is True
+
+
+# ---- G5: results you can keep -------------------------------------------------------------
+def _fake_run(r, i, name="", status="done", converter="Reference decoder (DSD to PCM)"):
+    rid = f"{i:032x}"
+    d = r.runs_dir / rid
+    d.mkdir()
+    (d / "status.json").write_text(json.dumps({"id": rid, "status": status, "created": 1000 + i, "name": name,
+                                               "converter": converter, "kind": "converter"}))
+    return rid
+
+
+def test_clean_name():
+    from dsd_measure.webui.runs import clean_name
+    assert clean_name("  my\nrun\x00 ") == "myrun"
+    assert len(clean_name("x" * 500)) == 80
+    with pytest.raises(ValueError):
+        clean_name(7)
+
+
+def test_named_runs_are_never_chosen_for_deletion(tmp_path):
+    from dsd_measure.webui.runs import Runs
+    r = Runs(tmp_path, keep_runs=3)
+    ids = [_fake_run(r, i, name="keeper" if i == 0 else "") for i in range(5)]
+    doomed = [d.name for _c, d in r._doomed()]
+    assert ids[0] not in doomed
+    assert doomed == ids[1:3]          # four unnamed runs, room for one more: the two oldest go
+    r._prune()
+    assert sorted(p.name for p in r.runs_dir.iterdir()) == [ids[0], ids[3], ids[4]]
+
+
+def test_full_saved_results_ask_before_deleting(srv):
+    r = srv.runs
+    srv.runs.set_settings(keep_runs=10)
+    ids = [_fake_run(r, i) for i in range(10)]
+    c = Client(srv)
+    st, raw, _ = c.req("POST", "/api/runs", {"profile": "quick", "converter": "reference-decoder"})
+    body = json.loads(raw)
+    assert st == 409 and body["needs_room"]["limit"] == 10 and [d["id"] for d in body["needs_room"]["delete"]] == [ids[0]]
+    assert all((r.runs_dir / i).exists() for i in ids)          # nothing was deleted by the refusal
+    st, raw, _ = c.req("POST", "/api/runs", {"profile": "quick", "converter": "reference-decoder", "confirm_delete": True})
+    assert st == 202
+    assert not (r.runs_dir / ids[0]).exists() and (r.runs_dir / ids[1]).exists()
+    wait(c, json.loads(raw)["id"])
+
+
+def test_keep_limit_is_a_choice_and_is_remembered(srv, tmp_path):
+    from dsd_measure.webui.runs import Runs
+    c = Client(srv)
+    st, raw, _ = c.req("POST", "/api/settings", {"keep_runs": 25})
+    assert st == 200 and json.loads(raw)["keep_runs"] == 25
+    assert c.req("POST", "/api/settings", {"keep_runs": 7})[0] == 400
+    assert c.req("POST", "/api/settings", {"keep_runs": True})[0] == 400
+    assert c.req("POST", "/api/settings", {"intro_seen": "yes"})[0] == 400
+    assert json.loads(c.req("GET", "/api/session")[1])["keep_runs"] == 25
+    assert Runs(srv.data_dir).keep_runs == 25                      # read back after a restart
+    assert json.loads(c.req("POST", "/api/settings", {"intro_seen": True})[1])["intro_seen"] is True
+
+
+def test_name_delete_suite_and_folder(srv):
+    c = Client(srv)
+    st, raw, _ = c.req("POST", "/api/runs", {"profile": "quick", "converter": "reference-decoder"})
+    rid = json.loads(raw)["id"]
+    assert c.req("POST", f"/api/runs/{rid}/delete")[0] == 409       # still running
+    r = wait(c, rid)
+    assert r["status"] == "done"
+    st, raw, _ = c.req("POST", f"/api/runs/{rid}/name", {"name": "before the firmware update\n"})
+    assert st == 200 and json.loads(raw)["name"] == "before the firmware update"
+    assert [x["name"] for x in json.loads(c.req("GET", "/api/runs")[1])] == ["before the firmware update"]
+    assert c.req("POST", f"/api/runs/{rid}/name", {"name": 5})[0] == 400
+    # the suite file used, read only, without the run's own folder path
+    st, text, resp = c.req("GET", f"/api/runs/{rid}/suite")
+    text = text.decode()
+    assert st == 200 and text.startswith("[suite]") and 'adapter = "reference"' in text
+    assert "workdir" not in text and str(srv.data_dir) not in text and "limited run: only polarity" in text
+    assert c.req("POST", f"/api/runs/{rid}/suite")[0] == 404        # no way to write it
+    # open the folder: by id, through the opener, never a path from the page
+    seen = []
+    srv.opener = seen.append
+    assert c.req("POST", f"/api/runs/{rid}/open-folder")[0] == 200
+    assert seen == [srv.runs.path(rid) / "report"]
+    srv.opener = lambda p: (_ for _ in ()).throw(OSError("none"))
+    st, raw, _ = c.req("POST", f"/api/runs/{rid}/open-folder")
+    assert st == 501 and "Save report" in json.loads(raw)["error"]
+    assert c.req("POST", "/api/runs/..%2f..%2f/open-folder")[0] == 404
+    assert c.req("POST", f"/api/runs/{'0' * 32}/delete")[0] == 404
+    assert c.req("POST", f"/api/runs/{rid}/delete", csrf=False)[0] == 403
+    assert c.req("POST", f"/api/runs/{rid}/delete")[0] == 200
+    assert not srv.runs.path(rid).exists() and c.req("GET", f"/api/runs/{rid}")[0] == 404
+
+
+def test_run_again_uses_the_same_settings(srv):
+    c = Client(srv)
+    rid = json.loads(c.req("POST", "/api/runs", {"profile": "quick", "converter": "reference-modulator"})[1])["id"]
+    assert wait(c, rid)["status"] == "done"
+    st, raw, _ = c.req("POST", f"/api/runs/{rid}/rerun")
+    assert st == 202
+    rid2 = json.loads(raw)["id"]
+    assert rid2 != rid
+    r2 = wait(c, rid2)
+    assert (r2["converter_id"], r2["profile"], r2["status"]) == ("reference-modulator", "quick", "done")
+    assert srv.runs.suite_file(rid) == srv.runs.suite_file(rid2)
+
+
+def test_run_again_refuses_what_cannot_be_repeated(srv):
+    r = srv.runs
+    c = Client(srv)
+    rid = _fake_run(r, 1, converter="gone")
+    (r.runs_dir / rid / "spec.json").write_text(json.dumps({"kind": "converter", "profile": "quick", "devices": [], "only": []}))
+    st = json.loads((r.runs_dir / rid / "status.json").read_text())
+    st["converter_id"] = "no-such-tool"
+    (r.runs_dir / rid / "status.json").write_text(json.dumps(st))
+    st, raw, _ = c.req("POST", f"/api/runs/{rid}/rerun")
+    assert st == 400 and "no longer available" in json.loads(raw)["error"]
+    fid = _fake_run(r, 2)
+    (r.runs_dir / fid / "spec.json").write_text(json.dumps({"kind": "files", "files": []}))
+    assert c.req("POST", f"/api/runs/{fid}/rerun")[0] == 400
+
+
+def test_plain_language():
+    from dsd_measure.webui import plain
+    assert plain.step_name("  -> x: tone_15k (a, b) ...") == plain.STEP_NAMES["tone_15k"]
+    assert plain.step_name("nothing here") == ""
+    assert "cut short" in plain.plain_error("interrupted")
+    assert "time limit" in plain.plain_error("stopped: it ran longer than the time limit (12 h)")
+    assert "exit code" not in plain.plain_error("measurement stopped (exit code 3)")
+    assert "not found" in plain.plain_error("ffmpeg: not found").lower()
+    assert plain.plain_error(None) == ""
+    for words in plain.STEP_NAMES.values():          # no engine ids or jargon abbreviations left in the step names
+        assert "_" not in words and words[0].isupper()
+
+
+def test_run_status_carries_plain_text(srv):
+    c = Client(srv)
+    rid = _fake_run(srv.runs, 3, status="running")
+    st, raw, _ = c.req("GET", f"/api/runs/{rid}")
+    r = json.loads(raw)
+    assert r["status"] == "failed" and "cut short" in r["error_plain"]      # a run left over from a killed server

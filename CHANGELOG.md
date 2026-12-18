@@ -4,6 +4,10 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
+### Added
+
+- `dsd-measure ui`: results you can keep. Name a saved measurement, delete it (after asking), run it again with the same settings, open its report folder, and read the suite file it used (read only). The limit of saved results is a visible choice (10 to 200, default 50); when it is full the page says which results would go and asks before deleting anything, and a named result is never deleted to make room. Plain-language step names, progress with time left in words, error messages that say what to try, and a first-run introduction. Browser tests for each. Part of the guided front end (milestone G5 of the guided front end plan); refs #4, #126.
+
 ## 0.1.4 - 2026-12-18
 
 This release carries the first parts of two larger requests: GitHub issue 9 (content analysis with `dr`) and GitHub issue 2 (the guided front end). Both stay open for the parts that follow.
