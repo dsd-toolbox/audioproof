@@ -32,7 +32,7 @@ jobs:
         run: python -m pip install -e '.[dev]'
       - name: Public-text audit
         env:
-          PRIVATE_NAMES: ${{ vars.PRIVATE_NAMES }}
+          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
         run: sh scripts/audit-public.sh
       - name: Lint
         run: python -m ruff check src tests
