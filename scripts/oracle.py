@@ -25,11 +25,11 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from dsd_measure import analyse as an  # noqa: E402
-from dsd_measure import encode as enc  # noqa: E402
-from dsd_measure import signals as sg  # noqa: E402
-from dsd_measure.dsf import read_dsf, write_dsf  # noqa: E402
-from dsd_measure.wavio import read_wav, write_wav  # noqa: E402
+from dsd_measure import analyse as an
+from dsd_measure import encode as enc
+from dsd_measure import signals as sg
+from dsd_measure.dsf import read_dsf, write_dsf
+from dsd_measure.wavio import read_wav, write_wav
 
 #: Tolerance classes. ``exact``: identical bytes. ``rel``: |a-b| <= rtol * max|oracle| over the
 #: array (relative to the peak, so bins near zero do not fail on rounding). ``db``: |a-b| <= tol
