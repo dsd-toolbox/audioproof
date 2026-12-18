@@ -52,6 +52,13 @@ def load(path):
         except ValueError as e:
             raise UserError(f"{path}: {e}") from e
         return data, int(fs), {"format": "AIFF", "level_reference": "0 dBFS = full-scale PCM"}
+    if ext == ".flac":
+        from .flacio import read_flac
+        try:
+            data, fs = read_flac(p)
+        except ValueError as e:
+            raise UserError(f"{path}: {e}") from e
+        return data, int(fs), {"format": "FLAC", "level_reference": "0 dBFS = full-scale PCM"}
     if ext in (".dsf", ".dff"):
         from . import decode
         from .dsdstream import DsdFile
@@ -70,7 +77,7 @@ def load(path):
             "level_reference": "0 dB = full-scale DSD (all bits one), decoded value 1.0 = 0 dBFS",
         }
         return pcm, DSD_PCM_RATE, info
-    raise UserError(f"{path}: file type {ext or '(none)'} is not supported yet (WAV, AIFF, DSF and DFF are; FLAC is not)")
+    raise UserError(f"{path}: file type {ext or '(none)'} is not supported yet (WAV, AIFF, FLAC, DSF and DFF are)")
 
 
 # ---------------------------------------------------------------- DR
@@ -220,7 +227,7 @@ def analyse(path):
     return res
 
 
-AUDIO_SUFFIXES = (".wav", ".aif", ".aiff", ".aifc", ".dsf", ".dff")
+AUDIO_SUFFIXES = (".wav", ".aif", ".aiff", ".aifc", ".flac", ".dsf", ".dff")
 
 
 def analyse_album(folder):
