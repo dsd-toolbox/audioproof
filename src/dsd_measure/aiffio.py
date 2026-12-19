@@ -5,6 +5,9 @@ import struct
 import numpy as np
 
 
+MAX_RATE = float(2**24)  # far above any real sample rate; keeps hostile headers from overflowing
+
+
 def _ext80(b):
     """An IEEE 754 80-bit extended number, big endian, as a float."""
     se, mant = struct.unpack(">HQ", b)
@@ -13,7 +16,12 @@ def _ext80(b):
         return 0.0
     if exp == 0x7FFF:
         raise ValueError("bad AIFF sample rate")
-    v = mant * 2.0 ** (exp - 16383 - 63)
+    try:
+        v = mant * 2.0 ** (exp - 16383 - 63)
+    except OverflowError:
+        raise ValueError("bad AIFF sample rate") from None
+    if v > MAX_RATE:
+        raise ValueError("bad AIFF sample rate")
     return -v if se & 0x8000 else v
 
 
