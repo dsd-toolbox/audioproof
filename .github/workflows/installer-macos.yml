@@ -41,7 +41,9 @@ jobs:
       - name: Install, run, remove
         run: |
           sudo installer -pkg dist/*.pkg -target /
-          dsd-measure versions | head -20
+          (cd / && /usr/local/bin/dsd-measure versions > "$RUNNER_TEMP/versions.txt")
+          head -20 "$RUNNER_TEMP/versions.txt"
+          (cd "$HOME" && dsd-measure versions > /dev/null)
           /usr/local/lib/dsd-measure/python/bin/python3 -I -c "from dsd_measure import encode; l = encode._build_lib(); assert '_prebuilt' in l.parts, l"
           test -x /Applications/dsd-measure.app/Contents/MacOS/dsd-measure-ui
           sudo rm -rf /usr/local/lib/dsd-measure /usr/local/bin/dsd-measure /Applications/dsd-measure.app
