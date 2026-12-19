@@ -1,5 +1,5 @@
 #!/bin/sh
-# One aarch64 leg, run inside a userland container by .forgejo/workflows/arm64.yml (plan: docs/arm-test-plan.md).
+# One aarch64 leg of the ARM test run, started by the continuous-integration workflow.
 #   sh scripts/ci-arm.sh MODE      MODE is one of: pr, full, simd
 # pr    installs from the lock, checks the PCM test signals, runs the fast tests.
 # full  pr, then the slow tests, then the full reference-chain report compared with the committed x86-64 one by `dsd-measure gate`.
