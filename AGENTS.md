@@ -15,9 +15,3 @@ Per change: `make check` and the continuous-integration checks on the pull reque
 
 ## Public text
 `scripts/audit-public.sh` checks tracked files and commit identities against the private-names list (CI: the `PRIVATE_NAMES` secret). No host names, private addresses, local paths or personal details. A public comment from an agent ends with `🤖 AI agent (Claude Code) · dsd-measure maintenance`.
-
-## Where the truth lives (pipeline, 1 Dec 2026)
-- Internal main of this repository is public main plus the merged, not yet released work. GitHub receives it by the mirror; nothing is merged on GitHub. Issues are worked on the internal twin here, never on GitHub.
-- The old `-dev` and `-work` repositories of this product are reference only. Do not push to them.
-- Never delete history (branch, tag, commit): decide, then move the branch under `archive/`.
-- The first job of a Developer here is the issue "Reconcile the local repositories with the public one" (it carries `RECONCILE-SURVEY.md`).
