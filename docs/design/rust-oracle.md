@@ -8,6 +8,7 @@ tag only. The streamed algorithm of issue 196 is the one recorded.
 
 ## Use
 
+<!-- docs-run: skip="records vectors from the frozen release and needs a Rust candidate to compare; the harness is tested in tests/test_oracle.py" -->
 ```sh
 python3 scripts/oracle.py record vectors/ [--stimuli DIR]    # oracle side, frozen tag
 python3 scripts/oracle.py compare vectors/ candidate/        # port side writes the same layout
