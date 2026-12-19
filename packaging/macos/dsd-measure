@@ -1,0 +1,4 @@
+#!/bin/sh
+# dsd-measure launcher: runs the command line with the Python that the installer put next to this file.
+here=$(cd "$(dirname "$(readlink "$0" || echo "$0")")" && pwd)
+exec "$here/python/bin/python3" -I -c "import sys; from dsd_measure.cli import main; sys.exit(main())" "$@"

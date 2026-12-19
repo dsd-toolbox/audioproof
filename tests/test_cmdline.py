@@ -1,4 +1,5 @@
 """Windows and POSIX rules for splitting, quoting and finding a converter command (run on any system)."""
+import os
 import subprocess
 
 import pytest
@@ -53,7 +54,8 @@ def test_find_adds_exe(tmp_path):
     exe = tmp_path / "tool.exe"
     exe.write_bytes(b"x")
     assert cmdline.find(str(tmp_path / "tool"), windows=True) == str(exe)
-    assert cmdline.find(str(tmp_path / "tool"), windows=False) is None
+    if os.name != "nt":  # on real Windows shutil.which adds .exe by itself, whatever `windows` says
+        assert cmdline.find(str(tmp_path / "tool"), windows=False) is None
     assert cmdline.find(str(exe), windows=False) == str(exe)
     assert cmdline.find("", windows=True) is None
 

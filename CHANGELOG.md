@@ -4,6 +4,10 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
+## 0.1.4 - 2026-12-18
+
+This release carries the first parts of two larger requests: GitHub issue 9 (content analysis with `dr`) and GitHub issue 2 (the guided front end). Both stay open for the parts that follow.
+
 ### Added
 
 - `dsd-measure dr FOLDER --against FOLDER` compares two releases of an album: tracks matched by title, then by position; per-pair DR and loudness change, a flag for a probably different master, and one sentence of result (issue 9, follow-up 3). `--json` writes the pairs.
@@ -14,11 +18,6 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - Prebuilt C core: `DSD_MEASURE_PREBUILT=1` builds a platform wheel for Linux x86-64 or aarch64 (`scripts/build-wheel.sh`) that ships the compiled core, so no compiler is needed on first use; without a wheel the core is built on first use as before. The `wheels` workflow builds and checks both ([Install](docs/install.md#prebuilt-wheels-linux)). Refs the twin of the macOS and Windows part, which stays open.
 - `scripts/soak.sh` and a `soak` job in the candidate gate (and an extra weekly or by-hand run, `soak-gate.yml`): repeated full-profile runs with parallel workers inside a time cap, checking for hangs, worker leaks and result drift ([release test plan](docs/release-test-plan.md#soak)).
 - `scripts/fuzz_readers.py`: a time-boxed mutation fuzz of the DSF, DSDIFF and WAV readers, run by the candidate gate (plan row 11j; advisory, not in the verdict yet).
-
-## 0.1.4 - 2026-12-10
-
-### Added
-
 - `dsd-measure modcheck`: one command that judges a PCM-to-DSD or DSD-to-DSD modulator at DSD512 (22.5792 MHz) and DSD1024 (45.1584 MHz), and at 24.576 and 49.152 MHz, against fixed limits, with a JSON result and an exit status for a converter's CI. It measures noise and dynamic range to 20, 50 and 100 kHz, THD+N and harmonics at four levels, two-tone IMD, idle tones with zero and very low input, DC, overload recovery, the noise of the bitstream up to half the DSD rate, passband ripple and group delay, channel match, polarity and whether two runs give the same bits; `--form full` adds the multitone, a level ladder, three more frequencies and a 20 s hold. Lower rates are listed beside the high ones as reference rows, `--source dsd64` feeds DSD64, `--reference` measures the built-in reference modulator as the meter's own floor and reads two known defects back, and `--compare` compares the output bits of two machines. [DSD512 and DSD1024](docs/high-rates.md) has the method, the limits and the evidence.
 - `dsd-measure ui`: a local browser interface (loopback only, token and CSRF protected) with three pages: compare converters or encoders, compare two DSD files, analyse one file. Design: [docs/design/webui.md](docs/design/webui.md).
 - File analysis (`dsd_measure.fileanalysis`): level, dynamic range by the Pleasurize Music Foundation method and the bitstream spectrum with ultrasonic band levels, for DSF and DFF files read in chunks.
