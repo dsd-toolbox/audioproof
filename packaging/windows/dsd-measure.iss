@@ -42,3 +42,27 @@ begin
   if not RegQueryStringValue(HKCU, 'Environment', 'Path', P) then P := '';
   Result := Pos(';' + Lowercase(ExpandConstant('{app}')) + ';', ';' + Lowercase(P) + ';') = 0;
 end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var P, Dir, Rest, Item, Kept: string;
+    I: Integer;
+begin
+  if CurUninstallStep <> usPostUninstall then exit;
+  if not RegQueryStringValue(HKCU, 'Environment', 'Path', P) then exit;
+  Dir := Lowercase(ExpandConstant('{app}'));
+  Rest := P;
+  Kept := '';
+  while Rest <> '' do
+  begin
+    I := Pos(';', Rest);
+    if I = 0 then begin Item := Rest; Rest := ''; end
+    else begin Item := Copy(Rest, 1, I - 1); Rest := Copy(Rest, I + 1, Length(Rest)); end;
+    if (Item <> '') and (Lowercase(Item) <> Dir) then
+    begin
+      if Kept <> '' then Kept := Kept + ';';
+      Kept := Kept + Item;
+    end;
+  end;
+  if Kept <> P then
+    RegWriteExpandStringValue(HKCU, 'Environment', 'Path', Kept);
+end;
