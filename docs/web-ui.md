@@ -27,7 +27,7 @@ Choose one with the tabs at the top (arrow keys work too).
 
 Measures a converter or encoder with dsd-measure's own test signals. Pick one from the list (the built-in reference decoder and modulator, plus FFmpeg, dsd2pcm and SoX when they are installed; they run with the same settings as `dsd-measure quick ffmpeg` and the like. A tool that cannot read the test files stops the run with the tool's own message), pick **Quick check** (minutes) or **Full analysis** (much longer) and press **Run measurement**. Under the choice the page says in words how long each takes (a quick check a few minutes, a full analysis often an hour or more). While it runs, the page says what is being measured in plain words, which test it is on and about how long is left; **Details** shows the program's own log. **Cancel** stops the run. If it does not finish, the page says why in a sentence and what to try. The report appears in the page, with **Save report (zip)** and **Open the report folder**, which shows the folder in your file manager. Tick two earlier measurements and press **Compare the two selected** to see their figures side by side; the better figure in a row is marked, and a figure within 6 dB of the reference floor may be limited by the measurement. These figures are properties of the converter.
 
-#### Earlier measurements
+### Earlier measurements
 
 Every finished measurement is saved in **Earlier measurements**, newest first, until you delete it. For each one:
 
