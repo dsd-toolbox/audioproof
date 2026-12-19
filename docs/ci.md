@@ -2,7 +2,7 @@
 
 # Continuous integration
 
-A pull request runs the short checks. After the change is on the public main branch, GitHub Actions runs the full checks, and the same full checks run nightly. A release candidate, a soak and an installer are neither of those: they run when a release is prepared. This page says which check is which, and where a new one goes.
+A pull request runs the short checks. After the change is on the public main branch, GitHub Actions runs the full checks, and the same full checks run nightly. A release candidate, a soak and an installer run when a release is prepared, and this page says which check is which and where a new one goes.
 
 The package requires Python 3.11 or newer. It does not claim Python 3.10 or PyPy, so those are not in the matrix. Miri does not apply: this is a Python package with one C file, checked with the sanitizers below.
 
