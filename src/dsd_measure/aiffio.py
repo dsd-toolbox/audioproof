@@ -4,7 +4,6 @@ import struct
 
 import numpy as np
 
-
 MAX_RATE = float(2**24)  # far above any real sample rate; keeps hostile headers from overflowing
 
 
