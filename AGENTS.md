@@ -11,7 +11,7 @@ make check                       # PYTHON=.venv/bin/python make check to pick th
 `make check` runs ruff and the fast tests (not marked slow) under a memory cap when `systemd-run` exists; `scripts/ci.sh` just calls it. Update the README and `docs/` in the same pull request.
 
 ## Quality gates and where they run
-Per change: `.forgejo/workflows/ci.yml` on the lab runners. Before a release: `.forgejo/workflows/candidate-gate.yml` on a `v*-rc*` tag (the tag job makes it); `candidate-gate / verdict` must be green for the exact tagged commit. The plan is docs/release-test-plan.md; what the lab cannot run is in docs/lab-ci.md.
+Per change: `make check` and the continuous-integration checks on the pull request. Before a release a candidate gate runs on a `v*-rc*` tag and must be green for the exact tagged commit. The plan is docs/release-test-plan.md.
 
 ## Public text
 `scripts/audit-public.sh` checks tracked files and commit identities against the private-names list (CI: the `PRIVATE_NAMES` secret). No host names, private addresses, local paths or personal details. A public comment from an agent ends with `🤖 AI agent (Claude Code) · dsd-measure maintenance`.
