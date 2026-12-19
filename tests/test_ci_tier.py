@@ -30,6 +30,20 @@ def test_docs_only_skips_code_jobs_and_keeps_pages_tests_read():
     assert not paths.docs_only([])
 
 
+def test_a_rename_from_code_into_docs_runs_the_code_jobs():
+    # The file list reports the old name as previous_filename; the workflow adds both.
+    assert not paths.docs_only(["docs/x.md", "src/x.py"])
+    assert not paths.docs_only(["docs/x.md", "tests/x.py"])
+
+
+def test_workflow_filter_matches_the_script():
+    text = (ROOT / ".forgejo" / "workflows" / "ci.yml").read_text()
+    assert paths._DOCS.pattern.replace("\\", "") in text.replace("\\", "")
+    assert 'item.get("previous_filename")' in text
+    assert "spec_from_file_location" not in text
+    assert "/tmp/" not in text
+
+
 def test_shards_cover_every_unit_file_once_and_skip_the_browser_tests():
     files = shard.test_files(ROOT)
     assert files

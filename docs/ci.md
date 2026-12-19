@@ -22,7 +22,7 @@ The short set is meant to finish in about 10 minutes. A later push to the same p
 
 Python 3.11 is the oldest version the package claims and 3.14 is the newest the pull-request image carries. The two run at the same time. The fast tests are about 11 of the full suite's 17 minutes on a quiet machine, so each shard is about half of that.
 
-A pull request that only changes files under `docs/` (not `docs/quality/` and not `docs/high-rates.md`, which tests read) skips the build, the tests and the fuzz. The workflow itself still runs, and the docs lint and the public-text audit still run. A skipped workflow would block the pull request, so the filter is inside the workflow (`scripts/ci_paths.py`), not a path that stops the workflow from starting.
+A pull request that only changes files under `docs/` (not `docs/quality/` and not `docs/high-rates.md`, which tests read) skips the build, the tests and the fuzz. The workflow itself still runs, and the docs lint and the public-text audit still run. A skipped workflow would block the pull request, so the filter is inside the workflow (the same rule as `scripts/ci_paths.py`, which the tests check; it runs no pull-request code), not a path that stops the workflow from starting.
 
 ## After merge, and nightly
 
