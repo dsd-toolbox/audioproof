@@ -25,7 +25,11 @@ A maintainer builds the wheels with `scripts/build-wheel.sh` in a `manylinux_2_2
 
 ### Prebuilt wheels (macOS and Windows)
 
-`scripts/build-wheel.sh` also builds a macOS wheel (`macosx_11_0_arm64` or `macosx_10_13_x86_64`, by the Mac it runs on) and a Windows x64 wheel (`win_amd64`, in Git Bash with a MinGW-w64 `gcc`), and `scripts/check-wheel.sh` checks them the same way. The `wheels` workflow runs the Windows job by hand when the lab Windows runner is on; the public `wheels-macos` workflow builds and checks the macOS arm64 and x86-64 wheels on hosted runners, on a release tag and by hand, and keeps them as job artifacts. They are not yet published, and the macOS app and the Windows installer around them are not part of this.
+`scripts/build-wheel.sh` also builds a macOS wheel (`macosx_11_0_arm64` or `macosx_10_13_x86_64`, by the Mac it runs on) and a Windows x64 wheel (`win_amd64`, in Git Bash with a MinGW-w64 `gcc`), and `scripts/check-wheel.sh` checks them the same way. The `wheels` workflow runs the Windows job by hand when the lab Windows runner is on; the public `wheels-macos` workflow builds and checks the macOS arm64 and x86-64 wheels on hosted runners, on a release tag and by hand, and keeps them as job artifacts. They are not yet published.
+
+### macOS installer package
+
+`packaging/macos/build-pkg.sh` builds an installer package for the Mac it runs on (`dsd-measure-VERSION-macos-arm64.pkg` or `-x86-64.pkg`) around the macOS wheel. It carries a Python 3.13 and the locked dependencies, so no compiler, Homebrew or Python is needed for dsd-measure itself; it installs under `/usr/local/lib/dsd-measure`, puts a `dsd-measure` command in `/usr/local/bin` and adds `dsd-measure.app` to Applications, which opens the browser UI. It is built by the public `installer-macos` workflow on the hosted runners, on a release tag and by hand. The package is not signed or notarised until a signing identity exists, so macOS asks you to confirm the first open (Control-click, Open); the SHA-256 of each file is published with it (`shasum -a 256 -c` on the `.sha256` file). The converter (ffmpeg) is still installed separately.
 
 ## macOS
 
