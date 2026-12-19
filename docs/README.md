@@ -33,6 +33,7 @@ The documentation index for dsd-measure, the deterministic measurement kit for D
 
 - [Design](design.md): modules and decisions.
 - [Web UI design](design/webui.md): architecture, API, security model and test plan of `dsd-measure ui`.
+- [Numeric port: oracle and tolerance table](design/rust-oracle.md): the Python oracle, vectors and tolerance table for the Rust port.
 - [Memory gate (web UI and file analysis)](memory-gate.md): the heap-flat conditions, margins and gate runs.
 
 ## Project

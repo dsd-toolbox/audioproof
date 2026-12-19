@@ -1,3 +1,5 @@
+[dsd-measure](../../README.md) › [Documentation](../README.md) › Numeric port: oracle and tolerance table
+
 # Numeric port: oracle and tolerance table
 
 The Python release is the oracle for the Rust port (milestone M1). It is frozen at the release
@@ -6,7 +8,7 @@ tag only. The streamed algorithm of issue 196 is the one recorded.
 
 ## Use
 
-```
+```sh
 python3 scripts/oracle.py record vectors/ [--stimuli DIR]    # oracle side, frozen tag
 python3 scripts/oracle.py compare vectors/ candidate/        # port side writes the same layout
 python3 scripts/oracle.py table
@@ -53,3 +55,10 @@ spectra, 1e-9 dB on levels).
 Vectors for the full validation corpus (`stimuli.sha256`) are recorded on a large build machine,
 not on a small host: run `record --stimuli` there with the frozen tag. Intermediate stages inside
 a run (per-piece decimation, per-device reports) are added when the port reaches them.
+
+## See also
+
+- [Design](../design.md)
+- [Accuracy](../accuracy.md)
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
