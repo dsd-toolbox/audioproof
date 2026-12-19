@@ -1,7 +1,7 @@
 #!/bin/sh
 # Public-text audit: fail if a tracked file or a commit identity matches the private-names list.
 # The list is a single extended regex kept OUTSIDE the repository:
-#   CI:    the PRIVATE_NAMES environment variable (a repository variable)
+#   CI:    the PRIVATE_NAMES environment variable (a repository secret, masked in the job log)
 #   local: the file named by DSDM_PRIVATE_NAMES_FILE (default ~/.config/dsd-measure/private-names.regex),
 #          which must not be accessible to group or others.
 # Fails closed: no list, a bad list, or any error running the check is a failure, never a pass.
