@@ -31,6 +31,10 @@ A maintainer builds the wheels with `scripts/build-wheel.sh` in a `manylinux_2_2
 
 `packaging/macos/build-pkg.sh` builds an installer package for the Mac it runs on (`dsd-measure-VERSION-macos-arm64.pkg` or `-x86-64.pkg`) around the macOS wheel. It carries a Python 3.13 and the locked dependencies, so no compiler, Homebrew or Python is needed for dsd-measure itself; it installs under `/usr/local/lib/dsd-measure`, puts a `dsd-measure` command in `/usr/local/bin` and adds `dsd-measure.app` to Applications, which opens the browser UI. It is built by the public `installer-macos` workflow on the hosted runners, on a release tag and by hand. The package is not signed or notarised until a signing identity exists, so macOS asks you to confirm the first open (Control-click, Open); the SHA-256 of each file is published with it (`shasum -a 256 -c` on the `.sha256` file). The converter (ffmpeg) is still installed separately.
 
+### Windows setup program
+
+`packaging/windows/build-installer.sh` builds a per-user Windows setup program (`dsd-measure-VERSION-windows-x64-setup.exe`, no administrator rights) around the Windows wheel. It carries an embedded Python 3.13 and the locked dependencies, so nothing else needs to be installed; it adds a Start menu entry for the browser UI and, if you tick the box, puts `dsd-measure` on your PATH. It is built with Inno Setup 6 by the `installer-windows` workflow. The setup program is not signed until a signing certificate exists; the SHA-256 of each file is published with it (`sha256sum -c` on the `.sha256` file, or `Get-FileHash` in PowerShell).
+
 ## macOS
 
 These steps are for a Mac with Apple Silicon (M1 or later). Open the Terminal app (press Command and Space, type Terminal, press Return). Step 1 installs [Homebrew](https://brew.sh); it asks for your Mac password, may offer to install the Xcode command line tools (click Install; they provide git and the C compiler), and may take several minutes.
