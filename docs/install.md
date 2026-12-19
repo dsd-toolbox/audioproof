@@ -25,7 +25,11 @@ A maintainer builds the wheels with `scripts/build-wheel.sh` in a `manylinux_2_2
 
 ### Prebuilt wheels (macOS and Windows)
 
-`scripts/build-wheel.sh` also builds a macOS wheel (`macosx_11_0_arm64` or `macosx_10_13_x86_64`, by the Mac it runs on) and a Windows x64 wheel (`win_amd64`, in Git Bash with a MinGW-w64 `gcc`), and `scripts/check-wheel.sh` checks them the same way. The `wheels` workflow runs the Windows job by hand when the lab Windows runner is on; the public `wheels-macos` workflow builds and checks the macOS arm64 and x86-64 wheels on hosted runners, on a release tag and by hand, and keeps them as job artifacts. They are not yet published, and the macOS app and the Windows installer around them are not part of this.
+`scripts/build-wheel.sh` also builds a macOS wheel (`macosx_11_0_arm64` or `macosx_10_13_x86_64`, by the Mac it runs on) and a Windows x64 wheel (`win_amd64`, in Git Bash with a MinGW-w64 `gcc`), and `scripts/check-wheel.sh` checks them the same way. The `wheels` workflow runs the Windows job by hand when the lab Windows runner is on; the public `wheels-macos` workflow builds and checks the macOS arm64 and x86-64 wheels on hosted runners, on a release tag and by hand, and keeps them as job artifacts. They are not yet published, and the macOS app around them is not part of this.
+
+### Windows setup program
+
+`packaging/windows/build-installer.sh` builds a per-user Windows setup program (`dsd-measure-VERSION-windows-x64-setup.exe`, no administrator rights) around the Windows wheel. It carries an embedded Python 3.13 and the locked dependencies, so nothing else needs to be installed; it adds a Start menu entry for the browser UI and, if you tick the box, puts `dsd-measure` on your PATH. It is built with Inno Setup 6 by the `installer-windows` workflow. The setup program is not signed until a signing certificate exists; the SHA-256 of each file is published with it (`sha256sum -c` on the `.sha256` file, or `Get-FileHash` in PowerShell).
 
 ## macOS
 
