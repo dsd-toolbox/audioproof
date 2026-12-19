@@ -1,0 +1,59 @@
+"""The pull-request path filter, the test shards, and the reader fuzzer's one-input function."""
+
+import importlib.util
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+paths = _load("ci_paths", ROOT / "scripts" / "ci_paths.py")
+shard = _load("pytest_shard", ROOT / "scripts" / "pytest_shard.py")
+fuzzer = _load("readers_fuzzer", ROOT / "fuzz" / "readers_fuzzer.py")
+
+
+def test_docs_only_skips_code_jobs_and_keeps_pages_tests_read():
+    assert paths.docs_only(["docs/install.md", "docs/user-guide.md"])
+    assert not paths.docs_only(["docs/high-rates.md"])
+    assert not paths.docs_only(["docs/quality/x.md"])
+    assert not paths.docs_only(["docs/install.md", "src/dsd_measure/cli.py"])
+    assert not paths.docs_only(["README.md"])
+    assert not paths.docs_only([])
+
+
+def test_shards_cover_every_unit_file_once_and_skip_the_browser_tests():
+    files = shard.test_files(ROOT)
+    assert files
+    assert all("e2e" not in p.relative_to(ROOT / "tests").parts for p in files)
+    one, two = shard.shard_files(files, 1, 2), shard.shard_files(files, 2, 2)
+    assert set(one).isdisjoint(two)
+    assert set(one) | set(two) == set(files)
+    assert one and two
+
+
+def test_a_shard_outside_the_range_is_refused():
+    files = shard.test_files(ROOT)
+    with pytest.raises(ValueError):
+        shard.shard_files(files, 0, 2)
+
+
+def test_seeds_are_valid_inputs_and_garbage_is_rejected(tmp_path):
+    dest = tmp_path / "corpus"
+    fuzzer.write_seeds(dest)
+    names = sorted(p.name for p in dest.iterdir())
+    assert names == ["seed-dff", "seed-dsf", "seed-wav"]
+    for path in dest.iterdir():
+        fuzzer.exercise(path.read_bytes())
+    fuzzer.exercise(b"")
+    fuzzer.exercise(b"\x00")
+    fuzzer.exercise(b"\x02not a wav")
+    fuzzer.exercise(np.random.default_rng(1).bytes(128))

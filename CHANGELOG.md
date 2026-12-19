@@ -4,6 +4,10 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
+### Changed
+
+- Pull requests run the short checks: ruff, the fast tests on Python 3.11 and 3.14, the docs lint, a build of the C core and a one-minute reader fuzz. The full suite, sanitizers, platform wheels and ClusterFuzzLite run on the public main branch after merge, and nightly. [Continuous integration](docs/ci.md) says which check runs where, and where a new one goes.
+
 ## 0.1.4 - 2026-12-18
 
 This release carries the first parts of two larger requests: GitHub issue 9 (content analysis with `dr`) and GitHub issue 2 (the guided front end). Both stay open for the parts that follow.

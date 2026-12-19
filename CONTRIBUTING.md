@@ -11,7 +11,7 @@ python3 -m venv .venv
 PYTHON=.venv/bin/python make check
 ```
 
-`make check` (which `scripts/ci.sh` calls) runs the lint (ruff) and the tests under a memory cap when `systemd-run` exists. The same checks run on GitHub in `.github/workflows/ci.yml` (Python 3.11 and 3.13).
+`make check` (which `scripts/ci.sh` calls) runs the lint (ruff) and the fast tests under a memory cap when `systemd-run` exists. A pull request runs that short set; the full suite, on Python 3.11 to 3.14, runs on GitHub after merge. [Continuous integration](docs/ci.md) lists every check.
 
 ## Rules
 
