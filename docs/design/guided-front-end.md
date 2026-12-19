@@ -1,4 +1,4 @@
-[dsd-measure](../../README.md) › [Documentation](../README.md) › Guided front end plan
+[dsd-measure](../../README.md) › [Documentation](../README.md) › Guided front end: plan
 
 # Guided front end: plan
 
@@ -108,7 +108,7 @@ Item 126 builds the prebuilt C core, the platform wheels and the macOS and Windo
 | Level | What | Where |
 |---|---|---|
 | Unit | detection, templates, settings store, chooser handler with a fake chooser, launcher single-instance logic | the normal CI job and the Windows and macOS runners |
-| End to end | the existing Playwright suite, run on Linux (Chromium, WebKit, Firefox), macOS (WebKit and Chromium) and Windows (Chromium and Edge), including axe-core | the lab runners and the public repository's hosted macOS and Windows runners |
+| End to end | the existing Playwright suite, run on Linux (Chromium, WebKit, Firefox), macOS (WebKit and Chromium) and Windows (Chromium and Edge), including axe-core | CI runners and the public repository's hosted macOS and Windows runners |
 | Quick start | the packaged app on each platform: install, launch, run Quick on the reference chain, open the report (item 127) | release workflow and manual dispatch |
 | Manual | VoiceOver and NVDA pass; a person who is not a developer follows the install page | each release, recorded in the release test plan |
 
@@ -125,7 +125,7 @@ Decided: the combined application ships as **dsd-toolbox**, built from this web 
 | Measure, Compare files, Analyse one file | as today | dsd-measure engine (in the app process) |
 | Convert (G7) | DSD to PCM | dsd2pcm |
 | Upsample (G8) | PCM or DSD to DSD128 or DSD256, or to higher-rate PCM | dsd-upsample |
-| Copy a disc (G9) | SACD ISO or a PS3 or player running SACD Ripper to DSF, DFF, FLAC or an ISO | pysacd |
+| Copy a disc (G9) | SACD image or a PS3 or player running SACD Ripper to DSF, DFF, FLAC or an ISO | pysacd |
 
 Each tool's page follows the same pattern, shared code in the UI: add input files (drag and drop, or the G2 server-side chooser); pick a preset from a short list in words; pick an output folder (server-side chooser, G2); add to the queue. The queue runs one heavy job at a time (the engine's present rule, kept for all tools); each item has its own progress, Cancel and Retry; a finished item offers "Measure this result" (a Quick check of the output on the Measure pages) and "Open the folder".
 
@@ -180,7 +180,7 @@ Network safety: the app connects only to the address the user typed, only on tha
 ### Later candidates, and why not now
 
 - **sacdfs mounting.** It needs a FUSE driver (macFUSE) or WinFSP installed with administrator rights, a long-running daemon outside the app's lifetime, mount-point management and a separate daemon and installer. That is a different product shape from a page of jobs. It stays a later candidate once the three job pages ship and users ask for it.
-- **SACD ISO extraction beyond G9** (disc image tracks as pages 2 and 3 of the web UI design): the file-analysis engine reads tracks through pysacd, which would be an import. It becomes possible once pysacd is a direct dependency of the app (G9); later.
+- **SACD image extraction beyond G9** (disc image tracks as pages 2 and 3 of the web UI design): the file-analysis engine reads tracks through pysacd, which would be an import. It becomes possible once pysacd is a direct dependency of the app (G9); later.
 
 ### Where the code lives
 
