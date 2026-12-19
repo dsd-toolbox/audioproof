@@ -50,6 +50,6 @@ spectra, 1e-9 dB on levels).
 
 ## Not yet done (later milestones)
 
-Vectors for the full validation corpus (`stimuli.sha256`) are recorded on a large-memory CI runner,
+Vectors for the full validation corpus (`stimuli.sha256`, judy legs) are recorded on a large build machine,
 not on a small host: run `record --stimuli` there with the frozen tag. Intermediate stages inside
 a run (per-piece decimation, per-device reports) are added when the port reaches them.
