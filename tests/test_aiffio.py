@@ -169,3 +169,13 @@ def test_unsupported_compression_and_depth(tmp_path):
     p = _file(tmp_path / "b.aiff", _comm(1, 1, 40), _ssnd(b"\0" * 5))
     with pytest.raises(ValueError, match="unsupported AIFF format"):
         read_aiff(p)
+
+
+@pytest.mark.parametrize("se", [0x43FF, 0x7FFE, 0x4400, 0x4019])
+def test_huge_rate_exponent_is_a_value_error(tmp_path, se):
+    p = tmp_path / "a.aif"
+    ext = struct.pack(">HQ", se, 1 << 63)
+    body = b"AIFF" + _comm(1, 1, 16, ext=ext) + _ssnd(b"\0\0")
+    p.write_bytes(b"FORM" + struct.pack(">I", len(body)) + body)
+    with pytest.raises(ValueError, match="bad AIFF sample rate"):
+        read_aiff(p)

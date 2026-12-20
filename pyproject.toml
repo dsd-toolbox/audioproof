@@ -23,7 +23,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff", "pyyaml"]
-e2e = ["pytest", "playwright"]
+e2e = ["pytest", "playwright", "axe-playwright-python"]
 
 [project.scripts]
 dsd-measure = "dsd_measure.cli:main"

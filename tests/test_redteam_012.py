@@ -150,7 +150,8 @@ def _script(path, body):
     return path
 
 
-def test_cli_adapter_records_version_and_executable_hash(tmp_path):
+def test_cli_adapter_records_version_and_executable_hash(tmp_path, monkeypatch):
+    monkeypatch.setenv(adapters.RECORD_PATHS_ENV, "1")  # the path and the full program are recorded only on request
     exe = _script(tmp_path / "mytool", 'if [ "$1" = "--version" ]; then echo "mytool 4.5.6 (build 7)"; echo second; exit 0; fi\n')
     a = adapters.Cli("t", f"{exe} {{input}} {{output}}")
     v = a.tool_versions()

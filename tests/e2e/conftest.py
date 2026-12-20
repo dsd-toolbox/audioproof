@@ -16,6 +16,7 @@ from playwright.sync_api import sync_playwright  # noqa: E402
 from dsd_measure.dsf import write_dsf  # noqa: E402
 
 FAST = ["tone_15k", "polarity"]  # a few seconds each; the figures are the real ones
+# chromium, firefox, webkit or msedge, comma separated
 BROWSERS = os.environ.get("DSD_E2E_BROWSERS", "chromium").split(",")
 
 
@@ -39,6 +40,14 @@ class Ui:
             self.proc.wait(10)
         except subprocess.TimeoutExpired:
             self.proc.kill()
+
+
+@pytest.fixture()
+def ui_odd_dir(tmp_path):
+    """A data folder whose name has spaces and a non-ASCII letter (a Windows user name often has both)."""
+    u = Ui(tmp_path / "my data é" / "ui", FAST)
+    yield u
+    u.stop()
 
 
 @pytest.fixture()
@@ -78,9 +87,16 @@ def pw():
         yield p
 
 
+def launch(pw, name):
+    """``msedge`` is Chromium's branded channel (the Edge on a Windows runner); the others are Playwright's engines."""
+    if name == "msedge":
+        return pw.chromium.launch(channel="msedge")
+    return getattr(pw, name).launch()
+
+
 @pytest.fixture(params=BROWSERS)
 def browser(pw, request):
-    b = getattr(pw, request.param).launch()
+    b = launch(pw, request.param)
     yield b
     b.close()
 

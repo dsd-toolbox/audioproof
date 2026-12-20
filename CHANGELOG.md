@@ -4,18 +4,23 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
+### Added
+
+- Web interface: **Add a converter ...** picks any converter program with the computer's own file chooser, without a terminal. The page never sees a path; the program is kept with its size and hash in an owner-only settings file, checked before every run, and a new or changed program asks for confirmation first (issue 2, guided front end G2).
+
 ## 0.1.4 - 2026-12-18
 
 This release carries the first parts of two larger requests: GitHub issue 9 (content analysis with `dr`) and GitHub issue 2 (the guided front end). Both stay open for the parts that follow.
 
 ### Added
 
+- `dsd-measure dr` reads FLAC (8 to 24 bit, 1 to 8 channels) with a decoder in the tree: no FLAC tool or other package is needed. Frame CRCs and the STREAMINFO MD5 are checked, and a file that fails them is refused (issue 9, follow-up 5). Figures for existing inputs do not change.
 - `dsd-measure dr FOLDER --against FOLDER` compares two releases of an album: tracks matched by title, then by position; per-pair DR and loudness change, a flag for a probably different master, and one sentence of result (issue 9, follow-up 3). `--json` writes the pairs.
 - `dsd-measure dr FOLDER --against FOLDER --null` nulls each matched pair after fitting offset and level and prints the residual, so two releases of one master can be told from two masters (issue 9, follow-up 4).
-- `dsd-measure dr FOLDER` measures every WAV, AIFF, DSF and DFF file in a folder: one line per track and the album DR (mean of the rounded track values; issue 9, follow-up 2). `--json` writes all tracks.
-- `dsd-measure dr` reads DFF (uncompressed DSDIFF) and AIFF, AIFF-C files as well as WAV and DSF (issue 9, follow-up 1; FLAC follows). Figures for existing inputs do not change.
+- `dsd-measure dr FOLDER` measures every WAV, AIFF, FLAC, DSF and DFF file in a folder: one line per track and the album DR (mean of the rounded track values; issue 9, follow-up 2). `--json` writes all tracks.
+- `dsd-measure dr` reads DFF (uncompressed DSDIFF) and AIFF, AIFF-C files as well as WAV and DSF (issue 9, follow-up 1). Figures for existing inputs do not change.
 - Converter commands are split, quoted and located by `dsd_measure/cmdline.py`: on Windows a backslash in a path is kept, double quotes group, a bare path gets `.exe`, and a timed-out converter is stopped with its children; POSIX behaviour is unchanged. The Windows rules are unit-tested on Linux; a run on Windows still waits on a runner. Refs the twin of the macOS and Windows wheels and installers (#126).
-- Prebuilt C core: `DSD_MEASURE_PREBUILT=1` builds a platform wheel for Linux x86-64 or aarch64 (`scripts/build-wheel.sh`; the aarch64 build is suspended in the lab, by hand only) that ships the compiled core, so no compiler is needed on first use; without a wheel the core is built on first use as before. The `wheels` workflow builds and checks both ([Install](docs/install.md#prebuilt-wheels-linux)). Refs the twin of the macOS and Windows part, which stays open.
+- Prebuilt C core: `DSD_MEASURE_PREBUILT=1` builds a platform wheel for Linux x86-64 or aarch64 (`scripts/build-wheel.sh`) that ships the compiled core, so no compiler is needed on first use; without a wheel the core is built on first use as before. The `wheels` workflow builds and checks both ([Install](docs/install.md#prebuilt-wheels-linux)). Refs the twin of the macOS and Windows part, which stays open.
 - `scripts/soak.sh` and a `soak` job in the candidate gate (and an extra weekly or by-hand run, `soak-gate.yml`): repeated full-profile runs with parallel workers inside a time cap, checking for hangs, worker leaks and result drift ([release test plan](docs/release-test-plan.md#soak)).
 - `scripts/fuzz_readers.py`: a time-boxed mutation fuzz of the DSF, DSDIFF and WAV readers, run by the candidate gate (plan row 11j; advisory, not in the verdict yet).
 - `dsd-measure modcheck`: one command that judges a PCM-to-DSD or DSD-to-DSD modulator at DSD512 (22.5792 MHz) and DSD1024 (45.1584 MHz), and at 24.576 and 49.152 MHz, against fixed limits, with a JSON result and an exit status for a converter's CI. It measures noise and dynamic range to 20, 50 and 100 kHz, THD+N and harmonics at four levels, two-tone IMD, idle tones with zero and very low input, DC, overload recovery, the noise of the bitstream up to half the DSD rate, passband ripple and group delay, channel match, polarity and whether two runs give the same bits; `--form full` adds the multitone, a level ladder, three more frequencies and a 20 s hold. Lower rates are listed beside the high ones as reference rows, `--source dsd64` feeds DSD64, `--reference` measures the built-in reference modulator as the meter's own floor and reads two known defects back, and `--compare` compares the output bits of two machines. [DSD512 and DSD1024](docs/high-rates.md) has the method, the limits and the evidence.

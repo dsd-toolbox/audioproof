@@ -66,7 +66,7 @@ def need_sanitizer_libs(tmp):
     r = subprocess.run(["cc", *SAN, str(probe), "-o", str(tmp / "probe")], capture_output=True, text=True)
     if r.returncode:
         print(r.stderr)
-        fail("cannot link with -fsanitize=address,undefined: rebuild the gate image from .forgejo/gate.Containerfile (libasan, libubsan)")
+        fail("cannot link with -fsanitize=address,undefined: use a build environment that provides libasan and libubsan")
 
 
 def build_driver(out, flags):

@@ -39,6 +39,12 @@ cp packaging/macos/app-launcher "$app/MacOS/dsd-measure-ui"; chmod 755 "$app/Mac
 # Check the staged tree before packing it: the prebuilt core must come from the wheel.
 "$py" -I -c "from dsd_measure import encode; l = encode._build_lib(); assert '_prebuilt' in l.parts, l; print('core:', l)"
 "$lib/dsd-measure" versions >/dev/null
+# Check the command a user runs (/usr/local/bin/dsd-measure) from another directory: a copy of it, pointed at the staged tree.
+cmdcheck=$(mktemp -d)
+sed "s#/usr/local/lib/dsd-measure/#$PWD/$lib/#" "$b/root/usr/local/bin/dsd-measure" > "$cmdcheck/dsd-measure"
+grep -q "$PWD/$lib/dsd-measure" "$cmdcheck/dsd-measure" || { echo "build-pkg: the command does not point at /usr/local/lib/dsd-measure" >&2; exit 1; }
+(cd "$cmdcheck" && sh ./dsd-measure versions >/dev/null)
+rm -rf "$cmdcheck"
 out="dist/dsd-measure-$version-macos-$arch.pkg"
 pkgbuild --root "$b/root" --identifier org.dsd-toolbox.dsd-measure --version "$version" --install-location / "$out"
 (cd dist && shasum -a 256 "$(basename "$out")" > "$(basename "$out").sha256")
