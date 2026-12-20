@@ -35,6 +35,7 @@ The documentation index for dsd-measure, the deterministic measurement kit for D
 - [Web UI design](design/webui.md): architecture, API, security model and test plan of `dsd-measure ui`.
 - [Guided front end plan](design/guided-front-end.md): what a macOS or Windows user who is not a programmer still needs, and the milestones.
 - [Memory gate (web UI and file analysis)](memory-gate.md): the heap-flat conditions, margins and gate runs.
+- [ARM test plan (aarch64 Linux)](arm-test-plan.md): where the ARM legs run, board limits, leg times.
 
 ## Project
 

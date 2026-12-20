@@ -1,3 +1,5 @@
+[dsd-measure](../README.md) › [Documentation](README.md) › ARM test plan (aarch64 Linux)
+
 # ARM test plan (aarch64 Linux)
 
 The product is tested on real aarch64 hardware only. Emulation is not a test signal, and there are no ARM copies of valgrind, fuzzing, Miri or multi-hour soaks: x86-64 covers those.
@@ -28,3 +30,10 @@ The limits are placeholders until the first candidate-gate run on the board give
 ## Signals that may be too big for 7 GiB
 
 The product can need much more memory than the board has on its largest signals (one measured x86-64 run peaked near 36 GiB, see [memory gate](memory-gate.md)). `arm-full` runs the full profile and the DSD512 and DSD1024 modulator check. If the first run is killed for memory, the step that was killed is named here and is not hidden: it is moved to the x86-64 gate only, with the reason written in this section.
+
+## See also
+
+- [Memory gate](memory-gate.md)
+- [Release test plan](release-test-plan.md)
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
