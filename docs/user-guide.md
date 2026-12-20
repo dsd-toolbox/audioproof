@@ -314,7 +314,7 @@ Make the parent folder before the CI system restores `stimuli` into it, as above
 - **A test says "not run".** The reason is in the report. A tool that cannot make a file, or an import folder with a missing file, is reported and the other tests still run.
 - **Levels differ by 6.02 dB.** Some tools map WAV full scale to 0 dB SACD. Set `gain_db` on the device to undo it; the gain is recorded in the report.
 - **"unknown converter".** `quick` takes a preset (`ffmpeg`, `dsd2pcm`, `sox-dsd`) or any name with `--command`. A DSD file given to `quick` or on its own is answered with the `null` command for it.
-- **"... is not on PATH".** The program is not installed (for ffmpeg on Fedora: `sudo dnf install ffmpeg-free`), or give its full path in `--command`.
+- **"... is not on PATH".** The program is not installed (for ffmpeg on Fedora: `sudo dnf install ffmpeg-free`), or give its full path in `--command`. In the web page you can instead press **Add a converter ...** and pick the program with your computer's file chooser, with no terminal; see [Add a converter that is not in the list](web-ui.md#add-a-converter-that-is-not-in-the-list).
 - **A 16-bit result.** "Not judged: output format": the tool wrote 16-bit PCM; see [output word length](#output-word-length).
 - **FLAC output.** Set `output_ext = "flac"` on a `cli` device; ffmpeg converts it for reading.
 
