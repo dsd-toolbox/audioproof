@@ -105,7 +105,7 @@ jobs:
           SECONDS_TO_RUN: ${{ github.event_name == 'schedule' && '1200' || '120' }}
         run: python scripts/fuzz_readers.py --seconds "$SECONDS_TO_RUN" --seed 1 --out fuzz-out
       - name: dsm.c under ASan and UBSan
-        if: github.event_name == 'schedule'
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
         run: python tests/csan/run.py asan
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
