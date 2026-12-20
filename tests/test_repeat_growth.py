@@ -1,4 +1,4 @@
-"""The growth check (scripts/repeat-growth.py, candidate gate row 11j) decides pass or fail from its readings.
+"""The growth check (scripts/repeat-growth.py, candidate gate row 11m) decides pass or fail from its readings.
 
 The measurement run and the memory readings are replaced, so the bounds and the steady-climb rule are tested alone.
 """

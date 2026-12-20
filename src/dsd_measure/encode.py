@@ -194,6 +194,9 @@ def _build_lib(cache=None):
 @lru_cache(maxsize=1)
 def _lib():
     lib = ctypes.CDLL(str(_build_lib()))
+    dp = ctypes.POINTER(ctypes.c_double)
+    lib.dsm_run.argtypes = [dp, ctypes.POINTER(ctypes.c_byte), ctypes.c_size_t, dp, dp, ctypes.c_int,
+                            dp, dp, ctypes.c_double, dp]
     lib.dsm_run.restype = ctypes.c_int
     return lib
 
@@ -212,8 +215,12 @@ def _modulate(u, b, a, limit=OVERLOAD_LIMIT, use_c=True, state=None, wmax0=0.0, 
     ebuf, sbuf = state if state is not None else (np.zeros(order), np.zeros(order))
     if use_c:
         u = np.ascontiguousarray(u, dtype=np.float64)
-        bb = np.ascontiguousarray(b)
-        aa = np.ascontiguousarray(a)
+        bb = np.ascontiguousarray(b, dtype=np.float64)
+        aa = np.ascontiguousarray(a, dtype=np.float64)
+        for name, arr, dt, size in (("v", v, np.int8, n), ("ebuf", ebuf, np.float64, order),
+                                    ("sbuf", sbuf, np.float64, order)):
+            if arr.dtype != dt or arr.ndim != 1 or len(arr) < size or not arr.flags.c_contiguous:
+                raise ValueError(f"{name} must be a contiguous {np.dtype(dt)} array of at least {size} elements")
         dp = ctypes.POINTER(ctypes.c_double)
         wmax = ctypes.c_double(wmax0)
         over = _lib().dsm_run(

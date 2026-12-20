@@ -1,4 +1,4 @@
-"""Growth check across repeated runs (candidate gate row 11j).
+"""Growth check across repeated runs (candidate gate row 11m).
 
 Runs the same short measurement N times in ONE process (one job, no stimulus cache, so everything runs in this process)
 and compares the state after run 1 with the state after each later run: resident memory (from /proc, current not peak)
