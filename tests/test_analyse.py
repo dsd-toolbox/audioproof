@@ -38,7 +38,7 @@ def test_coherent_freq_is_bin_centred_and_odd():
 def test_pure_sine_thd_floor():
     x, f0 = tone()
     m = an.tone_metrics(x, FS, f0, NFFT)
-    assert m["fundamental_dbfs"] == pytest.approx(-6.0 - 3.0103, abs=0.001)
+    assert m["fundamental_dbfs"] == pytest.approx(-6.0, abs=0.001)
     assert m["thdn_db"] < -200
 
 
@@ -132,7 +132,7 @@ def test_multitone_detects_injected_distortion():
     # a spur one bin off the tone lattice at -100 dB re the peak
     spur = 10 ** (-100 / 20) * 10 ** (REF_DBFS / 20) * np.sin(2 * np.pi * (bins[10] + 1) * FS / NFFT * t)
     r = an.multitone_metrics(np.tile(x + spur, 8), FS, NFFT, bins)
-    assert r["headline"]["residual_max_dbfs"] == pytest.approx(-100 + REF_DBFS - 3.0103, abs=0.5)
+    assert r["headline"]["residual_max_dbfs"] == pytest.approx(-100 + REF_DBFS, abs=0.5)
 
 
 def test_fir_response_ripple_and_phase():
@@ -199,7 +199,7 @@ def test_linearity_known_error():
 def test_jtest_runs_and_marks_carrier():
     x = sg.jtest(44100, 2**20)
     r = an.jtest_metrics(x, 44100, 2**18, nseg=2)
-    assert r["carrier_dbfs"] == pytest.approx(-3 - 3.0103, abs=0.1)
+    assert r["carrier_dbfs"] == pytest.approx(-3, abs=0.1)
 
 
 def test_spur_report_finds_injected_spur():

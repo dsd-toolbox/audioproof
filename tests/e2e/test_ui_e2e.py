@@ -1,6 +1,7 @@
 """End-to-end tests of ``dsd-measure ui`` in a real browser. No hand testing."""
 
 import json
+import re
 import subprocess
 import sys
 import time
@@ -262,3 +263,130 @@ def test_non_local_bind_refused(tmp_path):
     r = subprocess.run([sys.executable, "-m", "dsd_measure.cli", "ui", "--host", "0.0.0.0", "--no-browser",
                         "--data-dir", str(tmp_path)], capture_output=True, text=True, timeout=30)
     assert r.returncode == 2 and "loopback" in r.stderr
+
+
+# ---- G5: results you can keep, plain words, first-run help ---------------------------------
+def fake_runs(ui, count, status="done", first=0):
+    """Saved runs written straight into the data folder (the server reads the folder when asked)."""
+    for i in range(first, first + count):
+        rid = f"{i:032x}"
+        d = ui.data_dir / "runs" / rid
+        d.mkdir(parents=True)
+        (d / "status.json").write_text(json.dumps({
+            "id": rid, "status": status, "created": 1000 + i, "name": "", "converter": f"Old converter {i}",
+            "converter_id": "x", "kind": "converter", "profile": "quick", "version": "0", "device": None}))
+    return [ui.data_dir / "runs" / f"{i:032x}" for i in range(first, first + count)]
+
+
+def row_button(page, row, name):
+    return page.locator("#history li").nth(row).get_by_role("button", name=re.compile(f"^{name}"))
+
+
+def test_name_view_suite_run_again_and_delete(page):
+    run_ui(page, "Reference decoder (DSD to PCM)")
+    page.wait_for_selector(DONE, timeout=120000)
+    expect(page.get_by_role("button", name="Open the report folder")).to_be_visible()
+    page.locator("#history li").first.wait_for()
+    page.get_by_label(re.compile("^Name for")).fill("before the update")
+    row_button(page, 0, "Save name").click()
+    expect(page.locator("#history li").first).to_contain_text("before the update")
+    row_button(page, 0, "Suite file used").click()
+    expect(page.locator("#suite-text")).to_contain_text("[suite]")
+    expect(page.locator("#suite-title")).to_contain_text("read only")
+    assert page.locator("#suite-text").evaluate("e => e.isContentEditable") is False
+    row_button(page, 0, "Run again").click()
+    page.wait_for_selector(DONE, timeout=120000)
+    expect(page.locator("#history li")).to_have_count(2)
+    expect(page.locator("#history li").nth(1)).to_contain_text("before the update")
+    # the newest first; delete it, but only after being asked
+    row_button(page, 0, "Delete").click()
+    expect(page.locator("#ask")).to_be_visible()
+    page.get_by_role("button", name="Keep it").click()
+    expect(page.locator("#history li")).to_have_count(2)
+    row_button(page, 0, "Delete").click()
+    page.get_by_role("button", name="Delete it").click()
+    expect(page.locator("#history li")).to_have_count(1)
+    expect(page.locator("#history li").first).to_contain_text("before the update")
+
+
+def test_full_saved_results_ask_before_anything_is_deleted(page, ui):
+    dirs = fake_runs(ui, 10)
+    page.reload()
+    page.wait_for_selector("#converters input")
+    page.select_option("#keep", "10")
+    expect(page.locator("#keep-note")).to_contain_text("Nothing is deleted")
+    run_ui(page, "Reference decoder (DSD to PCM)")
+    expect(page.locator("#ask")).to_be_visible()
+    text = page.locator("#ask-text").inner_text()
+    assert "10 saved results" in text and "Old converter 0" in text and "Nothing has been deleted yet" in text
+    assert page.evaluate("document.activeElement.textContent") == "Do not start"  # the safe answer has the focus
+    page.get_by_role("button", name="Do not start").click()
+    assert all(d.exists() for d in dirs)
+    expect(page.locator("#run")).to_be_enabled()
+    run_ui(page, "Reference decoder (DSD to PCM)")
+    page.get_by_role("button", name="Delete it and start").click()
+    page.wait_for_selector(DONE, timeout=120000)
+    assert not dirs[0].exists() and dirs[1].exists()
+
+
+def test_a_named_result_is_never_deleted_to_make_room(page, ui):
+    dirs = fake_runs(ui, 11)  # ten unnamed (the limit) and one named
+    st = json.loads((dirs[0] / "status.json").read_text())
+    st["name"] = "keep me"
+    (dirs[0] / "status.json").write_text(json.dumps(st))
+    page.reload()
+    page.wait_for_selector("#converters input")
+    page.select_option("#keep", "10")
+    run_ui(page, "Reference decoder (DSD to PCM)")
+    page.wait_for_selector("#ask:not([hidden])")
+    assert "Old converter 1" in page.locator("#ask-text").inner_text()  # the oldest unnamed one, not "keep me"
+    page.get_by_role("button", name="Keep up to 25 results, then start").click()
+    page.wait_for_selector(DONE, timeout=120000)
+    assert all(d.exists() for d in dirs)
+
+
+def test_a_failed_result_is_listed_in_words_and_can_be_deleted(page, ui):
+    (d,) = fake_runs(ui, 1, status="failed")
+    page.reload()
+    page.wait_for_selector("#converters input")
+    row = page.locator("#history li").first
+    expect(row).to_contain_text("did not finish")
+    assert row.get_by_role("checkbox").is_disabled()
+    row_button(page, 0, "Delete").click()
+    page.get_by_role("button", name="Delete it").click()
+    expect(page.locator("#history li")).to_have_count(0)
+    assert not d.exists()
+    expect(page.locator("#hist-empty")).to_be_visible()
+
+
+def test_first_run_text_is_shown_once_and_can_be_shown_again(page, ui):
+    intro = page.locator("#intro")
+    expect(intro).to_be_visible()
+    assert "does not say which converter sounds better" in intro.inner_text()
+    page.get_by_role("button", name="Got it").click()
+    expect(intro).to_be_hidden()
+    page.reload()
+    page.wait_for_selector("#converters input")
+    expect(intro).to_be_hidden()
+    page.get_by_role("button", name="Show the introduction again").click()
+    expect(intro).to_be_visible()
+
+
+def test_time_is_said_in_words(page):
+    assert "few minutes" in page.locator("#time-words").inner_text()
+    page.get_by_label("Full analysis").check()
+    assert "hour" in page.locator("#time-words").inner_text()
+
+
+def test_progress_is_in_plain_words(browser, slow_ui):
+    ctx = browser.new_context()
+    page = ctx.new_page()
+    page.goto(slow_ui.url)
+    page.wait_for_selector("#converters input")
+    run_ui(page, "Reference decoder (DSD to PCM)")
+    page.wait_for_selector("#progress-text:has-text('Test 1 of up to')")
+    text = page.locator("#progress-text").inner_text()
+    assert "Measuring Reference decoder" in text and "_" not in text
+    page.get_by_role("button", name="Cancel").click()
+    page.wait_for_selector("#progress-text:has-text('Cancelled.')", timeout=15000)
+    ctx.close()

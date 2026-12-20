@@ -4,9 +4,14 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
+### Changed
+
+- Tone levels in `results.json` now use the same dBFS reference as noise, the rms of a full-scale sine (AES17): a -6.02 dBFS sine reads -6.02, where it read -9.03 before. This covers `fundamental_dbfs`, the multitone `tone_*_dbfs` and `residual_*_dbfs`, the J-Test `carrier_dbfs` and the linearity `measured_dbfs`; they are 3.01 dB higher than before, and an SNR from a tone level and a noise level now comes out right. Ratios (THD, THD+N, dynamic range, error figures) do not change. `metrics["analysis_version"]` is 3. The example results under `examples/` still show version 2 until they are regenerated (GitHub issue 16).
+
 ### Added
 
 - Web interface: **Add a converter ...** picks any converter program with the computer's own file chooser, without a terminal. The page never sees a path; the program is kept with its size and hash in an owner-only settings file, checked before every run, and a new or changed program asks for confirmation first (issue 2, guided front end G2).
+- `dsd-measure ui`: results you can keep. Name a saved measurement, delete it (after asking), run it again with the same settings, open its report folder, and read the suite file it used (read only). The limit of saved results is a visible choice (10 to 200, default 50); when it is full the page says which results would go and asks before deleting anything, and a named result is never deleted to make room. Plain-language step names, progress with time left in words, error messages that say what to try, and a first-run introduction. Browser tests for each. Part of the guided front end (milestone G5 of the guided front end plan); refs #4, #126.
 
 ## 0.1.4 - 2026-12-18
 
