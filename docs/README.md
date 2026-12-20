@@ -40,6 +40,7 @@ The documentation index for dsd-measure, the deterministic measurement kit for D
 ## Project
 
 - [Roadmap](roadmap.md): what is planned and what has been done.
+- [Continuous integration](ci.md): which check runs on a pull request, which runs after merge, and where a new check goes.
 - [Release test plan](release-test-plan.md): the repeatable checks that run before every release.
 - [Release](release.md): how a release is gated, tagged and audited.
 - [Changelog](../CHANGELOG.md), [contributing](../CONTRIBUTING.md) and [security](../SECURITY.md).

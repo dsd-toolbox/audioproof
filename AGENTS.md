@@ -3,7 +3,7 @@
 Facts taken from this repository's own CONTRIBUTING.md; read it first.
 
 ## Build and test
-Before every push run `make check`. CI also runs the full test suite including slow tests, the public-text audit, the candidate gate and the docs audit.
+Before every push run `make check`. A pull request runs the short checks (ruff, fast tests, docs, a build, a one-minute fuzz). The full suite, sanitizers, platform wheels and ClusterFuzzLite run on GitHub after merge and nightly. The candidate gate stays with the release. See [docs/ci.md](docs/ci.md).
 <!-- docs-run: skip="needs a development checkout with the Makefile and a Python environment" -->
 ```
 make check                       # PYTHON=.venv/bin/python make check to pick the interpreter
