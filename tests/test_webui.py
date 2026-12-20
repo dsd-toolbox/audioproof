@@ -56,7 +56,7 @@ def dsf(tmp_path, name="t.dsf", seconds=0.01):
 
 
 # ---- bind and token ---------------------------------------------------------------------
-@pytest.mark.parametrize("host", ["0.0.0.0", "192.168.1.5", "::", "example.com", "localhost", ""])
+@pytest.mark.parametrize("host", ["0.0.0.0", "203.0.113.5", "::", "example.com", "localhost", ""])
 def test_non_loopback_bind_refused(host, tmp_path):
     with pytest.raises(ValueError):
         require_loopback(host)
@@ -736,7 +736,7 @@ def test_engine_user_messages_reach_the_run_log_but_no_traceback(tmp_path):
     from dsd_measure.webui.worker import failure_line
     line = failure_line(UserError("SoX: could not convert a 0.5 s test signal: no handler for file extension `dsf'"))
     assert line.startswith("error: the measurement stopped: SoX: could not convert") and "Traceback" not in line
-    assert failure_line(RuntimeError("secret /home/u/x")) == "error: the measurement stopped (RuntimeError)"
+    assert failure_line(RuntimeError("secret /tmp/x")) == "error: the measurement stopped (RuntimeError)"
     assert "\n" not in failure_line(UserError("a\nb\n" + "x" * 1000)) and len(failure_line(UserError("x" * 1000))) < 450
 
 

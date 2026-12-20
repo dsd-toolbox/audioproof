@@ -154,6 +154,12 @@
     for (let tries = 0; tries < 4; tries++) {
       try { return await api(path, post(body)); }
       catch (e) {
+        if (e.body && e.body.confirm) {
+          // a program that is new or has changed: nothing runs until the user agrees in words
+          if (!window.confirm(`${e.message}\n\nRun it?`)) throw new Error("The measurement was not started.");
+          body = { ...body, confirm: true };
+          continue;
+        }
         const nr = e.body && e.body.needs_room;
         if (!nr) throw e;
         const n = nr.delete.length;
@@ -334,6 +340,56 @@
     if (rest.length) { const d = el("details", {}, el("summary", { text: "More overlays" })); rest.forEach((p) => d.append(img(p))); out.append(d); }
   }
 
+  // ---- converters, and the ones the user adds ---------------------------------------------
+  async function loadConverters(select) {
+    const box = $("converters"), keep = select || (document.querySelector("input[name=converter]:checked") || {}).value;
+    box.textContent = "";
+    const list = await api("/api/converters");
+    list.forEach((c, i) => {
+      const r = el("input", { type: "radio", name: "converter", value: c.id });
+      r.checked = keep ? c.id === keep : i === 0;
+      const label = el("label", {}, r, el("span", { text: c.label }));
+      if (c.added) {
+        const rm = el("button", { type: "button", class: "small", "aria-label": `Remove ${c.label} from the list`, text: "Remove" });
+        rm.addEventListener("click", async () => {
+          try { await api(`/api/custom/${c.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); await loadConverters(); }
+          catch (e) { showError(e.message); }
+        });
+        label.append(" ", rm);
+      }
+      box.append(label);
+    });
+    if (!document.querySelector("input[name=converter]:checked")) { const f = box.querySelector("input"); if (f) f.checked = true; }
+  }
+  let picked = null;
+  async function addConverter() {
+    showError("");
+    $("add-conv").disabled = true;
+    try {
+      const r = await api("/api/custom/choose", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      if (r.cancelled) return;
+      picked = r.id;
+      const kinds = (await api("/api/custom/kinds")).kinds, sel = $("add-kind");
+      sel.textContent = "";
+      kinds.forEach((k) => sel.append(el("option", { value: k.id, text: k.text })));
+      $("add-shown").textContent = `Chosen program: ${r.name}`;
+      $("add-name").value = r.name;
+      $("add-box").hidden = false; $("add-name").focus();
+    } catch (e) { showError(e.message); } finally { $("add-conv").disabled = false; }
+  }
+  async function saveConverter() {
+    showError("");
+    try {
+      const r = await api("/api/custom", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pick: picked, name: $("add-name").value, kind: $("add-kind").value }) });
+      picked = null; $("add-box").hidden = true;
+      await loadConverters(r.id);
+    } catch (e) { showError(e.message); }
+  }
+  $("add-conv").addEventListener("click", addConverter);
+  $("add-save").addEventListener("click", saveConverter);
+  $("add-cancel").addEventListener("click", () => { picked = null; $("add-box").hidden = true; });
+
   // ---- start ---------------------------------------------------------------------------
   (async () => {
     const s = await api("/api/session"); csrf = s.csrf;
@@ -343,12 +399,7 @@
     for (const c of s.choices) $("keep").append(el("option", { value: String(c), text: String(c) }));
     $("keep").value = String(keepRuns);
     if (s.only.length) { $("limited").hidden = false; $("limited").textContent = `Limited run: only ${s.only.join(", ")}.`; }
-    const box = $("converters");
-    (await api("/api/converters")).forEach((c, i) => {
-      const r = el("input", { type: "radio", name: "converter", value: c.id });
-      if (i === 0) r.checked = true;
-      box.append(el("label", {}, r, el("span", { text: c.label })));
-    });
+    await loadConverters();
     loadHistory();
   })().catch((e) => showError(e.message));
 })();

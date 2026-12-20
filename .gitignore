@@ -6,3 +6,4 @@ report/
 .ruff_cache/
 build/
 dist/
+packaging/macos/build/

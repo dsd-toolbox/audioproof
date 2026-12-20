@@ -28,5 +28,5 @@ Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
 `scripts/audit-public.sh` checks tracked files and commit identities against a list of
 private names that is kept outside the repository. Locally it reads the file named by
 `DSDM_PRIVATE_NAMES_FILE` (default `~/.config/dsd-measure/private-names.regex`, mode 0600);
-in CI it reads the `PRIVATE_NAMES` repository variable. With no list, or a list it cannot
+in CI it reads the `PRIVATE_NAMES` repository secret (masked in the job log). With no list, or a list it cannot
 use, the audit fails.

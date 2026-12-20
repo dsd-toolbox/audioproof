@@ -47,6 +47,22 @@ Drop two DSD files (DSF or DFF) into the two boxes, or press Enter in a box to c
 
 The same analysis for one file. SACD images, per track and per album, are not available yet.
 
+### Add a converter that is not in the list
+
+Press **Add a converter ...** under the list. Your computer's own file chooser opens; pick the program (not a DSD file). The page never sees where the program is: it shows only the program's name. Then give the converter a name and say how the program is used:
+
+- *The program takes the DSD file, then the WAV file to write*: `program input output`;
+- *Works like FFmpeg*: `program -v error -y -i input -c:a pcm_f32le output`;
+- *Works like SoX*: `program input -b 32 -e floating-point output rate -v 352800`.
+
+These are the only forms; there is no box to type a command into. For any other form of command use `--command` on the command line (see [options](options.md)).
+
+The first run of an added program shows a warning: the program will run on your computer with your permissions, on test files that dsd-measure makes. Confirm to go on. The program's size and SHA-256 are kept in `converters.json` in the data folder (readable by you only). Before every run the program is hashed again; if it changed (for example after an update), the page says so and asks again, and nothing runs until you confirm. If the program is gone, remove it from the list and add it again. **Remove** next to an added converter takes it off the list; the program itself is not touched.
+
+If this computer has no file chooser dsd-measure can open (Python without Tk and no `zenity` or `kdialog` on Linux), the page says so; use `--command` instead.
+
+The check is made just before the run starts. A program replaced in the moment between the check and the start is not caught: keep programs in folders only you can write to.
+
 ## What the file figures mean
 
 - **Peak and RMS** are of the file decoded to 44.1 kHz PCM by the reference decoder, in dBFS and in dB SACD (0 dB SACD is -6.02 dBFS).
@@ -64,6 +80,8 @@ The definitions are in the [design](design/webui.md).
 | "Your saved results are full" | Choose what to do in the question that follows, or raise **Keep up to** under Earlier measurements. Nothing is deleted until you agree. |
 | "This computer has no file manager that dsd-measure can open" | Use **Save report (zip)** and open the zip yourself. |
 | "Not accepted: not a DSF or DFF file" | Only uncompressed DSF and DFF files work; DST-compressed DFF is not supported. |
+| "that program is gone or cannot be read" | The added program was moved or deleted. Remove it from the list and add it again. |
+| "no file chooser" when adding a converter | Use the command line with `--command`, or install Tk for Python (Linux: `zenity` also works). |
 | DR "not measured" | The file is shorter than 3 seconds. |
 
 ## See also

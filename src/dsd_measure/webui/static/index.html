@@ -43,6 +43,13 @@
     <fieldset>
       <legend>Converter</legend>
       <div id="converters" class="choices"></div>
+      <div class="row"><button id="add-conv" type="button">Add a converter ...</button></div>
+      <div id="add-box" hidden>
+        <p id="add-shown" class="hint"></p>
+        <label>Name <input id="add-name" type="text" maxlength="60" autocomplete="off"></label>
+        <label>How it is used <select id="add-kind"></select></label>
+        <div class="row"><button id="add-save" type="button" class="primary">Add</button><button id="add-cancel" type="button">Cancel</button></div>
+      </div>
     </fieldset>
     <fieldset>
       <legend>Profile</legend>
