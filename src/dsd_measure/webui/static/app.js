@@ -8,7 +8,7 @@
     if (o.method === "POST") o.headers["X-DSD-CSRF"] = csrf;
     const r = await fetch(path, o);
     const body = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(body.error || `request failed (${r.status})`);
+    if (!r.ok) { const err = new Error(body.error || `request failed (${r.status})`); err.body = body; throw err; }
     return body;
   }
   function el(tag, props = {}, ...kids) {
@@ -135,8 +135,15 @@
     $("run").disabled = true; $("progress-box").hidden = false; $("progress").value = 0;
     $("progress-text").textContent = "Starting ..."; $("log").textContent = "";
     try {
-      const r = await api("/api/runs", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ converter: conv.value, profile }) });
+      let r;
+      const start = (confirm) => api("/api/runs", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ converter: conv.value, profile, confirm }) });
+      try { r = await start(false); } catch (e) {
+        if (!(e.body && e.body.confirm)) throw e;
+        // a program that is new or has changed: nothing runs until the user agrees in words
+        if (!window.confirm(`${e.message}\n\nRun it?`)) throw new Error("The measurement was not started.");
+        r = await start(true);
+      }
       current = r.id; $("result-sec").hidden = true;
       $("progress").value = 0; $("progress-text").textContent = "Starting ..."; $("log").textContent = "";
       setBusy(true); poll();
@@ -228,17 +235,62 @@
     if (rest.length) { const d = el("details", {}, el("summary", { text: "More overlays" })); rest.forEach((p) => d.append(img(p))); out.append(d); }
   }
 
+  // ---- converters, and the ones the user adds ---------------------------------------------
+  async function loadConverters(select) {
+    const box = $("converters"), keep = select || (document.querySelector("input[name=converter]:checked") || {}).value;
+    box.textContent = "";
+    const list = await api("/api/converters");
+    list.forEach((c, i) => {
+      const r = el("input", { type: "radio", name: "converter", value: c.id });
+      r.checked = keep ? c.id === keep : i === 0;
+      const label = el("label", {}, r, el("span", { text: c.label }));
+      if (c.added) {
+        const rm = el("button", { type: "button", class: "small", "aria-label": `Remove ${c.label} from the list`, text: "Remove" });
+        rm.addEventListener("click", async () => {
+          try { await api(`/api/custom/${c.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); await loadConverters(); }
+          catch (e) { showError(e.message); }
+        });
+        label.append(" ", rm);
+      }
+      box.append(label);
+    });
+    if (!document.querySelector("input[name=converter]:checked")) { const f = box.querySelector("input"); if (f) f.checked = true; }
+  }
+  let picked = null;
+  async function addConverter() {
+    showError("");
+    $("add-conv").disabled = true;
+    try {
+      const r = await api("/api/custom/choose", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      if (r.cancelled) return;
+      picked = r.id;
+      const kinds = (await api("/api/custom/kinds")).kinds, sel = $("add-kind");
+      sel.textContent = "";
+      kinds.forEach((k) => sel.append(el("option", { value: k.id, text: k.text })));
+      $("add-shown").textContent = `Chosen program: ${r.name}`;
+      $("add-name").value = r.name;
+      $("add-box").hidden = false; $("add-name").focus();
+    } catch (e) { showError(e.message); } finally { $("add-conv").disabled = false; }
+  }
+  async function saveConverter() {
+    showError("");
+    try {
+      const r = await api("/api/custom", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pick: picked, name: $("add-name").value, kind: $("add-kind").value }) });
+      picked = null; $("add-box").hidden = true;
+      await loadConverters(r.id);
+    } catch (e) { showError(e.message); }
+  }
+  $("add-conv").addEventListener("click", addConverter);
+  $("add-save").addEventListener("click", saveConverter);
+  $("add-cancel").addEventListener("click", () => { picked = null; $("add-box").hidden = true; });
+
   // ---- start ---------------------------------------------------------------------------
   (async () => {
     const s = await api("/api/session"); csrf = s.csrf;
     $("footer").textContent = `dsd-measure ${s.version}`;
     if (s.only.length) { $("limited").hidden = false; $("limited").textContent = `Limited run: only ${s.only.join(", ")}.`; }
-    const box = $("converters");
-    (await api("/api/converters")).forEach((c, i) => {
-      const r = el("input", { type: "radio", name: "converter", value: c.id });
-      if (i === 0) r.checked = true;
-      box.append(el("label", {}, r, el("span", { text: c.label })));
-    });
+    await loadConverters();
     loadHistory();
   })().catch((e) => showError(e.message));
 })();
