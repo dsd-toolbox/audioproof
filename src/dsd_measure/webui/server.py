@@ -270,6 +270,10 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/custom/kinds":
             return self._json(200, {"kinds": [{"id": k, "text": v[0]} for k, v in custom.TEMPLATES.items()],
                                     "warning": custom.WARNING})
+        if u.path == "/api/tools":
+            return self._json(200, {"system": converters.system_name(), "tools": [
+                {k: t[k] for k in ("id", "label", "state", "version", "dsf", "help")}
+                for t in converters.inventory_cached()]})
         if u.path == "/api/runs":
             return self._json(200, self.server.runs.list())
         parts = u.path.strip("/").split("/")

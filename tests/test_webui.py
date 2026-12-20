@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import os
 import threading
 import time
 
@@ -76,7 +77,7 @@ def test_cli_refuses_non_local_bind(capsys):
 
 
 def test_no_cookie_is_refused(srv):
-    for path in ("/", "/api/session", "/api/runs", "/api/converters", "/app.js"):
+    for path in ("/", "/api/session", "/api/runs", "/api/converters", "/api/tools", "/app.js"):
         assert Client(srv, cookie=False).req("GET", path)[0] == 403
 
 
@@ -204,7 +205,7 @@ def test_dsdinfo_rejects_garbage(tmp_path):
 # ---- converters and suite text ----------------------------------------------------------
 def test_converters_only_from_detected_list():
     from dsd_measure.adapters import PRESETS
-    got = converters.detect(which=lambda exe: None)
+    got = converters.detect(which=lambda exe: None, isfile=lambda p: False)
     assert [c["id"] for c in got] == ["reference-decoder", "reference-modulator"]
     got = converters.detect(which=lambda exe: f"/usr/bin/{exe}")
     assert [c["id"] for c in got][2:] == list(PRESETS)  # exactly the engine's presets, in its order
@@ -213,6 +214,101 @@ def test_converters_only_from_detected_list():
     for c in got[2:]:
         spec = converters.device_spec(c)
         assert spec == {"name": c["label"], "adapter": c["id"], "class": "A"}  # a preset by name; no command from the UI
+
+
+# ---- finding the user's converters (injected which, listings and runners; no system under test is touched) ----
+def _fs(files, dirs=()):
+    """Fake ``isfile`` and ``listdir`` over a set of file paths (and extra empty folders)."""
+    files = set(files)
+
+    def listdir(d):
+        d = d.rstrip("/\\")
+        names = set()
+        for f in files | set(dirs):
+            for sep in ("/", "\\"):
+                if f.startswith(d + sep):
+                    names.add(f[len(d) + 1:].replace("\\", "/").split("/")[0])
+        if not names:
+            raise OSError(d)
+        return sorted(names)
+    return (lambda p: p in files), listdir
+
+
+def test_find_tool_path_first_then_macos_places():
+    isfile, listdir = _fs(["/opt/homebrew/bin/ffmpeg", "/opt/local/bin/sox"])
+    none = lambda exe: None  # noqa: E731
+    assert converters.find_tool("ffmpeg", none, "Darwin", {}, listdir, isfile) == "/opt/homebrew/bin/ffmpeg"
+    assert converters.find_tool("sox", none, "Darwin", {}, listdir, isfile) == "/opt/local/bin/sox"
+    assert converters.find_tool("dsd2pcm", none, "Darwin", {}, listdir, isfile) is None
+    assert converters.find_tool("ffmpeg", lambda e: "/usr/bin/ffmpeg", "Darwin", {}, listdir, isfile) == "/usr/bin/ffmpeg"
+
+
+def test_find_tool_windows_places():
+    env = {"LOCALAPPDATA": "C:\\U\\AppData\\Local", "USERPROFILE": "C:\\U", "ProgramFiles": "C:\\PF",
+           "ChocolateyInstall": "C:\\choco"}
+    files = ["C:\\U\\scoop\\shims\\sox.exe", "C:\\choco\\bin\\dsd2pcm.exe",
+             "C:\\U\\AppData\\Local\\Microsoft\\WinGet\\Packages\\Gyan.FFmpeg_x\\ffmpeg-7\\bin\\ffmpeg.exe"]
+    isfile, listdir = _fs(files)
+    none = lambda exe: None  # noqa: E731
+    assert converters.find_tool("sox", none, "Windows", env, listdir, isfile) == files[0]
+    assert converters.find_tool("dsd2pcm", none, "Windows", env, listdir, isfile) == files[1]
+    assert converters.find_tool("ffmpeg", none, "Windows", env, listdir, isfile) == files[2]
+    isfile, listdir = _fs(["C:\\PF\\SoX-14\\sox.exe"])
+    assert converters.find_tool("sox", none, "Windows", env, listdir, isfile) == "C:\\PF\\SoX-14\\sox.exe"
+    assert converters.find_tool("sox", none, "Windows", {}, listdir, lambda p: False) is None
+
+
+def test_inventory_states_help_version_and_probe():
+    isfile, listdir = _fs(["/opt/homebrew/bin/ffmpeg"])
+    got = converters.inventory("Darwin", {}, lambda e: None, listdir, isfile,
+                               version=lambda cid, p: f"{cid} 1.2", probe=lambda cid, p: "cannot-read")
+    by = {t["id"]: t for t in got}
+    assert by["ffmpeg"]["state"] == "found" and by["ffmpeg"]["version"] == "ffmpeg 1.2"
+    assert by["ffmpeg"]["dsf"] == "cannot-read" and by["ffmpeg"]["help"] is None
+    assert by["dsd2pcm"]["state"] == "not-found" and by["dsd2pcm"]["path"] is None and "dsd2pcm" in by["dsd2pcm"]["help"]
+    assert "brew" in by["sox-dsd"]["help"]
+    win = converters.inventory("Windows", {}, lambda e: None, listdir, lambda p: False)
+    assert "winget" in {t["id"]: t for t in win}["ffmpeg"]["help"]
+
+
+def test_tool_version_takes_a_dotted_line_only():
+    ok = lambda argv, t: (0, "ffmpeg version 7.1 Copyright\nmore")  # noqa: E731
+    assert converters.tool_version("/x/ffmpeg", ok) == "ffmpeg version 7.1 Copyright"
+    usage = lambda argv, t: (1, "Usage: dsd2pcm in out\n")  # noqa: E731
+    assert converters.tool_version("/x/dsd2pcm", usage) is None
+    assert converters.tool_version("/x/none", lambda argv, t: None) is None
+    seen = []
+    converters.tool_version("/x/sox", lambda argv, t: seen.append((argv, t)) or None)
+    assert seen == [(["/x/sox", "-version"], 3), (["/x/sox", "--version"], 3)]  # argument vectors, a short timeout
+
+
+def test_probe_dsf_outcomes():
+    def writes(argv, t):
+        open(argv[-1], "wb").write(b"\0" * 100)
+        return 0, ""
+    assert converters.probe_dsf("dsd2pcm", "/x/dsd2pcm", writes) == "ok"
+    assert converters.probe_dsf("dsd2pcm", "/x/dsd2pcm", lambda argv, t: (1, "bad")) == "cannot-read"
+    assert converters.probe_dsf("dsd2pcm", "/x/dsd2pcm", lambda argv, t: None) == "unknown"
+    calls = []
+
+    def dff_only(argv, t):
+        calls.append(argv)
+        if argv[argv.index("-i") + 1].endswith(".dff"):  # ffmpeg: ... -i IN -c:a pcm_f32le OUT
+            return writes(argv, t)
+        return 1, ""
+    assert converters.probe_dsf("ffmpeg", "/x/ffmpeg", dff_only) == "ok"  # the preset's DFF fallback, as a run does
+    assert calls[0][0] == "/x/ffmpeg" and len(calls) == 2
+
+
+def test_extra_path_only_for_a_tool_outside_path(tmp_path):
+    exe = tmp_path / "bin" / "ffmpeg"
+    exe.parent.mkdir()
+    exe.write_text("#!/bin/sh\n")
+    exe.chmod(0o755)
+    conv = {"id": "ffmpeg", "path": str(exe)}
+    assert converters.extra_path(conv, {"PATH": "/nonexistent"}).split(os.pathsep)[0] == str(exe.parent)
+    assert converters.extra_path(conv, {"PATH": str(exe.parent)}) is None
+    assert converters.extra_path({"id": "reference-decoder", "path": None}, {}) is None
 
 
 def test_suite_text_round_trips_through_toml():
