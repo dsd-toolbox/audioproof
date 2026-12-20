@@ -14,8 +14,10 @@ from ..adapters import PRESETS
 LABELS = {"ffmpeg": "FFmpeg", "dsd2pcm": "dsd2pcm", "sox-dsd": "SoX"}
 
 
-def detect(which=shutil.which):
-    """List of ``{"id", "label", "kind", "class", "path"}`` for what can be measured now."""
+def detect(which=shutil.which, custom=()):
+    """List of ``{"id", "label", "kind", "class", "path"}`` for what can be measured now.
+
+    ``custom``: the programs the user added (``custom.Store.entries()``), listed after the presets."""
     out = [{"id": "reference-decoder", "label": "Reference decoder (DSD to PCM)", "kind": "reference",
             "class": "A", "path": None},
            {"id": "reference-modulator", "label": "Reference modulator (PCM to DSD)", "kind": "reference",
@@ -25,6 +27,9 @@ def detect(which=shutil.which):
         if found:
             out.append({"id": cid, "label": f"{LABELS.get(cid, cid)} (DSD to PCM)", "kind": "tool", "class": "A",
                         "path": os.path.abspath(found)})
+    for c in custom:
+        out.append({"id": c["id"], "label": c["name"], "kind": "custom", "class": "A", "path": c["program"],
+                    "template": c["kind"]})
     return out
 
 
@@ -35,4 +40,7 @@ def device_spec(conv):
         if conv["class"] == "A":
             spec["out_rate"] = 44100
         return spec
+    if conv["kind"] == "custom":  # a program the user added: a fixed argument vector for its kind of tool, no shell
+        from .custom import command_for
+        return {"name": conv["label"], "adapter": "cli", "class": "A", "command": command_for(conv["path"], conv["template"])}
     return {"name": conv["label"], "adapter": conv["id"], "class": "A"}  # the engine's preset: command, options, gain
