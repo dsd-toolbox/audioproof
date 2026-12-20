@@ -92,8 +92,8 @@ def tone_rows(quick=True):
                 case = f"{fs / 1000:g} kHz, {lvl:g} dBFS, 3rd harmonic at {rel:g} dB, noise 10 dB lower"
                 th = ra.thd_harmonics(x, fs, f0)
                 sf = ra.thdn_sinefit(x, fs, f0)
-                rows.append(_row("fundamental level, dBFS rms", case, _db(p1), m["fundamental_dbfs"],
-                                 sf["fund_dbfs"], 0.002, 0.002))
+                rows.append(_row("fundamental level, dBFS rms", case, _db(p1) + 3.0103, m["fundamental_dbfs"],
+                                 sf["fund_dbfs"] + 3.0103, 0.002, 0.002))
                 rows.append(_row("THD, dB", case, rel, m["thd_db"], th["thd_db"], 0.1, 0.1))
                 rows.append(_row("THD+N, dB", case, _db(10 ** (rel / 10) * 1.1), m["thdn_db"], sf["thdn_db"], 0.1, 0.1))
                 if fs == 352800 and lvl == -6.0:
@@ -140,7 +140,7 @@ def tone_edge_rows():
         m = an.tone_metrics(x, fs, f0, n)
         rows.append(_row("THD+N floor, dB, non-coherent", f"{frac} bin off", -300.0, max(m["thdn_db"], -300.0),
                          None, 140.1, 0.0))  # ours must read -160 dB or lower (|-300 - ours| <= 140.1)
-        rows.append(_row("fundamental level, dBFS rms", f"non-coherent, {frac} bin off", _db(10 ** (-6 / 10) / 2),
+        rows.append(_row("fundamental level, dBFS rms", f"non-coherent, {frac} bin off", _db(10 ** (-6 / 10) / 2) + 3.0103,
                          m["fundamental_dbfs"], None, 0.002, 0.0))
     return rows
 
@@ -508,7 +508,7 @@ def jtest_rows():
     t = np.arange(2**20) / fs
     inj = x + 10 ** (-3 / 20) * 10 ** (-120 / 20) * np.sin(2 * np.pi * (fs / 4 + 5 * fs / 192) * t)
     j = an.jtest_metrics(inj, fs, 2**18, nseg=2)
-    return [_row("J-Test carrier, dBFS rms", "24-bit", -3 - 3.0103, r["carrier_dbfs"], None, 0.01, 0.0),
+    return [_row("J-Test carrier, dBFS rms", "24-bit", -3.0, r["carrier_dbfs"], None, 0.01, 0.0),
             # the stimulus carries the square wave's own harmonics at the sideband positions: not sidebands
             _row("J-Test sidebands found (1 = yes)", "the J-Test signal as generated", 0.0, float(r["sidebands_detected"] > 0), None, 0.0, 0.0),
             _row("J-Test sidebands found (1 = yes)", "tone and noise only", 0.0, float(c["sidebands_detected"] > 0), None, 0.0, 0.0),

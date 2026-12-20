@@ -139,13 +139,13 @@ Error against the known answer (dB) on the same synthetic files, from each analy
 | Metric | Case | Truth | dsd-measure | Sine-fit analyser | SoX | ffmpeg |
 |---|---:|---:|---:|---:|---:|---:|
 | THD+N, dB | -6 dBFS tone, harmonic -100 dB | -99.586 | -0.017 | 0.003 | 0.006 | n/a |
-| tone level, dBFS rms | -6 dBFS tone | -9.010 | -0.000 | -0.000 | 0.000 | -0.000 |
+| tone level, dBFS rms | -6 dBFS tone | -6.000 | -0.000 | -0.000 | 0.000 | -0.000 |
 | THD+N, dB | -6 dBFS tone, harmonic -120 dB | -119.586 | 0.050 | 0.001 | 0.006 | n/a |
-| tone level, dBFS rms | -6 dBFS tone | -9.010 | 0.000 | -0.000 | 0.000 | -0.000 |
+| tone level, dBFS rms | -6 dBFS tone | -6.000 | 0.000 | -0.000 | 0.000 | -0.000 |
 | THD+N, dB | -60 dBFS tone, harmonic -90 dB | -89.586 | 0.044 | 0.004 | -0.014 | n/a |
-| tone level, dBFS rms | -60 dBFS tone | -63.010 | 0.000 | 0.000 | 0.000 | -0.000 |
+| tone level, dBFS rms | -60 dBFS tone | -60.000 | 0.000 | 0.000 | 0.000 | -0.000 |
 | THD+N, dB | -6 dBFS tone, harmonic -140 dB | -139.586 | 0.005 | 0.017 | -0.014 | n/a |
-| tone level, dBFS rms | -6 dBFS tone | -9.010 | -0.000 | 0.000 | 0.000 | -0.000 |
+| tone level, dBFS rms | -6 dBFS tone | -6.000 | -0.000 | 0.000 | 0.000 | -0.000 |
 | noise 20 Hz-20 kHz, dBFS | white, sigma 0.0001 | -86.449 | -0.025 | -0.007 | -0.011 | n/a |
 | noise full band, dBFS rms (no filter) | white, sigma 0.0001 | -80.000 | -0.009 | n/a | n/a | -0.009 |
 | noise 20 Hz-20 kHz, dBFS | white, sigma 3e-06 | -116.906 | 0.009 | -0.009 | -0.013 | n/a |
@@ -221,7 +221,7 @@ His DAC figures (THD+N around -110 dB, multitone range 112 to 120 dB, a 6 dB lev
 Anyone comparing with other published figures needs these.
 
 - **SINAD** here is the 1 kHz tone over everything else in 20 Hz to 20 kHz, unweighted, 20 Hz to 20 kHz (not comparable with an analogue full-scale reading), at the level in the label (0 dB SACD, -6.02 dBFS, unless it says otherwise). It is THD+N with the sign flipped. When the floor is noise, SINAD falls one dB for each dB the tone is lower, so the same device reads 6.02 dB higher at 0 dBFS than at -6.02 dBFS and 54 dB lower at -60 dBFS; a figure without its level is not comparable. When the floor is distortion that scales with the level the figure changes less.
-- **Noise dBFS** is referred to the rms of a full-scale sine (the AES17 convention, also used by ASR and RMAA), so a noise whose mean square is 1e-10 reads -97.0 dBFS. Before 0.1.1 the toolkit quoted the mean square (3.01 dB lower).
+- **Noise dBFS** is referred to the rms of a full-scale sine (the AES17 convention, also used by ASR and RMAA), so a noise whose mean square is 1e-10 reads -97.0 dBFS. Before 0.1.1 the toolkit quoted the mean square (3.01 dB lower). Tone levels (fundamental, multitone, J-Test carrier, linearity) use the same reference since analysis version 3 (0.1.5): a -6.02 dBFS sine reads -6.02, so a tone level and a noise level can be subtracted for an SNR.
 - **Dynamic range** is the -60 dB method referred to 0 dB SACD (-6.02 dBFS): a device reads 6.02 dB higher against digital full scale, which is what some published tables use.
 - **THD** covers harmonics 2 to 9 below 20 kHz (the 20 kHz band edge decides how many). **THD+N bandwidth** is 20 Hz to 20 kHz; the notch leaves out +-13.5 Hz round the tone.
 - **IMD CCIF** is referred to the power sum of the two tones; the IEC 60268-3 convention refers to the sum of the amplitudes and reads 3.01 dB lower (`imd_db_iec`). **IMD SMPTE** is the root-sum-square of the sidebands re the 7 kHz tone; the arithmetic-sum convention reads up to 6 dB higher with four sidebands (`imd_db_amplitude_sum`). Both include the noise in the 21-bin lobes.
