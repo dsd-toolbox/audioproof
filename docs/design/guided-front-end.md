@@ -108,7 +108,7 @@ Item 126 builds the prebuilt C core, the platform wheels and the macOS and Windo
 | Level | What | Where |
 |---|---|---|
 | Unit | detection, templates, settings store, chooser handler with a fake chooser, launcher single-instance logic | the normal CI job and the Windows and macOS runners |
-| End to end | the existing Playwright suite, run on Linux (Chromium, WebKit, Firefox), macOS (WebKit and Chromium) and Windows (Chromium and Edge), including axe-core | the project's own CI runners and the public repository's hosted macOS and Windows runners |
+| End to end | the existing Playwright suite, run on Linux (Chromium, WebKit, Firefox), macOS (WebKit and Chromium) and Windows (Chromium and Edge), including axe-core | the CI runners and the public repository's hosted macOS and Windows runners |
 | Quick start | the packaged app on each platform: install, launch, run Quick on the reference chain, open the report (item 127) | release workflow and manual dispatch |
 | Manual | VoiceOver and NVDA pass; a person who is not a developer follows the install page | each release, recorded in the release test plan |
 
