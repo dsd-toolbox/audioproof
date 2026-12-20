@@ -114,6 +114,84 @@ Item 126 builds the prebuilt C core, the platform wheels and the macOS and Windo
 
 The Quick run in end-to-end tests uses `--only` as today, so a leg takes about a minute; the Quick start of item 127 runs the real Quick profile.
 
+## One app for the toolbox
+
+Decided: the combined application ships as **dsd-toolbox**, built from this web UI. "dsd-measure" stays the name of the measurement engine, its CLI and the Measure pages. A person who installs an app to convert or copy discs should not have to install something called a measurement kit.
+
+### What the app contains
+
+| Page | Does | Program it runs |
+|---|---|---|
+| Measure, Compare files, Analyse one file | as today | dsd-measure engine (in the app process) |
+| Convert (G7) | DSD to PCM | dsd2pcm |
+| Upsample (G8) | PCM or DSD to DSD128 or DSD256, or to higher-rate PCM | dsd-upsample |
+| Copy a disc (G9) | SACD image or a PS3 or player running SACD Ripper to DSF, DFF, FLAC or an ISO | pysacd |
+
+Each tool's page follows the same pattern, shared code in the UI: add input files (drag and drop, or the G2 server-side chooser); pick a preset from a short list in words; pick an output folder (server-side chooser, G2); add to the queue. The queue runs one heavy job at a time (the engine's present rule, kept for all tools); each item has its own progress, Cancel and Retry; a finished item offers "Measure this result" (a Quick check of the output on the Measure pages) and "Open the folder".
+
+### Presets and fixed templates
+
+A preset is a name, a plain description and a fixed set of options (for a command line, a fixed argument vector) with typed holes (input path, output path, a rate from a closed list). The browser sends a preset id and ids of inputs; the server fills the holes with server-made paths. No free-form flags, no shell, no path from the page. The dsd-upsample and dsd2pcm tools have the options (`--rate`, `--order`, `--cutoff`, `--gain`, `--format`, `--out-dir`, `--jobs`) that the presets set. Progress comes from `dsd-upsample --json` events (percent every 5 %, a done event per file with limited and clipped counts), which the page shows in words, and a warning when samples were limited. For pysacd, `pysacd toc --json` gives disc info and `pysacd convert` the output (`-f dsf|flac|wav`, `-a stereo|multichannel|both`, `-o` folder); G9 confirms the exact templates against the pysacd release it bundles.
+
+### Licence
+
+The app, dsd-toolbox, is licensed GPL-3.0-or-later. The components keep their own licences, unchanged, and are compatible with it:
+
+| Component | Licence | Relation to the app |
+|---|---|---|
+| dsd-toolbox app (UI, queue, launcher) | GPL-3.0-or-later | the combined work |
+| pysacd | GPL-2.0-or-later | imported or run; "or later" lets it be used under GPL-3.0 inside the app |
+| sacdfs | GPL-3.0-or-later | not part of the app now (see below); would be compatible |
+| dsd-measure | MIT OR Apache-2.0 | a library dependency; its Apache option is compatible with GPL-3.0 |
+| dsd2pcm, dsd-upsample | MIT OR Apache-2.0 | library or program, as the app needs |
+
+Because we hold the code, nothing has to be relicensed: the permissive libraries stay as they are and anyone can use them in a permissive project, and only the app that combines them with GPL code is GPL. The one thing to do is to keep the web UI code in dsd-measure under its present licence for `dsd-measure ui`; the copy that moves into the app repository is the app's GPL code. Consequences and rules:
+
+- The app may import and link the libraries directly. Prefer the library API where one exists (pysacd's Python API for ISO and PS3 reading gives real progress and disc information; dsd2pcm and dsd-upsample have C or Rust APIs, and their command lines remain the fallback with `--json` progress). Command lines are used where an API is missing or where a separate process is wanted for isolation or exact cancel (a child's process group can be killed; a library call in the app cannot), not for licence reasons.
+- Presets stay fixed: the browser still sends a preset id and ids, never flags or paths, whichever way the tool is called.
+- Installers carry the GPL-3.0 text, the notice of each bundled component under its own licence, and an offer of the corresponding source, which is the public repositories at the tagged versions (the install page links them).
+- Checked in CI: a licence test lists every component in the installer and every Python and native dependency of the app and fails on a licence outside the allow-list (GPL-3.0-or-later compatible: MIT, Apache-2.0, BSD, ISC, PSF, LGPL, GPL-2.0-or-later, GPL-3.0-or-later; GPL-2.0-only or a licence with an advertising or patent clause is refused); a test fails if a bundled program has no licence file and notice entry; a test fails if the source offer link is missing from the install page. The dependencies of pysacd and the other components (for example the FLAC and tagging libraries) are included in that list at G9.
+- dsd-measure itself must not import the app or any GPL component; a test in dsd-measure checks its imports, so the permissive engine stays usable on its own.
+
+### Memory, time and disk (measured 19 Dec 2026)
+
+dsd-upsample streams, so its memory is small and does not grow with the album. Release build of the 0.1.1 sources, stereo 44.1 kHz 24-bit WAV to DSD256, 32-thread machine:
+
+| Input | Mode | Peak memory | Wall time | Output |
+|---|---|---|---|---|
+| 5 min | all threads | 66 MB | 26 s | 0.85 GB |
+| 5 min | `--single-thread` | 16 MB | 65 s | 0.85 GB |
+| 20 min | all threads | 67 MB | 105 s | 3.4 GB |
+| 2 min, six channels, 96 kHz | all threads | 174 MB | 12 s | not recorded |
+
+So a 45 minute stereo album at DSD256 is about 7.6 GB on disk and a few minutes of work on a many-core machine (about 3 CPU-seconds per second of audio, so on 4 cores roughly 0.75 of real time). The earlier figure of tens of gigabytes belongs to dsd-measure measuring a DSD256 output in the full profile (item 196), not to the conversion. Limits and warnings that follow:
+
+- Convert and Upsample: check free disk before each item (output size is known from length, rate and channels) and refuse with a plain message when it does not fit; show the estimated size and a time estimate in words before the item starts; warn above 20 GB of output; six-channel input scales the output by three.
+- Job concurrency: one heavy job at a time, threads capped to leave the machine usable (`--jobs 1` and a thread cap for the page's own preset).
+- "Measure this result": a Quick check of a DSD256 output is offered from G7 on; a Full analysis of a DSD256 file is not offered on small machines until item 196 (memory bounded by block) has merged, and the page says why. G7 and G8 depend on item 196 only for that button; the rest ships without it.
+- Recheck: G8 repeats the measurement with six channels and a full album on the release build before the limits are fixed.
+
+### SACD copy (G9)
+
+pysacd reads an ISO, or a PS3 or other player running SACD Ripper over the network (see its [network protocol](https://github.com/dsd-toolbox/pysacd/blob/master/docs/ps3-protocol.md)). The page: enter the player's address (host and port, default 2002), Check connection (reads the table of contents only), show disc info (title, artist, tracks, stereo and multichannel areas), choose stereo, multichannel or both, choose the output (DSF, DFF, FLAC, or an ISO of the whole disc), queue, progress, Cancel. A cancelled copy removes its partial output.
+
+Network safety: the app connects only to the address the user typed, only on that page, with connect and read timeouts, through pysacd; the app adds no listening port (the player listens, the app is the client); an address is accepted as host or IP and port only, refusing URLs and anything with a path; a note says the protocol has no authentication or encryption, so use it on a trusted network. The page says the copy is for personal use. pysacd already treats everything the server sends as hostile and bounds it; the app adds the address check and its own timeout and cancel.
+
+### Later candidates, and why not now
+
+- **sacdfs mounting.** It needs a FUSE driver (macFUSE) or WinFSP installed with administrator rights, a long-running daemon outside the app's lifetime, mount-point management and a separate daemon and installer. That is a different product shape from a page of jobs. It stays a later candidate once the three job pages ship and users ask for it.
+- **SACD image extraction beyond G9** (disc image tracks as pages 2 and 3 of the web UI design): the file-analysis engine reads tracks through pysacd, which would be an import. It becomes possible once pysacd is a direct dependency of the app (G9); later.
+
+### Where the code lives
+
+Recommendation: a new repository, `dsd-toolbox-app`, created at G6 by moving the `webui` package with its history (git subtree), with dsd-measure as a dependency used as a library for the Measure pages.
+
+- For: the app has its own name, release cadence and installers; the app is GPL-3.0-or-later and holds the GPL components, so a repository of its own keeps that licence, the notices and the licence checks apart from the permissive engine, whose releases are gated by measurement validation; dsd-measure stays a small Apache-2.0 engine that people also use in CI.
+- Against: a move costs a few days (CI, runners, docs, history). It is cheaper before G6 than after, because installers, signing and the Windows and macOS legs are built in G6.
+- Until G6: G1 to G5, G7 and G8 stay in dsd-measure. Code for the tool pages is written in a separate subpackage with one narrow interface to the engine (`run_suite`, `summary_rows`), so the move is mechanical. Nothing waits for the move; if the move is delayed, the installers can be built from dsd-measure with the same layout.
+
+Installers of item 126 ship the dsd2pcm, dsd-upsample and pysacd programs (G6) next to the launcher; Windows unsigned with checksums until the token arrives, macOS signed with the existing identity.
+
 ## Milestones
 
 Each ships something a user can use and ends in a pull request that passes the gates.
@@ -125,9 +203,12 @@ Each ships something a user can use and ends in a pull request that passes the g
 | G3 | Start it like an app | GUI-script launcher, single instance, Quit button and stopped page, log file for support, port-in-use handling; works from a Dock or Start menu shortcut made by hand; tests for the launcher logic on all three systems |
 | G4 | The UI tested on all three systems | the end-to-end suite runs green on Linux, macOS and Windows in CI, with axe-core and the zoom and forced-colors checks; the data folder, process kill and `.exe` paths verified on real Windows and macOS; the design doc's cross-platform section updated |
 | G5 | Results you can keep | named runs, delete, run again with the same settings, Open folder, a "suite file used" view; plain-language progress and errors; first-run help; copy reviewed |
-| G6 | Ships in the installers | the installers of item 126 install the launcher, the Start menu entry or app bundle and the icon; install, launch and Quick run are tested per platform (item 127); install page rewritten for non-programmers; checksum instructions |
+| G6 | Ships in the installers | the installers of item 126 install the launcher, the Start menu entry or app bundle and the icon, and the dsd2pcm, dsd-upsample and pysacd programs with their licences and notices; the app is named dsd-toolbox and its code is moved to its own repository (see Where the code lives); install, launch and Quick run are tested per platform (item 127); install page rewritten for non-programmers; checksum instructions |
+| G7 | Convert page | the Convert page works as described in One app for the toolbox: presets, queue, per-item progress, cancel, retry, output folder, measure-this-result; disk and time checks; tests on all three systems; depends on G1, G2 and (for the Full-profile button only) item 196 |
+| G8 | Upsample page | the same for dsd-upsample, with the memory and disk limits rechecked on a full six-channel album; depends on G7's shared queue |
+| G9 | Copy a disc | ISO and PS3 or player copy through pysacd as described; connection check, disc info, formats, queue; address and timeout rules tested against a simulated player; Security Auditor verdict; the licence checks in CI |
 
-G1 to G5 need no installer and can start now on branches; the 0.1.4 freeze holds merges only. G6 needs the wheels and installers of item 126. SACD images (pages 2 and 3 of the web UI design) and a native window are not part of this plan.
+G1 to G5 need no installer and can start now on branches; the 0.1.4 freeze holds merges only. G6 needs the wheels and installers of item 126. G7 to G9 need G1 and G2 (detection and the file chooser) and are started when those have merged. A native window and sacdfs mounting are not part of this plan.
 
 ## See also
 
