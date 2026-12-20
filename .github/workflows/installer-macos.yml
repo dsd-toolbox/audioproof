@@ -38,6 +38,8 @@ jobs:
           PYTHON=python sh scripts/build-wheel.sh
       - name: Build the package
         run: sh packaging/macos/build-pkg.sh
+      - name: Install ffmpeg
+        run: brew install ffmpeg
       - name: Install, run, remove
         run: |
           sudo installer -pkg dist/*.pkg -target /
@@ -46,6 +48,7 @@ jobs:
           (cd "$HOME" && dsd-measure versions > /dev/null)
           /usr/local/lib/dsd-measure/python/bin/python3 -I -c "from dsd_measure import encode; l = encode._build_lib(); assert '_prebuilt' in l.parts, l"
           test -x /Applications/dsd-measure.app/Contents/MacOS/dsd-measure-ui
+          sh scripts/packaged-quickstart.sh /usr/local/bin/dsd-measure
           sudo rm -rf /usr/local/lib/dsd-measure /usr/local/bin/dsd-measure /Applications/dsd-measure.app
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

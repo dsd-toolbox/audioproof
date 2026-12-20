@@ -126,7 +126,7 @@ def test_confirmed_program_starts_a_run_with_a_fixed_command(csrv, prog, monkeyp
     _, body, _ = add(c, kind="ffmpeg")
     seen = {}
 
-    def fake_start(conv, profile, only=None, upload=None):
+    def fake_start(conv, profile, only=None, upload=None, confirm_delete=False):
         seen["spec"] = converters.device_spec(conv)
         return "0" * 32
 

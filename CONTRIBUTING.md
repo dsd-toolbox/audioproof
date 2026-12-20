@@ -11,7 +11,7 @@ python3 -m venv .venv
 PYTHON=.venv/bin/python make check
 ```
 
-`make check` (which `scripts/ci.sh` calls) runs the lint (ruff) and the fast tests under a memory cap when `systemd-run` exists. A pull request runs that short set; the full suite, on Python 3.11 to 3.14, runs on GitHub after merge. [Continuous integration](docs/ci.md) lists every check.
+`make check` (which `scripts/ci.sh` calls) runs the lint (ruff) and the fast tests under a memory cap when `systemd-run` exists. A pull request runs that short set; the full suite, on Python 3.11 to 3.14, runs on GitHub after merge. [Continuous integration](docs/ci.md) lists every check. CI installs from the hash-locked `requirements.lock` and `requirements-dev.lock` (pytest, ruff, pyyaml); regenerate the dev lock with `uv pip compile --universal --generate-hashes --python-version 3.11` when you change the dev tools. A `zizmor` workflow audits changes under `.github/`, and Dependabot proposes updates to the pinned actions.
 
 ## Rules
 
