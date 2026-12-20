@@ -348,7 +348,7 @@
     list.forEach((c, i) => {
       const r = el("input", { type: "radio", name: "converter", value: c.id });
       r.checked = keep ? c.id === keep : i === 0;
-      const label = el("label", {}, r, el("span", { text: c.label }));
+      const label = el("label", { id: `conv-${c.id}` }, r, el("span", { text: c.label }));
       if (c.added) {
         const rm = el("button", { type: "button", class: "small", "aria-label": `Remove ${c.label} from the list`, text: "Remove" });
         rm.addEventListener("click", async () => {
@@ -390,6 +390,25 @@
   $("add-save").addEventListener("click", saveConverter);
   $("add-cancel").addEventListener("click", () => { picked = null; $("add-box").hidden = true; });
 
+  // ---- tools: version, DSF check, "not found" help (slower than the list: it runs each program briefly) ----
+  async function showTools(box) {
+    const info = await api("/api/tools");
+    const missing = [];
+    info.tools.forEach((t) => {
+      if (t.state !== "found") { missing.push(t); return; }
+      const lab = $(`conv-${t.id}`);
+      if (!lab) return;
+      if (t.version) lab.append(el("span", { class: "hint", text: ` ${t.version}` }));
+      if (t.dsf === "cannot-read") lab.append(el("span", { class: "hint", text: " Warning: this build did not read a test DSF file; a run may stop with the tool's own message." }));
+      else if (t.dsf === "unknown") lab.append(el("span", { class: "hint", text: " DSF reading not checked." }));
+    });
+    if (missing.length) {
+      const d = el("details", {}, el("summary", { text: `Not found: ${missing.map((t) => t.label.replace(" (DSD to PCM)", "")).join(", ")}` }));
+      missing.forEach((t) => d.append(el("p", { class: "hint", text: `${t.label.replace(" (DSD to PCM)", "")}: ${t.help || "not found"}` })));
+      box.after(d);
+    }
+  }
+
   // ---- start ---------------------------------------------------------------------------
   (async () => {
     const s = await api("/api/session"); csrf = s.csrf;
@@ -400,6 +419,7 @@
     $("keep").value = String(keepRuns);
     if (s.only.length) { $("limited").hidden = false; $("limited").textContent = `Limited run: only ${s.only.join(", ")}.`; }
     await loadConverters();
+    showTools($("converters")).catch(() => {});
     loadHistory();
   })().catch((e) => showError(e.message));
 })();

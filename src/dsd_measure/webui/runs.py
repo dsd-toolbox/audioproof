@@ -219,11 +219,11 @@ class Runs:
 
     # -- start / cancel --------------------------------------------------------------------
     def start(self, conv, profile, only=None, upload=None, confirm_delete=False):
-        from .converters import device_spec
+        from .converters import device_spec, extra_path
         spec = {"kind": "converter", "profile": profile, "devices": [device_spec(conv)], "only": list(only or [])}
         return self._launch(spec, {"kind": "converter", "converter": conv["label"], "converter_id": conv["id"],
                                    "profile": profile, "total": len(only) if only else ALL_TESTS, "upload": upload,
-                                   "name": ""}, confirm_delete)
+                                   "name": ""}, confirm_delete, env_path=extra_path(conv))
 
     def start_files(self, items, confirm_delete=False):
         """``items``: list of ``{"path", "name"}`` for the file analysis (one or two files)."""
@@ -233,7 +233,7 @@ class Runs:
                                    "total": 100, "upload": None, "title": title, "name": ""},
                             confirm_delete)
 
-    def _launch(self, spec, extra, confirm_delete=False):
+    def _launch(self, spec, extra, confirm_delete=False, env_path=None):
         """Start the worker for ``spec``; a converter program's temporary files go into the run folder."""
         with self.lock:
             if self.active and self.active[1].poll() is None:
@@ -258,7 +258,8 @@ class Runs:
                 "creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)}
             proc = subprocess.Popen([sys.executable, "-I", "-m", "dsd_measure.webui.worker", str(rd)],
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                                    errors="replace", cwd=str(rd), **kw)
+                                    errors="replace", cwd=str(rd),
+                                    env={**os.environ, "PATH": env_path} if env_path else None, **kw)
             self.active = (rid, proc)
             self.state[rid] = st
             self._write_status(rid, st)
