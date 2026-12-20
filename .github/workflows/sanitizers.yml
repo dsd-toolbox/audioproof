@@ -1,0 +1,43 @@
+# ASan and UBSan on the C core after merge, and nightly. One job: a short driver plus
+# two test modules, well under 15 minutes, so it is not split. Valgrind stays on the
+# release candidate gate. See docs/ci.md.
+name: sanitizers
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "11 4 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sanitizers-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  asan:
+    name: ASan and UBSan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-asan-${{ hashFiles('pyproject.toml', 'requirements.lock') }}
+          restore-keys: |
+            pip-asan-
+      - name: Install
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends build-essential
+          python -m pip install -e '.[dev]'
+      - name: ASan and UBSan
+        run: python tests/csan/run.py asan

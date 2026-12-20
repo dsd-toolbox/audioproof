@@ -1,17 +1,14 @@
+# Full test suite after merge, and nightly. Pull requests run the short set elsewhere;
+# this workflow does not run on a pull request, so unreviewed pull-request code is not
+# required here. Four CPython versions, two shards each. One full run is about 17 minutes
+# of tests, so a shard is about 9 minutes plus the install. See docs/ci.md.
 name: CI
 
-# Short checks on every push to main and every pull request; the long ones (Python 3.11, the slow tests) on a release
-# tag and nightly. A push that changes only documentation runs the docs workflow, not this one (paths-ignore on push
-# only: a pull request always runs the short job, because it is a required check and a skipped required check blocks).
 on:
   push:
     branches: [main]
-    paths-ignore: ["docs/**", "**/*.md"]
-    tags: ["v*"]
-  pull_request:
   schedule:
-    - cron: "41 2 * * *"  # nightly
-  workflow_dispatch:
+    - cron: "41 2 * * *"
 
 permissions:
   contents: read
@@ -21,95 +18,59 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:  # short: one Python, without the slow tests (about 9 minutes)
-    if: github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/')
-    runs-on: ubuntu-latest
+  test:
+    name: test (${{ matrix.python }}, ${{ matrix.shard }})
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - name: Install
-        run: |
-          python -m pip install --require-hashes -r requirements.lock -r requirements-dev.lock
-          python -m pip install --no-deps -e .
-      - name: Public-text audit
-        env:
-          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
-        run: sh scripts/audit-public.sh
-      - name: Lint
-        run: python -m ruff check src tests
-      - name: Test
-        run: python -m pytest -q tests -m "not slow"
-
-  full:  # long: both Pythons and the slow tests, on a release tag and nightly
-    if: github.event_name == 'schedule' || startsWith(github.ref, 'refs/tags/')
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.13"]
+        python: ["3.11", "3.12", "3.13", "3.14"]
+        shard: ["1/2", "2/2"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: ${{ matrix.python }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: pip-${{ runner.os }}-${{ runner.arch }}-py${{ matrix.python }}-${{ hashFiles('pyproject.toml', 'requirements.lock') }}
+          restore-keys: |
+            pip-${{ runner.os }}-${{ runner.arch }}-py${{ matrix.python }}-
       - name: Install
         run: |
           python -m pip install --require-hashes -r requirements.lock -r requirements-dev.lock
           python -m pip install --no-deps -e .
       - name: Public-text audit
+        if: ${{ matrix.shard == '1/2' }}
         env:
           PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
         run: sh scripts/audit-public.sh
-      - name: Check (lint and fast tests)
-        run: make check PYTHON=python
       - name: Test
-        run: python -m pytest -q tests
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: python scripts/pytest_shard.py "$SHARD" -- -q
 
-  fuzz:  # reader fuzz: 120 s on a pull request that touches a reader, 1200 s nightly; the C core under ASan/UBSan nightly
-    if: github.event_name == 'pull_request' || github.event_name == 'schedule'
-    runs-on: ubuntu-latest
+  fuzz:  # nightly only: the reader fuzz for 1200 s and the C core under ASan and UBSan
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - name: Does this pull request touch a reader?
-        id: readers
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          if [ "$EVENT" = schedule ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          if git diff --name-only "$BASE" HEAD -- src/dsd_measure/dsf.py src/dsd_measure/dsdstream.py src/dsd_measure/wavio.py src/dsd_measure/aiffio.py scripts/fuzz_readers.py | grep -q .; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          fi
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: steps.readers.outputs.run == 'true'
         with:
           python-version: "3.13"
       - name: Install
-        if: steps.readers.outputs.run == 'true'
         run: python -m pip install -e '.[dev]'
       - name: Reader fuzz
-        if: steps.readers.outputs.run == 'true'
-        env:
-          SECONDS_TO_RUN: ${{ github.event_name == 'schedule' && '1200' || '120' }}
-        run: python scripts/fuzz_readers.py --seconds "$SECONDS_TO_RUN" --seed 1 --out fuzz-out
+        run: python scripts/fuzz_readers.py --seconds 1200 --seed 1 --out fuzz-out
       - name: dsm.c under ASan and UBSan
-        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        if: ${{ !cancelled() }}
         run: python tests/csan/run.py asan
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()

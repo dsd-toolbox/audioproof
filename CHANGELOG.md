@@ -6,6 +6,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Changed
 
+- Pull requests run the short checks: ruff, the fast tests on Python 3.11 and 3.14, the docs lint, a build of the C core and a one-minute reader fuzz. The full suite, sanitizers, platform wheels and ClusterFuzzLite run on the public main branch after merge, and nightly. [Continuous integration](docs/ci.md) says which check runs where, and where a new one goes.
 - Tone levels in `results.json` now use the same dBFS reference as noise, the rms of a full-scale sine (AES17): a -6.02 dBFS sine reads -6.02, where it read -9.03 before. This covers `fundamental_dbfs`, the multitone `tone_*_dbfs` and `residual_*_dbfs`, the J-Test `carrier_dbfs` and the linearity `measured_dbfs`; they are 3.01 dB higher than before, and an SNR from a tone level and a noise level now comes out right. Ratios (THD, THD+N, dynamic range, error figures) do not change. `metrics["analysis_version"]` is 3. The example results under `examples/` still show version 2 until they are regenerated (GitHub issue 16).
 
 ### Added
