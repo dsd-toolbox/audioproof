@@ -27,7 +27,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .. import __version__
-from . import converters, dsdinfo
+from . import converters, custom, dsdinfo
 from .runs import Busy, NoSpace, Runs, valid_id
 
 STATIC = Path(__file__).parent / "static"
@@ -60,7 +60,7 @@ def require_loopback(host):
 class UiServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, data_dir, host="127.0.0.1", port=0, only=None, max_upload=DEFAULT_MAX_UPLOAD):
+    def __init__(self, data_dir, host="127.0.0.1", port=0, only=None, max_upload=DEFAULT_MAX_UPLOAD, chooser=None):
         require_loopback(host)
         self.address_family = socket.AF_INET6 if ":" in host else socket.AF_INET
         super().__init__((host, port), Handler)
@@ -73,6 +73,7 @@ class UiServer(ThreadingHTTPServer):
         self.uploads = self.data_dir / f"uploads-{os.getpid()}-{secrets.token_hex(3)}"
         self.uploads.mkdir(mode=0o700)
         self.runs = Runs(self.data_dir)
+        self.custom = custom.Store(self.data_dir, chooser)
         self.only = list(only or [])
         self.max_upload = max_upload
         self.upload_info = {}
@@ -258,7 +259,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"csrf": self.server.derive("csrf"), "version": __version__,
                                     "only": self.server.only, "profiles": list(PROFILES)})
         if u.path == "/api/converters":
-            return self._json(200, [{k: c[k] for k in ("id", "label", "class")} for c in converters.detect()])
+            return self._json(200, [{"id": c["id"], "label": c["label"], "class": c["class"], "added": c["kind"] == "custom"}
+                                    for c in self._detect()])
+        if u.path == "/api/custom/kinds":
+            return self._json(200, {"kinds": [{"id": k, "text": v[0]} for k, v in custom.TEMPLATES.items()],
+                                    "warning": custom.WARNING})
         if u.path == "/api/runs":
             return self._json(200, self.server.runs.list())
         parts = u.path.strip("/").split("/")
@@ -280,6 +285,9 @@ class Handler(BaseHTTPRequestHandler):
         if parts[0] == "report" and len(parts) >= 3:
             return self._report(parts[1], parts[2:])
         return self._err(404, "not found")
+
+    def _detect(self):
+        return converters.detect(custom=self.server.custom.entries())
 
     def _analysis(self, rid, svg=False):
         r = self.server.runs.get(rid) if valid_id(rid) else None
@@ -402,6 +410,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._upload()
             if u.path == "/api/runs":
                 return self._start(self._read_json())
+            if u.path == "/api/custom/choose":
+                return self._custom(lambda: self.server.custom.choose() or {"cancelled": True}, 200)
+            if u.path == "/api/custom":
+                b = self._read_json()
+                return self._custom(lambda: self.server.custom.add(b.get("pick"), b.get("name"), b.get("kind")), 201)
+            if parts[:2] == ["api", "custom"] and len(parts) == 3 and parts[2] != "choose":
+                return self._custom(lambda: {"removed": True} if self.server.custom.remove(parts[2]) else
+                                    custom.refuse(404, "no such converter"), 200)
             if u.path == "/api/analyses":
                 return self._start_files(self._read_json())
             if parts[:2] == ["api", "runs"] and len(parts) == 4 and parts[3] == "cancel":
@@ -411,11 +427,22 @@ class Handler(BaseHTTPRequestHandler):
             return self._err(400, "bad request")
         self._err(404, "not found")
 
+    def _custom(self, fn, ok):
+        try:
+            self._json(ok, fn())
+        except custom.Refused as e:
+            self._json(e.code, {"error": str(e), **e.extra})
+
     def _start(self, body):
         profile, cid, up = body.get("profile"), body.get("converter"), body.get("upload")
-        conv = next((c for c in converters.detect() if c["id"] == cid), None)
+        conv = next((c for c in self._detect() if c["id"] == cid), None) if isinstance(cid, str) else None
         if profile not in PROFILES or conv is None:
             return self._err(400, "unknown profile or converter")
+        if conv["kind"] == "custom":  # hash check right before the run; a new or changed program needs a confirmation
+            try:
+                self.server.custom.verify(cid, confirm=body.get("confirm") is True)
+            except custom.Refused as e:
+                return self._json(e.code, {"error": str(e), **e.extra})
         if up is not None and (not isinstance(up, str) or up not in self.server.upload_info):
             return self._err(400, "unknown upload")
         try:
