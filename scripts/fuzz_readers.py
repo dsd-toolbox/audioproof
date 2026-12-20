@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bounded mutation fuzz of the DSF, DSDIFF and WAV readers (dsf.py, dsdstream.py, wavio.py).
+"""Bounded mutation fuzz of the DSF, DSDIFF, WAV and AIFF readers (dsf.py, dsdstream.py, wavio.py, aiffio.py).
 
 Valid files made by the tool's own writers are truncated, bit-flipped, given extreme values in
 header fields and spliced; each result goes to the readers. A reader may raise ``ValueError`` (the
@@ -14,6 +14,7 @@ import argparse
 import random
 import resource
 import signal
+import struct
 import sys
 import tempfile
 import time
@@ -22,6 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
+from dsd_measure.aiffio import read_aiff
 from dsd_measure.dsdstream import DsdFile
 from dsd_measure.dsf import read_dsf, write_dff, write_dsf
 from dsd_measure.wavio import read_wav, write_wav
@@ -54,7 +56,21 @@ def seeds(tmp):
             p = tmp / "s.wav"
             write_wav(p, rng.standard_normal((ch, 500)) * 0.1, 48000, sub)
             out.append(("wav", p.read_bytes()))
+    out.extend(("aif", _aiff_seed(ch, comp, bits, rng)) for ch in (1, 2) for comp, bits in ((None, 16), (None, 24), (b"sowt", 16), (b"fl32", 32)))
     return out
+
+
+def _aiff_seed(ch, comp, bits, rng):
+    """A small valid AIFF (comp None) or AIFF-C file."""
+    def chunk(cid, body):
+        return cid + struct.pack(">I", len(body)) + body + (b"\0" if len(body) & 1 else b"")
+
+    comm = struct.pack(">HIH", ch, 200, bits) + struct.pack(">HQ", 16383 + 15, 48000 << 48)
+    if comp:
+        comm += comp + b"\x00\x00"
+    raw = bytes(rng.integers(0, 256, 200 * ch * ((bits + 7) // 8), dtype=np.uint8))
+    body = (b"AIFC" if comp else b"AIFF") + chunk(b"COMM", comm) + chunk(b"SSND", struct.pack(">II", 0, 0) + raw)
+    return b"FORM" + struct.pack(">I", len(body)) + body
 
 
 def mutate(rng, data):
@@ -90,6 +106,8 @@ def run_case(kind, path):
     """Hand the file to every reader that takes it."""
     if kind == "wav":
         read_wav(path)
+    elif kind == "aif":
+        read_aiff(path)
     else:
         if kind == "dsf":
             read_dsf(path)

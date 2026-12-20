@@ -34,6 +34,7 @@ The documentation index for dsd-measure, the deterministic measurement kit for D
 - [Design](design.md): modules and decisions.
 - [Web UI design](design/webui.md): architecture, API, security model and test plan of `dsd-measure ui`.
 - [Numeric port: oracle and tolerance table](design/rust-oracle.md): the Python oracle, vectors and tolerance table for the Rust port.
+- [Guided front end plan](design/guided-front-end.md): what a macOS or Windows user who is not a programmer still needs, and the milestones.
 - [Memory gate (web UI and file analysis)](memory-gate.md): the heap-flat conditions, margins and gate runs.
 
 ## Project
@@ -41,8 +42,6 @@ The documentation index for dsd-measure, the deterministic measurement kit for D
 - [Roadmap](roadmap.md): what is planned and what has been done.
 - [Release test plan](release-test-plan.md): the repeatable checks that run before every release.
 - [Release](release.md): how a release is gated, tagged and audited.
-- [Lab CI](lab-ci.md): the same checks on the maintainer's own runners.
-- [ARM test plan](arm-test-plan.md): what is tested on aarch64 Linux, and what is not.
 - [Changelog](../CHANGELOG.md), [contributing](../CONTRIBUTING.md) and [security](../SECURITY.md).
 
 ## See also
