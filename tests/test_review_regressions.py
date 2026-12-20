@@ -35,7 +35,7 @@ def test_multitone_off_the_44k_grid_is_not_run_with_a_reason():  # B7
 
 def test_analysis_version_is_recorded():
     res = measure.measure_device(_Fixed48k("stub"), "quick", only={"polarity"}, log=lambda *a, **k: None)
-    assert res["metrics"]["analysis_version"] == 2
+    assert res["metrics"]["analysis_version"] == 3
 
 
 def test_noise_is_re_the_sine_rms_and_dither_is_32_bit():  # B5
