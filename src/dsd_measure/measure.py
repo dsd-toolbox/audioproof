@@ -25,7 +25,8 @@ DSD64 = 2822400
 #: Version of the metric definitions in results.json. 2: noise in dBFS re the rms of a full-scale
 #: sine, 32-bit dither on silent inputs, ultrasonic noise as densities, stopband from alias tones,
 #: multitone range to 20 kHz on a windowed-or-decimated path, J-Test sidebands against the noise.
-ANALYSIS_VERSION = 2
+#: 3: tone levels (fundamental, multitone, J-Test carrier, linearity) in dBFS re the same sine rms.
+ANALYSIS_VERSION = 3
 #: Dither for "silent" inputs: TPDF at 32-bit level (about -194.85 dBFS over 20 kHz, dBFS re a full-scale
 #: sine), far below the floor of every converter measured here, so what is read is the device and not
 #: the stimulus. (-162 dBFS is the A-weighted noise of the reference chain with this dither in.)
@@ -281,12 +282,12 @@ def measure_device(adapter, profile="quick", in_rate=88200, log=None, only=None,
             sy = _tail(sy, n)
             m = an.tone_metrics(sy, fs, f_tone, n)
             m["level_dbfs"] = L
-            m["error_db"] = m["fundamental_dbfs"] - (L - 3.0103)
+            m["error_db"] = m["fundamental_dbfs"] - L
             rows.append(m)
         ypk, fspk, _ = ch.run(sg.sine(f_tone, PEAK_DBFS, in_rate, seg), "levels_peak")
         pk = an.tone_metrics(_tail(ypk, nfft_for(fspk)), fspk, f_tone, nfft_for(fspk))
         pk["level_dbfs"] = PEAK_DBFS
-        pk["error_db"] = pk["fundamental_dbfs"] - (PEAK_DBFS - 3.0103)
+        pk["error_db"] = pk["fundamental_dbfs"] - PEAK_DBFS
         rows_all = [pk] + rows
         P["levels"] = {"level": [r["level_dbfs"] for r in rows_all], "thdn_db": [r["thdn_db"] for r in rows_all],
                        "thd_db": [r["thd_db"] for r in rows_all], "error_db": [r["error_db"] for r in rows_all],

@@ -38,6 +38,8 @@ jobs:
           PYTHON=python sh scripts/build-wheel.sh
       - name: Build the package
         run: sh packaging/macos/build-pkg.sh
+      - name: Install ffmpeg
+        run: brew install ffmpeg
       - name: Install, run, remove
         run: |
           # Every check names itself and, when it fails, says so with the state it saw
@@ -56,6 +58,8 @@ jobs:
           /usr/local/lib/dsd-measure/python/bin/python3 -I -c "from dsd_measure import encode; l = encode._build_lib(); assert '_prebuilt' in l.parts, l" || fail "prebuilt core"
           step app
           test -x /Applications/dsd-measure.app/Contents/MacOS/dsd-measure-ui || fail "the app launcher is missing or not executable"
+          step packaged-quickstart
+          sh scripts/packaged-quickstart.sh /usr/local/bin/dsd-measure || fail "packaged quickstart"
           step remove
           sudo rm -rf /usr/local/lib/dsd-measure /usr/local/bin/dsd-measure /Applications/dsd-measure.app
           echo "::endgroup::"
