@@ -11,7 +11,11 @@ trap 'rm -rf "$work"' EXIT
 cd "$work"
 "$cmd" --version
 "$cmd" quick ffmpeg --plan
-"$cmd" quick ffmpeg | tee quick.log
+# No pipe: sh has no pipefail, and a pipe would hide the exit status of quick.
+status=0
+"$cmd" quick ffmpeg > quick.log 2>&1 || status=$?
+cat quick.log
+test "$status" -eq 0 || { echo "packaged-quickstart: quick ffmpeg exited with status $status" >&2; exit 1; }
 test "$(tail -n 1 quick.log | cut -c1-7)" = "Result:"
 test -f report/ffmpeg/index.html
 grep -q '^\*\*Result:' report/ffmpeg/index.md

@@ -39,7 +39,9 @@ jobs:
       - name: Build the package
         run: sh packaging/macos/build-pkg.sh
       - name: Install ffmpeg
-        run: brew install ffmpeg
+        run: |
+          brew install ffmpeg
+          ffmpeg -version | head -1
       - name: Install, run, remove
         run: |
           sudo installer -pkg dist/*.pkg -target /
