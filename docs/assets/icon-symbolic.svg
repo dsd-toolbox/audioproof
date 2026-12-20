@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <title>dsd-measure (symbolic)</title>
+  <g fill="none" stroke="#2e3436" stroke-width="1.5" stroke-linejoin="miter">
+    <path d="M2 12A6 6 0 0 1 14 12" stroke-linecap="round"/>
+    <path d="M8 12L11 7" stroke-linecap="round"/>
+    <circle cx="8" cy="12" r="1.2" fill="#2e3436"/>
+  </g>
+</svg>

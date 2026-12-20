@@ -282,3 +282,17 @@ def test_aligned_null_different_masters(tmp_path):
 
 def test_cli_dr_null_needs_against(tmp_path):
     assert main(["dr", str(tmp_path), "--null"]) != 0
+
+
+def test_dr_reads_flac(tmp_path):
+    import numpy as np
+
+    from dsd_measure import content
+    from test_flacio import _flac, _frame, _signal
+
+    x = _signal(4096, 16)
+    p = tmp_path / "t.flac"
+    p.write_bytes(_flac([_frame(0, [x], 16, ["verbatim"], 0)], 44100, 1, 16, 4096))
+    data, fs, info = content.load(p)
+    assert fs == 44100 and info["format"] == "FLAC" and data.shape == (1, 4096)
+    assert np.allclose(data[0], x / 32768)
