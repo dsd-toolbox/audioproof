@@ -43,7 +43,7 @@ These are the only forms; there is no box to type a command into. For any other 
 
 The first run of an added program shows a warning: the program will run on your computer with your permissions, on test files that dsd-measure makes. Confirm to go on. The program's size and SHA-256 are kept in `converters.json` in the data folder (readable by you only). Before every run the program is hashed again; if it changed (for example after an update), the page says so and asks again, and nothing runs until you confirm. If the program is gone, remove it from the list and add it again. **Remove** next to an added converter takes it off the list; the program itself is not touched.
 
-If this computer has no file chooser dsd-measure can open (Python without Tk and no `zenity` or `kdialog` on Linux), the page says so; use `--command` instead.
+If this computer has no file chooser dsd-measure can open (Python without Tk; on macOS, `osascript`; on Linux, `zenity` or `kdialog`), the page says so; use `--command` instead.
 
 The check is made just before the run starts. A program replaced in the moment between the check and the start is not caught: keep programs in folders only you can write to.
 

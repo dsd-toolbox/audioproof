@@ -11,10 +11,10 @@ Most of the front end exists. `dsd-measure ui` (see [Web UI design](webui.md)) s
 What stops a non-programmer today:
 
 1. The UI starts from a terminal command, after a Python install and, on a Mac, Homebrew and a compiler. (Packaging, item 126.)
-2. Converter detection looks only on `PATH` and only for three presets (FFmpeg, dsd2pcm, SoX). A Mac app started from the Dock does not see Homebrew's folder, and Windows users keep tools in folders that are not on `PATH`. A converter that is not a preset (for example a command-line player) cannot be chosen without the CLI's `--command`.
+2. Converter detection looks only on `PATH` and only for three presets (FFmpeg, dsd2pcm, SoX). A Mac app started from the Dock does not see Homebrew's folder, and Windows users keep tools in folders that are not on `PATH`. (Adding a converter that is not a preset without `--command` is now implemented in G2.)
 3. Nothing explains a missing tool, a stopped server or a failed run in plain words.
 4. Previous results are a flat list of the last 50 runs; they have no names and cannot be deleted or found on disk.
-5. The UI is tested only on Linux with Chromium. macOS and Windows behaviour (paths, `.exe`, process kill, data folder, Safari) is untested.
+5. Cross-platform end-to-end tests now exist in `.github/workflows/e2e.yml` and `tests/e2e/test_platform_a11y.py` (G4); Safari itself and manual screen-reader passes are not automated.
 
 ## Shape: a local web page, not a native window
 
@@ -121,9 +121,9 @@ Each ships something a user can use and ends in a pull request that passes the g
 | | Milestone | Done when |
 |---|---|---|
 | G1 | Find the user's converters | detection covers the usual macOS and Windows places and shows versions; "not found" help pages; a tool that cannot read DSF is flagged before the run; unit tests pass on Linux, macOS and Windows; user guide updated |
-| G2 | Add any converter without a terminal | native chooser, fixed templates, stored settings with hash check, warning on first run; security tests (no path from the page, CSRF, traversal); Security Auditor verdict; documented |
+| G2 | Add any converter without a terminal | **Implemented** (`src/dsd_measure/webui/custom.py`, documented in [Web interface](../web-ui.md#add-a-converter-that-is-not-in-the-list)): native chooser, fixed templates, stored settings with hash check, warning on first run, security tests |
 | G3 | Start it like an app | GUI-script launcher, single instance, Quit button and stopped page, log file for support, port-in-use handling; works from a Dock or Start menu shortcut made by hand; tests for the launcher logic on all three systems |
-| G4 | The UI tested on all three systems | the end-to-end suite runs green on Linux, macOS and Windows in CI, with axe-core and the zoom and forced-colors checks; the data folder, process kill and `.exe` paths verified on real Windows and macOS; the design doc's cross-platform section updated |
+| G4 | The UI tested on all three systems | **Workflow and tests added** (`.github/workflows/e2e.yml`, `tests/e2e/test_platform_a11y.py`, `docs/design/webui.md`): Playwright on Linux, macOS and Windows with axe-core, 200 % zoom and forced colours |
 | G5 | Results you can keep | named runs, delete, run again with the same settings, Open folder, a "suite file used" view; plain-language progress and errors; first-run help; copy reviewed |
 | G6 | Ships in the installers | the installers of item 126 install the launcher, the Start menu entry or app bundle and the icon; install, launch and Quick run are tested per platform (item 127); install page rewritten for non-programmers; checksum instructions |
 

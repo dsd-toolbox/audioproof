@@ -7,6 +7,17 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 ### Added
 
 - Web interface: **Add a converter ...** picks any converter program with the computer's own file chooser, without a terminal. The page never sees a path; the program is kept with its size and hash in an owner-only settings file, checked before every run, and a new or changed program asks for confirmation first (issue 2, guided front end G2).
+- Cross-platform web UI end-to-end tests (`tests/e2e/test_platform_a11y.py`, `.github/workflows/e2e.yml`): Linux (Chromium, Firefox, WebKit), macOS (WebKit, Chromium) and Windows (Chromium, Edge), including data-folder conventions, process-tree kill, axe-core checks, 200 % zoom and forced colours (guided front end G4).
+- macOS wheels (`wheels-macos.yml`), macOS installer package (`packaging/macos/`, `installer-macos.yml`) and Windows x64 per-user setup program (`packaging/windows/`, `installer-windows.yml`, removes the install folder from `PATH` on uninstall). All are unsigned and not yet published.
+- `crates/dsd-measure-core`: first part of a dependency-free Rust crate (`publish = false`): delta-sigma core, DSF I/O, typed error and progress/cancellation types. No PyO3 binding yet.
+
+### Changed
+
+- README and docs reviewed against the last 48 hours of changes: updated platform/installer status, added class C where omitted, aligned `check`/`compare` file-type docs with `verbs.py` (WAV, DSF and DFF; AIFF and FLAC are handled by `dr`), and updated `docs/design.md`, `docs/design/webui.md`, `docs/design/guided-front-end.md` and `docs/release-test-plan.md`.
+
+### Fixed
+
+- AIFF reader (`src/dsd_measure/aiffio.py`) rejects out-of-range sample rates (exponent `0x7FFF`, overflow, or above `2**24` Hz) with `ValueError`, and `scripts/fuzz_readers.py` now fuzzes the AIFF reader as well as DSF, DSDIFF and WAV.
 
 ## 0.1.4 - 2026-12-18
 

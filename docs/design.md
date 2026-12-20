@@ -22,7 +22,14 @@ How dsd-measure is built and why. The measurements themselves are defined in the
 | `gate` | The release gate: two results compared figure by figure against the repeatability |
 | `modcheck` | The modulator check for DSD512 and DSD1024: short signals, fixed limits, a JSON verdict; see [DSD512 and DSD1024](high-rates.md) |
 | `dsdstream` | DSF and DFF read in ranges, and converted bit-exactly, without loading the file |
+| `flacio` | FLAC reader in the tree (RFC 9639, 8 to 24 bit integer PCM, 1 to 8 channels; checks CRC-8, CRC-16 and STREAMINFO MD5) |
+| `aiffio` | AIFF and AIFF-C reader (8 to 32 bit integer PCM and float; rejects out-of-range sample rates) |
+| `content` | Content analysis for `dsd-measure dr` (mono and stereo DR, loudness, peaks, album comparison and `--null`) |
+| `verbs` | The `check` and `compare` guided commands and the `schema` option table |
+| `cmdline` | Splitting, quoting, locating and killing converter command lines across POSIX and Windows |
+| `webui` | Local loopback web interface (`dsd-measure ui`), including user-added converters via the native file chooser |
 | `nulltest` | The real-music null test: `tracks` (ranged readers, resampler), `devices`, `align`, `analyse`, `verdict`, `report`, `run` |
+| `crates/dsd-measure-core` | First part of a dependency-free Rust crate (`publish = false`): delta-sigma core, DSF I/O, error and progress/cancellation types; no PyO3 binding yet |
 
 ## Decisions
 

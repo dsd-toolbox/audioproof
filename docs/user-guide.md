@@ -12,6 +12,7 @@ The device under test is your converter. The source data is a set of synthetic, 
 |---|---|---|
 | A, DSD to PCM | DSD (DSF or DFF) made from the signals by the built-in reference modulator | the PCM your device returns |
 | B, PCM to DSD | the signals as 32-bit WAV | the DSD your device returns, decoded to PCM by the built-in reference decoder |
+| C, DSD to DSD | DSD (DSF) made from the signals by the built-in reference modulator | the DSD your rate converter returns, decoded to PCM by the built-in reference decoder |
 
 To compare devices, put them in one suite file, one `[[device]]` table each. Every device gets the identical signals and the report folder gets a `comparison` report. The reference chain is the floor: figures within 6 dB of it are marked, because the measurement, not the device, may be the limit.
 
@@ -30,7 +31,7 @@ dsd-measure compare track.dsf ffmpeg
 dsd-measure compare old.wav new.wav
 ```
 
-`check` with a converter measures it with the synthetic signals (`--profile full` for the long run); with a WAV, AIFF, DSF or DFF file it prints the dynamic range and loudness of the music in it. `compare` with converters measures them side by side; with a DSD file and decoders it runs the null test on your file; with audio files it puts their figures side by side. The engines, figures and reports are the ones described in the rest of this guide; see [Guided commands](options.md#guided-commands) for what each form runs.
+`check` with a converter measures it with the synthetic signals (`--profile full` for the long run); with a WAV, DSF or DFF file it prints the dynamic range and loudness of the music in it (use `dsd-measure dr` for AIFF and FLAC). `compare` with converters measures them side by side; with a DSD file and decoders it runs the null test on your file; with audio files it puts their figures side by side. The engines, figures and reports are the ones described in the rest of this guide; see [Guided commands](options.md#guided-commands) for what each form runs.
 
 ### See the plan first
 
