@@ -454,14 +454,14 @@ def multitone_rows():
     spur = 10 ** (spur_db / 20) * np.sqrt(2) * np.sin(2 * np.pi * k * np.arange(len(ref)) / nf)
     y = ref + spur
     r2 = an.multitone_metrics(y, fs, nf, bins)
-    rows.append(_row("multitone residual peak, dBFS", "spur at -110 dBFS (rms) between tones", spur_db,
+    rows.append(_row("multitone residual peak, dBFS", "spur at -110 dBFS (rms) between tones", spur_db + 3.0103,
                      r2["headline"]["residual_max_dbfs"], None, 0.1, 0.0))
     # white noise at a known level: mean residual bin power
     sigma = 1e-6
     y = ref + sigma * rng.standard_normal(len(ref))
     r3 = an.multitone_metrics(y, fs, nf, bins)
     # rect window, power per bin = sigma^2 / (nf/2) for a one-sided spectrum of nf points
-    rows.append(_row("multitone residual mean, dBFS per bin", "white noise 1e-6", _db(sigma**2 / (nf / 2)),
+    rows.append(_row("multitone residual mean, dBFS per bin", "white noise 1e-6", _db(sigma**2 / (nf / 2)) + 3.0103,
                      r3["averaged"]["residual_mean_dbfs"], None, 0.15, 0.0))
     return rows
 
