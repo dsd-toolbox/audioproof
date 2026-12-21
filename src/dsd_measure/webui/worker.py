@@ -8,6 +8,7 @@ process so a run can be cancelled by ending the process.
 import json
 import os
 import signal
+import subprocess
 import sys
 import threading
 import time
@@ -60,14 +61,39 @@ def apply_limits(spec):
         pass
 
 
-def watch_parent(interval=2.0, getppid=os.getppid, kill=None):
+def _windows_pid_gone(pid):
+    """True when no process with this id is running. ``os.getppid`` on Windows keeps returning the id of the
+    parent that started us even after it has ended (there is no re-parenting), so it cannot show the loss."""
+    import ctypes
+    k32 = ctypes.windll.kernel32
+    k32.OpenProcess.restype = ctypes.c_void_p
+    k32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+    k32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    k32.CloseHandle.argtypes = [ctypes.c_void_p]
+    handle = k32.OpenProcess(0x00100000, 0, pid)  # SYNCHRONIZE
+    if not handle:
+        return True
+    try:
+        return k32.WaitForSingleObject(handle, 0) == 0  # WAIT_OBJECT_0: the process has ended
+    finally:
+        k32.CloseHandle(handle)
+
+
+def _parent_gone(parent, getppid):
+    if os.name == "nt":
+        return _windows_pid_gone(parent)
+    return getppid() != parent
+
+
+def watch_parent(interval=2.0, getppid=os.getppid, kill=None, gone=None):
     """End this process group if the server that started it is gone (it was killed, or its terminal closed)."""
     parent = getppid()
+    gone = gone or (lambda: _parent_gone(parent, getppid))
 
     def loop():
         while True:
             time.sleep(interval)
-            if getppid() != parent:
+            if gone():
                 (kill or _kill_own_group)()
                 return
 
@@ -79,6 +105,8 @@ def watch_parent(interval=2.0, getppid=os.getppid, kill=None):
 def _kill_own_group():
     if hasattr(os, "killpg"):
         os.killpg(os.getpgrp(), signal.SIGKILL)
+    elif os.name == "nt":  # the worker's own children first (the server's taskkill /T is gone with it)
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(os.getpid())], capture_output=True, check=False)
     os._exit(1)
 
 
