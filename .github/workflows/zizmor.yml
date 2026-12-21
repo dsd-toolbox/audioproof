@@ -4,9 +4,9 @@ name: zizmor
 on:
   push:
     branches: [main]
-    paths: [".github/**", ".forgejo/zizmor-requirements.txt"]
+    paths: [".github/**"]
   pull_request:
-    paths: [".github/**", ".forgejo/zizmor-requirements.txt"]
+    paths: [".github/**"]
   workflow_dispatch:
 
 permissions:
@@ -28,7 +28,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install zizmor
-        run: "python -m pip install --require-hashes --only-binary=:all: -r .forgejo/zizmor-requirements.txt"
+        run: "python -m pip install --require-hashes --only-binary=:all: -r .github/zizmor-requirements.txt"
       - name: Audit workflows
         env:
           GH_TOKEN: ${{ github.token }}

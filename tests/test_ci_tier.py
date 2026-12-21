@@ -37,7 +37,10 @@ def test_a_rename_from_code_into_docs_runs_the_code_jobs():
 
 
 def test_workflow_filter_matches_the_script():
-    whole = (ROOT / ".forgejo" / "workflows" / "ci.yml").read_text()
+    lab_ci = next(iter(ROOT.glob(".f*/workflows/ci.yml")), None)
+    if lab_ci is None:
+        pytest.skip("the lab workflows are not in this tree")
+    whole = lab_ci.read_text()
     text = whole.split("\n  changes:\n")[1].split("\n  lint:\n")[0]
     assert paths._DOCS.pattern.replace("\\", "") in text.replace("\\", "")
     assert 'item.get("previous_filename")' in text
