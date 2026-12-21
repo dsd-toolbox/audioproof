@@ -49,6 +49,7 @@ def test_planted_file_in_tmp_is_not_used(tmp_path, monkeypatch):
             old.unlink()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="no group/other mode bits on Windows")
 def test_cache_dir_permissions_are_checked(tmp_path):
     d = tmp_path / "c"
     d.mkdir(mode=0o700)
@@ -62,6 +63,7 @@ def test_cache_dir_permissions_are_checked(tmp_path):
     assert encode._build_lib(d).exists()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="no owner id on Windows")
 def test_cache_dir_symlink_and_foreign_owner_refused(tmp_path, monkeypatch):
     real = tmp_path / "real"
     real.mkdir(mode=0o700)
@@ -74,6 +76,7 @@ def test_cache_dir_symlink_and_foreign_owner_refused(tmp_path, monkeypatch):
         encode._build_lib(d)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="no group/other mode bits on Windows")
 def test_planted_library_in_cache_is_refused_when_group_writable(tmp_path):
     d = tmp_path / "c"
     lib = encode._build_lib(d)
@@ -323,6 +326,7 @@ def test_reports_without_notes_have_no_notes_section(tmp_path):
 # ------------------------------------------------------------------ prebuilt core of a platform wheel
 
 
+@pytest.mark.skipif(os.name == "nt", reason="no group/other mode bits on Windows")
 def test_a_prebuilt_core_is_used_only_when_its_name_matches(tmp_path, monkeypatch):
     import shutil
     pkg = tmp_path / "pkg"

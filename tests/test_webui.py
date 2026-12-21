@@ -732,6 +732,11 @@ def test_worker_applies_the_address_space_limit():
 def test_default_memory_limit_is_a_share_of_the_physical_memory():
     import os
 
+    if not hasattr(os, "sysconf"):  # Windows: the limit is not known there
+        from dsd_measure.webui.runs import default_memory_limit
+        assert default_memory_limit() is None
+        return
+
     from dsd_measure.webui.runs import default_memory_limit
     got = default_memory_limit()
     phys = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
