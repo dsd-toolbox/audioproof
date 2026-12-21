@@ -118,11 +118,15 @@ def asan(tmp):
             "sys.exit(pytest.main(['-q', '-x', '-p', 'no:cacheprovider', 'tests/test_stream.py', 'tests/test_hardening.py']))\n")
     # stdout and stderr go through one pipe and are printed here, so a failure that dies before pytest
     # prints anything still leaves its message (and the runtime in use) in the log.
-    r = subprocess.run([sys.executable, "-X", "faulthandler", "-c", code], cwd=ROOT, env=env,
+    r = subprocess.run([sys.executable, "-u", "-X", "faulthandler", "-c", code], cwd=ROOT, env=env,
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
     print(r.stdout, end="" if r.stdout.endswith("\n") else "\n")
     if r.returncode:
-        print(f"preloaded runtime: {lib}; python: {sys.executable}; exit status: {r.returncode}")
+        try:
+            rnd = Path("/proc/sys/vm/mmap_rnd_bits").read_text().strip()
+        except OSError:
+            rnd = "n/a"
+        print(f"preloaded runtime: {lib}; python: {sys.executable}; exit status: {r.returncode}; vm.mmap_rnd_bits: {rnd}")
         fail(f"encode run or tests under ASan/UBSan exited {r.returncode}")
     print("encode run and tests: ASan/UBSan clean")
 
