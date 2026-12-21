@@ -275,6 +275,7 @@ def test_stimuli_check_keeps_its_exit_status():
             assert "|" not in line, "the check's exit status would be lost in a pipe"
 
 
+@pytest.mark.skipif(not (ROOT / ".forgejo" / "workflows" / "ci.yml").exists(), reason="the lab workflows are not in the public tree")
 def test_the_lab_tests_step_is_skipped_after_an_earlier_step_failed():
     # A step with no `if` has the implicit success(); an `if` with always() or cancelled() would run Tests after a failed audit or lint.
     doc = _load(ROOT / ".forgejo" / "workflows" / "ci.yml")

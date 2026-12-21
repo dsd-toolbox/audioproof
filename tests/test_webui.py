@@ -3,6 +3,7 @@
 import http.client
 import json
 import os
+import sys
 import threading
 import time
 
@@ -718,6 +719,7 @@ def test_worker_ends_its_group_when_the_server_is_gone():
     assert killed == [1] and t2.is_alive()  # a parent that stays does not trigger it
 
 
+@pytest.mark.skipif(sys.platform in ("darwin", "win32"), reason="RLIMIT_AS is not enforced on macOS and absent on Windows")
 def test_worker_applies_the_address_space_limit():
     import subprocess
     import sys
