@@ -5,7 +5,9 @@ from pathlib import Path
 
 import pytest
 
-SRC = Path(__file__).resolve().parents[1] / ".forgejo" / "pipeline" / "fetch_commits.py"
+SRC = next(iter(Path(__file__).resolve().parents[1].glob(".f*/pipeline/fetch_commits.py")), None)
+if SRC is None:
+    pytest.skip("the lab pipeline files are not in this tree", allow_module_level=True)
 spec = importlib.util.spec_from_file_location("fetch_commits", SRC)
 fc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fc)
