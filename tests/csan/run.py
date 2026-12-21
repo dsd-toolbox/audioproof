@@ -123,6 +123,7 @@ def asan(tmp):
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
     print(r.stdout, end="" if r.stdout.endswith("\n") else "\n")
     if r.returncode:
+        print(report_head(r.stdout))
         try:
             rnd = Path("/proc/sys/vm/mmap_rnd_bits").read_text().strip()
         except OSError:
@@ -130,6 +131,21 @@ def asan(tmp):
         print(f"preloaded runtime: {lib}; python: {sys.executable}; exit status: {r.returncode}; vm.mmap_rnd_bits: {rnd}")
         fail(f"encode run or tests under ASan/UBSan exited {r.returncode}")
     print("encode run and tests: ASan/UBSan clean")
+
+
+def report_head(text, frames=14):
+    """The first sanitizer report in `text`: its header line and the first stack frames.
+    A CI log shows only the last lines, and a Python process makes a stack of 150 frames, so the
+    header and the frames of our own code would scroll out of the log; this block is printed last."""
+    lines = text.splitlines()
+    keys = ("ERROR: AddressSanitizer", "runtime error:", "SUMMARY:", "Sanitizer:")
+    out = [ln for ln in lines if any(k in ln for k in keys)][:6]
+    for i, ln in enumerate(lines):
+        if any(k in ln for k in keys[:2]):
+            out += lines[i:i + 2 + frames]
+            break
+    out += [ln for ln in lines if "dsm.c" in ln or "csrc" in ln][:8]
+    return "--- first sanitizer report ---\n" + ("\n".join(out) if out else "(no sanitizer report line in the output)") + "\n--- end ---"
 
 
 def valgrind(tmp):
