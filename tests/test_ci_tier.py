@@ -36,6 +36,7 @@ def test_a_rename_from_code_into_docs_runs_the_code_jobs():
     assert not paths.docs_only(["docs/x.md", "tests/x.py"])
 
 
+@pytest.mark.skipif(not (ROOT / ".forgejo" / "workflows" / "ci.yml").exists(), reason="the lab workflows are not in the public tree")
 def test_workflow_filter_matches_the_script():
     lab_ci = next(iter(ROOT.glob(".f*/workflows/ci.yml")), None)
     if lab_ci is None:

@@ -20,7 +20,6 @@ so memory does not grow with the DSD rate beyond one decoded window.
 import hashlib
 import json
 import platform
-import resource
 import shlex
 import tempfile
 import time
@@ -28,6 +27,11 @@ from pathlib import Path
 
 import numpy as np
 from scipy import ndimage, signal
+
+try:
+    import resource  # POSIX only; absent on Windows
+except ImportError:
+    resource = None
 
 from . import REFERENCE_CHAIN_VERSION, __version__
 from . import analyse as an
@@ -724,8 +728,11 @@ def run(command=None, rates=(22579200, 45158400), form="gate", source="pcm", in_
     judged = [r for r in res["rates"] if r["judged"]]
     res["pass"] = bool(judged) and all(r["pass"] for r in judged)
     res["seconds"] = round(time.time() - t_start, 1)
-    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss  # kilobytes on Linux, bytes on macOS
-    res["peak_rss_mib"] = round(rss / (2**20 if platform.system() == "Darwin" else 1024), 0)
+    if resource is not None:
+        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss  # kilobytes on Linux, bytes on macOS
+        res["peak_rss_mib"] = round(rss / (2**20 if platform.system() == "Darwin" else 1024), 0)
+    else:
+        res["peak_rss_mib"] = None
     res["platform"] = {"machine": platform.machine(), "system": platform.system(), "python": platform.python_version(),
                        "numpy": np.__version__}
     txt = table(res)
@@ -794,7 +801,8 @@ def table(res):
     if res.get("rows_not_measured"):
         lines.append("Not measured on the reference modulator, which has no overload protection: the two rows after a full-scale burst.")
     if "seconds" in res:
-        lines.append(f"Whole run: {res['seconds']:g} s, peak memory {res['peak_rss_mib']:g} MiB.")
+        mem = f", peak memory {res['peak_rss_mib']:g} MiB" if res.get("peak_rss_mib") is not None else ""
+        lines.append(f"Whole run: {res['seconds']:g} s{mem}.")
     lines.append(("PASS" if res.get("pass") else "FAIL") + f": form {res['form']}, "
                  + (", ".join(f"{r['name']} {'pass' if r['pass'] else 'fail'}" for r in rates if r["judged"]) or "no judged rate (DSD512 or above) was measured"))
     return "\n".join(lines)
