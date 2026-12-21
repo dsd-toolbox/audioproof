@@ -15,7 +15,7 @@ def _loop():
     return m.group(0)
 
 
-def _run(tmp_path, total, per_page):
+def _run(tmp_path, total, per_page, ignore_page=False):
     fake = tmp_path / "bin"
     fake.mkdir()
     curl = fake / "curl"
@@ -24,7 +24,7 @@ def _run(tmp_path, total, per_page):
         'out=""; url=""\n'
         'while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift;; http*) url="$1";; esac; shift; done\n'
         'page=${url##*page=}\n'
-        f'python3 -I -B -c \'import json,sys; p=int(sys.argv[1]); t={total}; s={per_page}; '
+        f'python3 -I -B -c \'import json,sys; p=1 if {ignore_page} else int(sys.argv[1]); t={total}; s={per_page}; '
         'json.dump([{"sha":str(i)} for i in range((p-1)*s, min(p*s, t))], open(sys.argv[2],"w"))\' "$page" "$out"\n')
     curl.chmod(0o755)
     script = _loop().replace("/tmp/", f"{tmp_path}/")
@@ -55,3 +55,9 @@ def test_over_5000_fails_closed(tmp_path):
     r, _ = _run(tmp_path, 5001, 50)
     assert r.returncode == 1
     assert "failing closed" in r.stdout
+
+
+def test_server_ignoring_page_fails_closed(tmp_path):
+    r, _ = _run(tmp_path, 120, 50, ignore_page=True)
+    assert r.returncode == 1
+    assert "repeated a page" in r.stdout
