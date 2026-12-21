@@ -795,6 +795,7 @@ def test_plot_data_round_trip_draws_the_same_plots(tmp_path):
     assert len(written) == 1  # the engine wrote it next to results.json
     ad = make_adapter({"name": "t", "adapter": "reference", "class": "A", "out_rate": 44100})
     res = measure_device(ad, "quick", 88200, log=lambda *a, **k: None, only=["frequency_response"])
+    assert not res["not_run"], res["not_run"]  # a test that failed is swallowed by the engine: name why
     back = load_plot_data(written[0])
     assert back["plots"].keys() == plot_data(res)["plots"].keys()
     live = device_plots([("A", res), ("B", res)])
@@ -854,8 +855,10 @@ def test_pid_alive_never_signals_a_process_on_windows(monkeypatch):
     monkeypatch.setattr(os, "kill", boom)
     monkeypatch.setattr(os, "name", "nt")
     assert srvmod.pid_alive(os.getpid()) is True
-    # no ctypes.windll on this system: the answer is "alive" (unknown), and nothing is signalled
-    assert srvmod.pid_alive(2**22 + 1) is True
+    # no ctypes.windll on this system: the answer is "alive" (unknown), and nothing is signalled. (On a real
+    # Windows the process is opened and an unknown id is not alive, so this half only holds off Windows.)
+    if not hasattr(__import__("ctypes"), "windll"):
+        assert srvmod.pid_alive(2**22 + 1) is True
 
 
 def test_pid_alive_on_posix(monkeypatch):
