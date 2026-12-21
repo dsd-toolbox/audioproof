@@ -275,13 +275,12 @@ def test_stimuli_check_keeps_its_exit_status():
             assert "|" not in line, "the check's exit status would be lost in a pipe"
 
 
-@pytest.mark.skipif(not (ROOT / ".forgejo" / "workflows" / "ci.yml").exists(), reason="the lab workflows are not in the public tree")
+@pytest.mark.skipif(not (ROOT / ".forgejo").is_dir(), reason="the lab tree (.forgejo) is not in the public tree")
 def test_the_lab_tests_step_is_skipped_after_an_earlier_step_failed():
     # A step with no `if` has the implicit success(); an `if` with always() or cancelled() would run Tests after a failed audit or lint.
     # The lab workflow directory is not part of the published tree; the test runs where it exists.
-    lab_ci = next(iter(ROOT.glob(".f*/workflows/ci.yml")), None)
-    if lab_ci is None:
-        pytest.skip("the lab workflows are not in this tree")
+    lab_ci = ROOT / ".forgejo" / "workflows" / "ci.yml"
+    assert lab_ci.is_file(), "the lab tree exists but its ci.yml is missing: the guard must fail, not skip"
     doc = _load(lab_ci)
     step = next(s for s in doc["jobs"]["test-shard"]["steps"] if s.get("name") == "Fast tests")
     condition = str(step.get("if", ""))
