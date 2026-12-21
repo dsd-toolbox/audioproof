@@ -36,11 +36,10 @@ def test_a_rename_from_code_into_docs_runs_the_code_jobs():
     assert not paths.docs_only(["docs/x.md", "tests/x.py"])
 
 
-@pytest.mark.skipif(not (ROOT / ".forgejo" / "workflows" / "ci.yml").exists(), reason="the lab workflows are not in the public tree")
+@pytest.mark.skipif(not (ROOT / ".forgejo").is_dir(), reason="the lab tree (.forgejo) is not in the public tree")
 def test_workflow_filter_matches_the_script():
-    lab_ci = next(iter(ROOT.glob(".f*/workflows/ci.yml")), None)
-    if lab_ci is None:
-        pytest.skip("the lab workflows are not in this tree")
+    lab_ci = ROOT / ".forgejo" / "workflows" / "ci.yml"
+    assert lab_ci.is_file(), "the lab tree exists but its ci.yml is missing: the guard must fail, not skip"
     whole = lab_ci.read_text()
     text = whole.split("\n  changes:\n")[1].split("\n  lint:\n")[0]
     assert paths._DOCS.pattern.replace("\\", "") in text.replace("\\", "")

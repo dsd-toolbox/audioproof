@@ -5,9 +5,11 @@ from pathlib import Path
 
 import pytest
 
-SRC = next(iter(Path(__file__).resolve().parents[1].glob(".f*/pipeline/fetch_commits.py")), None)
-if SRC is None:
-    pytest.skip("the lab pipeline files are not in this tree", allow_module_level=True)
+_ROOT = Path(__file__).resolve().parents[1]
+SRC = _ROOT / ".forgejo" / "pipeline" / "fetch_commits.py"
+if not (_ROOT / ".forgejo").is_dir():
+    pytest.skip("the lab tree (.forgejo) is not in the public tree", allow_module_level=True)
+assert SRC.is_file(), "the lab tree exists but fetch_commits.py is missing: the guard must fail, not skip"
 spec = importlib.util.spec_from_file_location("fetch_commits", SRC)
 fc = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fc)
