@@ -115,7 +115,8 @@ def asan(tmp):
             "bits, info = encode.encode(x, 44100)\n"
             "assert len(bits) == 4410 * 64 and info['overload_samples'] == 0, info\n"
             "print('short encode ok', info['ntf'])\n"
-            "sys.exit(pytest.main(['-q', '-x', '-p', 'no:cacheprovider', 'tests/test_stream.py', 'tests/test_hardening.py']))\n")
+            "sys.exit(pytest.main(['-v', '-s', '-x', '-p', 'no:cacheprovider', 'tests/test_stream.py', 'tests/test_hardening.py']))\n")
+    # pytest runs with -s: its own capture would swallow an ASan report written just before the process exits.
     # stdout and stderr go through one pipe and are printed here, so a failure that dies before pytest
     # prints anything still leaves its message (and the runtime in use) in the log.
     r = subprocess.run([sys.executable, "-u", "-X", "faulthandler", "-c", code], cwd=ROOT, env=env,
