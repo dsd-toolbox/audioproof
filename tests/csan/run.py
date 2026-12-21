@@ -37,6 +37,14 @@ def asan_runtime():
     return ""
 
 
+def cxx_runtime():
+    """Path of libstdc++, or "". ASan's interceptor for __cxa_throw is looked up when the runtime starts; when libstdc++ is not
+    loaded yet (a C++ extension of a wheel loads it later) the first C++ exception dies with
+    `CHECK failed: asan_interceptors.cpp: real___cxa_throw != 0`. Preloading it after libasan avoids that."""
+    out = subprocess.run(["cc", "-print-file-name=libstdc++.so.6"], capture_output=True, text=True).stdout.strip()
+    return os.path.realpath(out) if os.path.isabs(out) and os.path.exists(out) else ""
+
+
 def fail(msg):
     print("FAIL:", msg)
     sys.exit(1)
@@ -101,7 +109,7 @@ def asan(tmp):
     # A private XDG_CACHE_HOME keeps the sanitized core out of the user's cache. DSD_MEASURE_CACHE_DIR must stay unset:
     # it overrides XDG_CACHE_HOME, and tests/test_hardening.py checks that XDG_CACHE_HOME is followed.
     env = {k: v for k, v in os.environ.items() if k != "DSD_MEASURE_CACHE_DIR"}
-    env.update(LD_PRELOAD=lib, ASAN_OPTIONS="detect_leaks=0:halt_on_error=1",
+    env.update(LD_PRELOAD=":".join(p for p in (lib, cxx_runtime()) if p), ASAN_OPTIONS="detect_leaks=0:halt_on_error=1",
                UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1",
                XDG_CACHE_HOME=str(tmp / "cache"), DSD_MEASURE_NO_CACHE="1", DSM_SAN_FLAGS=" ".join(SAN))
     code = ("import os, sys\n"
