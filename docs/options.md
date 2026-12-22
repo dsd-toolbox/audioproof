@@ -116,7 +116,7 @@ The report folder holds `index.html`, `index.md`, `results.json`, `bands.csv` (t
 The thresholds file is TOML. Each `[limits."KEY"]` table names a figure by its dotted path in `metrics` (the keys in the gate table above are valid) and gives `min`, `max` or `abs_max` (the absolute value must not exceed it):
 
 ```toml
-preset = "resampler"            # optional starting limits: lossy-transparent, resampler, dsd-pcm
+preset = "resampler"            # optional starting limits: lossy, resampler, dsd-pcm
 
 [limits."tone_0dbsacd.sinad_db"]
 min = 105.0

@@ -26,7 +26,7 @@ from .gate import _get, load_metrics
 
 PRESETS = {
     # Conservative starting points, not claims about any product: tighten them to the device.
-    "lossy-transparent": {
+    "lossy": {
         "tone_0dbsacd.sinad_db": {"min": 60.0},
         "tone_0dbsacd.thd_db": {"max": -60.0},
         "gain_error_db": {"abs_max": 0.5},
