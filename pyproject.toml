@@ -27,6 +27,7 @@ e2e = ["pytest", "playwright", "axe-playwright-python"]
 
 [project.scripts]
 dsd-measure = "dsd_measure.cli:main"
+audio-verify = "dsd_measure.audio_verify.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
