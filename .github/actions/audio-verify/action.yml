@@ -1,0 +1,120 @@
+# audio-verify: prove an audio codec bit-exact against its reference implementation (and, for lossy
+# codecs, resamplers and DSD/PCM converters, within measured limits). See docs/audio-verify/README.md.
+#
+# The caller builds its decoder or encoder earlier in the same job and passes the command. This action
+# installs dsd-measure (and with it audio-verify) from its own checkout, runs the check, writes a
+# summary and keeps the report. It uses no secrets. Needs Python 3.11 or later with venv (set it up
+# before this step).
+#
+# Interface assumed from the harness (issue 458): `audio-verify run --codec NAME --command CMD
+# --mode bit-exact|measured -o DIR --json FILE`; exit status 0 pass, 1 mismatch, 2 could not run.
+name: audio-verify
+description: Check that a codec is bit-exact against the reference implementation, or within measured limits.
+inputs:
+  codec:
+    description: Codec to verify (flac first).
+    default: flac
+  command:
+    description: Command that decodes (or encodes) one file, with {input} and {output} placeholders. Runs in the workspace.
+    required: true
+  mode:
+    description: bit-exact (lossless codecs) or measured (lossy codecs, resamplers, DSD/PCM converters).
+    default: bit-exact
+  out:
+    description: Report folder, relative to the workspace.
+    default: audio-verify
+  artifact-name:
+    description: Name of the uploaded report artifact; give each job in one workflow run its own.
+    default: audio-verify
+outputs:
+  result:
+    description: pass, fail (a mismatch, exit status 1) or error (the run could not complete, exit status 2).
+    value: ${{ steps.run.outputs.result || 'error' }}
+  report:
+    description: The report folder.
+    value: ${{ inputs.out }}
+runs:
+  using: composite
+  steps:
+    - name: Check the inputs
+      shell: sh
+      env:
+        CODEC: ${{ inputs.codec }}
+        MODE: ${{ inputs.mode }}
+        OUT: ${{ inputs.out }}
+        ARTIFACT: ${{ inputs.artifact-name }}
+      run: |
+        python3 - <<'PY'
+        import os, re, sys
+        def stop(message):  # exit status 2 is "could not run"; 1 is reserved for a mismatch
+            print(message, file=sys.stderr)
+            sys.exit(2)
+        if sys.version_info < (3, 11):
+            stop("audio-verify: needs Python 3.11 or later; set it up before this step (found %d.%d)" % sys.version_info[:2])
+        env = os.environ
+        errors = []
+        if not re.fullmatch(r"[a-z0-9-]{1,32}", env["CODEC"]):
+            errors.append("codec must be lower-case letters, digits and dash")
+        if env["MODE"] not in ("bit-exact", "measured"):
+            errors.append("mode must be bit-exact or measured")
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", env["ARTIFACT"]):
+            errors.append("artifact-name may hold only letters, digits, dot, dash and underscore")
+        v = env["OUT"]
+        if not re.fullmatch(r"[A-Za-z0-9._/-]{1,200}", v) or v.startswith("/") or ".." in v.split("/"):
+            errors.append("out must be a relative path of letters, digits, dot, dash, underscore and slash, without ..")
+        if errors:
+            stop("\n".join("audio-verify: " + e for e in errors))
+        PY
+    - name: Install audio-verify from this action's own checkout
+      shell: sh
+      env:
+        VENV: ${{ runner.temp }}/audio-verify-venv
+      run: |
+        python3 -m venv "$VENV"
+        "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check --require-hashes -r "$GITHUB_ACTION_PATH/../../../requirements.lock"
+        "$VENV/bin/python" -m pip install --quiet --disable-pip-version-check --no-deps "$GITHUB_ACTION_PATH/../../.."
+    - name: Verify
+      id: run
+      shell: sh
+      env:
+        VENV: ${{ runner.temp }}/audio-verify-venv
+        CODEC: ${{ inputs.codec }}
+        MODE: ${{ inputs.mode }}
+        CMD: ${{ inputs.command }}
+        OUT: ${{ inputs.out }}
+      run: |
+        PATH="$VENV/bin:$PATH"
+        mkdir -p "$OUT"
+        status=0
+        # The tool's output is data (it includes the decoder's own output): print it with workflow commands switched off.
+        token=$(python3 -c 'import secrets; print(secrets.token_hex(16))')
+        echo "::stop-commands::$token"
+        audio-verify run --codec "$CODEC" --mode "$MODE" --command "$CMD" -o "$OUT" --json "$OUT/result.json" > "$OUT/log.txt" 2>&1 || status=$?
+        cat "$OUT/log.txt"
+        echo "::$token::"
+        case "$status" in
+          0) result=pass; title="audio-verify: pass" ;;
+          1) result=fail; title="audio-verify: FAIL" ;;
+          *) result=error; title="audio-verify: could not run" ;;
+        esac
+        echo "result=$result" >> "$GITHUB_OUTPUT"
+        {
+          echo "### $title"
+          echo
+          echo '```text'
+          tail -n 60 "$OUT/log.txt" | tr '\140' '\047'   # backticks become quotes: nothing in the output can close the fence
+          echo '```'
+          echo
+          echo "Codec: \`$CODEC\`, mode: \`$MODE\`. The report folder is in the artifact of this job."
+        } >> "$GITHUB_STEP_SUMMARY"
+        if [ "$status" -ne 0 ]; then
+          echo "::error title=$title::see the log (exit status $status)"
+        fi
+        exit "$status"
+    - name: Keep the report
+      if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ inputs.out }}
+        if-no-files-found: ignore
