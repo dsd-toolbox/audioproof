@@ -11,6 +11,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Added
 
+- `audio-verify run`: one harness that checks a decoder against a reference. Bit-exact mode (FLAC first) runs a built-in conformance corpus, your own `.flac` files, a corruption sweep and seeded fuzzing, and fails on a differing sample, a crash or a hang; measured mode checks a lossy codec, resampler or converter by signal-to-error. Exit status 0 pass, 1 mismatch, 2 could not run. See [docs/audio-verify/harness.md](docs/audio-verify/harness.md); refs #458, #456.
 - Web interface: **Add a converter ...** picks any converter program with the computer's own file chooser, without a terminal. The page never sees a path; the program is kept with its size and hash in an owner-only settings file, checked before every run, and a new or changed program asks for confirmation first (issue 2, guided front end G2).
 - `dsd-measure ui`: results you can keep. Name a saved measurement, delete it (after asking), run it again with the same settings, open its report folder, and read the suite file it used (read only). The limit of saved results is a visible choice (10 to 200, default 50); when it is full the page says which results would go and asks before deleting anything, and a named result is never deleted to make room. Plain-language step names, progress with time left in words, error messages that say what to try, and a first-run introduction. Browser tests for each. Part of the guided front end (milestone G5 of the guided front end plan); refs #4, #126.
 

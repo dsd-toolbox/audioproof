@@ -14,6 +14,7 @@ The documentation index for dsd-measure, the deterministic measurement kit for D
 
 - [User guide](user-guide.md): measure a converter, read the report, troubleshooting.
 - [Command line options](options.md): commands, the suite file and the null test.
+- [audio-verify harness](audio-verify/harness.md): check a decoder against a reference, bit-exact or measured.
 - [Use dsd-measure in your project's CI](ci-gate.md): the release gate as a GitHub Actions step, with worked examples.
 - [DSD512 and DSD1024](high-rates.md): the modulator check for the high DSD rates, its limits and the meter's own floor.
 - [Web interface](web-ui.md): `dsd-measure ui`, compare converters, compare and analyse files in the browser.
