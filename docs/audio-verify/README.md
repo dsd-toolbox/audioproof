@@ -1,4 +1,4 @@
-[dsd-measure](../../README.md) › [Documentation](../README.md) › audio-verify
+[dsd-measure](../../README.md) › [Documentation](../README.md) › audio-verify: a CI check for audio code
 
 # audio-verify: a CI check for audio code
 
@@ -62,3 +62,10 @@ See the [disclosure policy](disclosure-policy.md) for what to do when the check 
 ## Results
 
 The [results page](results.md) lists the codecs checked, the version, and the outcome.
+
+## See also
+
+- [Disclosure policy](disclosure-policy.md)
+- [Results](results.md)
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

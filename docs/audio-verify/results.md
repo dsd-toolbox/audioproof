@@ -7,3 +7,10 @@ A static list of what `audio-verify` has checked. Each row is added by a pull re
 | Project | Codec | Mode | Version checked | audio-verify version | Outcome | Run |
 |---|---|---|---|---|---|---|
 | (none yet: first integration is a Rust FLAC decoder) | | | | | | |
+
+## See also
+
+- [audio-verify](README.md)
+- [Disclosure policy](disclosure-policy.md)
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
