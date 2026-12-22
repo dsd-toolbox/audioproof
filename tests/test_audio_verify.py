@@ -38,7 +38,17 @@ def test_wav_reader_round_trips_depths(tmp_path):
         assert np.array_equal(harness.read_wav_ints(tmp_path / "a.wav"), pcm)
 
 
+@pytest.fixture
+def small_corpus(monkeypatch):
+    """Every case starts a decoder process (about 0.5 s each), so the runs here use a slice of the corpus
+    (the first file and every 9th); test_builtin_corpus_is_read_by_the_reference covers the whole of it."""
+    full = flacgen.builtin_corpus()
+    small = full[::9]
+    monkeypatch.setattr(flacgen, "builtin_corpus", lambda: list(small))
+
+
 def _run(tmp_path, mode, **kw):
+    assert len(flacgen.builtin_corpus()) < 12  # the small_corpus fixture is in use
     out = tmp_path / "out"
     code = cli.main(
         [
@@ -50,7 +60,7 @@ def _run(tmp_path, mode, **kw):
             "--json",
             str(tmp_path / "r.json"),
             "--fuzz",
-            "20",
+            "4",
             "--corrupt-per-file",
             "4",
         ]
@@ -59,12 +69,12 @@ def _run(tmp_path, mode, **kw):
     return code, json.loads((tmp_path / "r.json").read_text())
 
 
-def test_good_decoder_passes(tmp_path):
+def test_good_decoder_passes(tmp_path, small_corpus):
     code, r = _run(tmp_path, "good")
-    assert code == 0 and r["result"] == "pass" and r["failed"] == 0 and r["cases"] > 100
+    assert code == 0 and r["result"] == "pass" and r["failed"] == 0 and r["cases"] > 30
 
 
-def test_wrong_sample_is_found_with_position(tmp_path):
+def test_wrong_sample_is_found_with_position(tmp_path, small_corpus):
     code, r = _run(tmp_path, "off-by-one")
     assert code == 1 and r["result"] == "fail"
     f = r["failures"][0]
@@ -72,13 +82,13 @@ def test_wrong_sample_is_found_with_position(tmp_path):
     assert list((tmp_path / "out" / "failures").glob("*.flac"))
 
 
-def test_crash_on_damaged_input_is_found(tmp_path):
+def test_crash_on_damaged_input_is_found(tmp_path, small_corpus):
     code, r = _run(tmp_path, "crash")
     assert code == 1
     assert any(f["kind"] == "crash" and "signal" in f["detail"] for f in r["failures"])
 
 
-def test_damaged_files_rejected_by_both_are_counted(tmp_path):
+def test_damaged_files_rejected_by_both_are_counted(tmp_path, small_corpus):
     code, r = _run(tmp_path, "good")
     assert r["damaged_rejected_by_both"] > 0
 
