@@ -26,6 +26,7 @@ Each image is under `containers/<tool>/Containerfile`. All use Fedora 43 (`regis
 | `sox-dsd` | autotools, static `sox` binary only, no optional codecs | commit tarball, SHA-256 `795e90314462e4b0f028d731c748d52aa95391688a09c5ef9752d1cddb5b8072` |
 | `sacd-extract` | the project's own CMake build in `tools/sacd_extract` | tag tarball, SHA-256 `2f3078041e151dd41156506668e6f158be2be1f2813d26d4ff140761fbe9e72d` |
 | `ffmpeg-sox` | distro packages, no build | Fedora 43 repositories |
+| `audio-verify` | the project's autotools build, static `flac` and `metaflac` only, no Ogg | release tarball, SHA-256 `f2c1c76592a82ffff8413ba3c4a1299b6c7ab06c734dee03fd88630485c2b920` |
 
 The build downloads the tarball and stops if the SHA-256 differs. The runtime stage holds only the binary and the libraries it needs, runs as an unprivileged user and has no shell entry point.
 
@@ -35,6 +36,19 @@ Two build notes:
 - Fedora's `ffmpeg-free` has only the interleaved DSD decoders (`dsd_lsbf`, `dsd_msbf`). It cannot decode DSF, which is planar. Feed ffmpeg DSDIFF (`.dff`) files, or decode DSF with SoX-DSD.
 
 Image identifiers change when an image is rebuilt, because package updates and build times differ. Record the identifiers in `versions.json` for every report.
+
+## The audio-verify image
+
+`containers/audio-verify` holds the reference FLAC implementation (xiph/flac 1.5.0, BSD-3-Clause for the library and GPL-2.0-or-later for the programs) and the FLAC decoder testbench of the IETF CELLAR working group (commit `aa7b0c6cf32994c106ae517a08134c28a96ff5b2`, 67 `subset`, 12 `uncommon` and 12 `faulty` files). The testbench is released under CC0 1.0, which is the licence check: the build verifies the tarball hash, then every file against `containers/audio-verify/corpus.sha256`, then that no file is added or missing and that the licence and readme still say CC0. `sh containers/audio-verify/check-corpus.sh [DIR]` runs the same check without a container. Other codecs are added as separate images later.
+
+The image is built in CI only. It is not published.
+
+<!-- docs-run: skip="needs a container engine and a download of about 200 MB" -->
+```sh
+podman build -t audio-verify-flac containers/audio-verify
+podman run --rm audio-verify-flac --version
+podman run --rm --entrypoint /bin/sh audio-verify-flac -c 'ls /opt/corpus/flac-test-files'
+```
 
 ## Run the tools
 
