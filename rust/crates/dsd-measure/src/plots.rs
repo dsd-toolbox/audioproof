@@ -5,6 +5,7 @@
 //! no system font library dependency.
 
 use crate::error::{Error, Result};
+use plotters::coord::ranged1d::Ranged;
 use plotters::prelude::*;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -149,6 +150,125 @@ where
     Ok(svg)
 }
 
+/// The axes of a chart, to cut a series at them before it is drawn.
+///
+/// `plotters` does not clip: it moves a point outside the axes to the nearest edge, where it
+/// looks like a measured value (plotters issue 429). The Python plots cut at the axes too.
+#[derive(Clone, Copy)]
+struct Frame {
+    x: (f64, f64),
+    y: (f64, f64),
+    log_x: bool,
+}
+
+impl Frame {
+    fn of<X, Y>(chart: &ChartContext<'_, SVGBackend<'_>, Cartesian2d<X, Y>>, log_x: bool) -> Self
+    where
+        X: Ranged<ValueType = f64>,
+        Y: Ranged<ValueType = f64>,
+    {
+        let (x, y) = (chart.x_range(), chart.y_range());
+        Frame {
+            x: (x.start, x.end),
+            y: (y.start, y.end),
+            log_x,
+        }
+    }
+
+    fn contains(&self, p: (f64, f64)) -> bool {
+        p.0 >= self.x.0 && p.0 <= self.x.1 && p.1 >= self.y.0 && p.1 <= self.y.1
+    }
+
+    /// Markers for the points inside the axes.
+    fn dots(&self, pts: &[(f64, f64)], size: i32, color: RGBColor) -> Vec<Circle<(f64, f64), i32>> {
+        pts.iter()
+            .filter(|p| self.contains(**p))
+            .map(|p| Circle::new(*p, size, color.filled()))
+            .collect()
+    }
+
+    /// The parts of the line through `pts` that lie inside the axes.
+    fn line(&self, pts: &[(f64, f64)], style: ShapeStyle) -> Vec<PathElement<(f64, f64)>> {
+        self.cut(pts)
+            .into_iter()
+            .map(|run| PathElement::new(run, style))
+            .collect()
+    }
+
+    fn cut(&self, pts: &[(f64, f64)]) -> Vec<Vec<(f64, f64)>> {
+        if let [p] = pts {
+            return if self.contains(*p) {
+                vec![vec![*p]]
+            } else {
+                Vec::new()
+            };
+        }
+        let mut runs: Vec<Vec<(f64, f64)>> = Vec::new();
+        // True while the last run ends at the start of the next segment.
+        let mut open = false;
+        for seg in pts.windows(2) {
+            let (a, b) = (seg[0], seg[1]);
+            let Some((t0, t1)) = self.visible_part(a, b) else {
+                open = false;
+                continue;
+            };
+            if !open {
+                runs.push(vec![self.point_at(a, b, t0)]);
+            }
+            if let Some(run) = runs.last_mut() {
+                run.push(self.point_at(a, b, t1));
+            }
+            open = t1 >= 1.0;
+        }
+        runs
+    }
+
+    /// Position on the x axis as drawn: a straight line on a log axis is straight in `ln x`.
+    fn ux(&self, x: f64) -> f64 {
+        if self.log_x {
+            x.ln()
+        } else {
+            x
+        }
+    }
+
+    /// Start and end (0 to 1) of the part of segment `a`-`b` inside the axes (Liang-Barsky).
+    fn visible_part(&self, a: (f64, f64), b: (f64, f64)) -> Option<(f64, f64)> {
+        let (ax, bx) = (self.ux(a.0), self.ux(b.0));
+        let (mut t0, mut t1) = (0.0f64, 1.0f64);
+        for (from, to, lo, hi) in [
+            (ax, bx, self.ux(self.x.0), self.ux(self.x.1)),
+            (a.1, b.1, self.y.0, self.y.1),
+        ] {
+            let d = to - from;
+            if d == 0.0 {
+                if from < lo || from > hi {
+                    return None;
+                }
+                continue;
+            }
+            let (enter, leave) = if d > 0.0 { (lo, hi) } else { (hi, lo) };
+            t0 = t0.max((enter - from) / d);
+            t1 = t1.min((leave - from) / d);
+        }
+        (t0 < t1).then_some((t0, t1))
+    }
+
+    fn point_at(&self, a: (f64, f64), b: (f64, f64), t: f64) -> (f64, f64) {
+        if t <= 0.0 {
+            return a;
+        }
+        if t >= 1.0 {
+            return b;
+        }
+        let u = self.ux(a.0) + t * (self.ux(b.0) - self.ux(a.0));
+        let x = if self.log_x { u.exp() } else { u };
+        let y = a.1 + t * (b.1 - a.1);
+        // Rounding must not put a cut end outside again.
+        (x.clamp(self.x.0, self.x.1), y.clamp(self.y.0, self.y.1))
+    }
+}
+
 fn style_line(color: RGBColor, stroke_width: u32) -> ShapeStyle {
     color.stroke_width(stroke_width)
 }
@@ -189,6 +309,10 @@ fn draw_hline_lin(
     color: RGBColor,
     label: Option<&str>,
 ) -> Result<()> {
+    let y_range = chart.y_range();
+    if y < y_range.start || y > y_range.end {
+        return Ok(());
+    }
     let series = chart
         .draw_series(LineSeries::new(
             vec![(x_range.0, y), (x_range.1, y)],
@@ -217,6 +341,10 @@ fn draw_hline_log(
     color: RGBColor,
     label: Option<&str>,
 ) -> Result<()> {
+    let y_range = chart.y_range();
+    if y < y_range.start || y > y_range.end {
+        return Ok(());
+    }
     let series = chart
         .draw_series(LineSeries::new(
             vec![(x_range.0, y), (x_range.1, y)],
@@ -261,6 +389,7 @@ pub fn plot_fr(data: &Value) -> Result<String> {
             .y_label_area_size(52)
             .build_cartesian_2d((x0..x1).log_scale(), y0..y1)
             .map_err(err)?;
+        let frame = Frame::of(&chart, true);
         chart
             .configure_mesh()
             .light_line_style(GRID_COLOR)
@@ -271,13 +400,10 @@ pub fn plot_fr(data: &Value) -> Result<String> {
             .map_err(err)?;
         draw_vline_log(&mut chart, 20_000.0, (y0, y1), REF_LINE)?;
         chart
-            .draw_series(LineSeries::new(
-                pts.iter().copied(),
-                style_line(PALETTE[0], 2),
-            ))
+            .draw_series(frame.line(&pts, style_line(PALETTE[0], 2)))
             .map_err(err)?;
         chart
-            .draw_series(pts.iter().map(|p| Circle::new(*p, 2, PALETTE[0].filled())))
+            .draw_series(frame.dots(&pts, 2, PALETTE[0]))
             .map_err(err)?;
         Ok(())
     })
@@ -302,6 +428,7 @@ pub fn plot_noise(data: &Value) -> Result<String> {
             .y_label_area_size(56)
             .build_cartesian_2d((x0..x1).log_scale(), y0..y1)
             .map_err(err)?;
+        let frame = Frame::of(&chart, true);
         chart
             .configure_mesh()
             .light_line_style(GRID_COLOR)
@@ -321,7 +448,7 @@ pub fn plot_noise(data: &Value) -> Result<String> {
             )?;
         }
         chart
-            .draw_series(LineSeries::new(pts, style_line(PALETTE[0], 1)))
+            .draw_series(frame.line(&pts, style_line(PALETTE[0], 1)))
             .map_err(err)?
             .label("noise floor")
             .legend(|(lx, ly)| {
@@ -360,6 +487,7 @@ pub fn plot_noise_wide(data: &Value) -> Result<String> {
             .y_label_area_size(56)
             .build_cartesian_2d((x0..x1).log_scale(), -190.0f64..-40.0f64)
             .map_err(err)?;
+        let frame = Frame::of(&chart, true);
         chart
             .configure_mesh()
             .light_line_style(GRID_COLOR)
@@ -369,7 +497,7 @@ pub fn plot_noise_wide(data: &Value) -> Result<String> {
             .draw()
             .map_err(err)?;
         chart
-            .draw_series(LineSeries::new(pts, style_line(PALETTE[0], 1)))
+            .draw_series(frame.line(&pts, style_line(PALETTE[0], 1)))
             .map_err(err)?;
         Ok(())
     })
@@ -391,6 +519,7 @@ pub fn plot_levels(data: &Value, floor_db: Option<f64>) -> Result<String> {
             .y_label_area_size(56)
             .build_cartesian_2d(-130.0f64..0.0f64, -170.0f64..0.0f64)
             .map_err(err)?;
+        let frame = Frame::of(&chart, false);
         chart
             .configure_mesh()
             .light_line_style(GRID_COLOR)
@@ -408,17 +537,14 @@ pub fn plot_levels(data: &Value, floor_db: Option<f64>) -> Result<String> {
             )?;
         }
         chart
-            .draw_series(LineSeries::new(
-                pts.iter().copied(),
-                style_line(PALETTE[0], 2),
-            ))
+            .draw_series(frame.line(&pts, style_line(PALETTE[0], 2)))
             .map_err(err)?
             .label("THD+N")
             .legend(|(lx, ly)| {
                 PathElement::new(vec![(lx, ly), (lx + 16, ly)], style_line(PALETTE[0], 2))
             });
         chart
-            .draw_series(pts.iter().map(|p| Circle::new(*p, 2, PALETTE[0].filled())))
+            .draw_series(frame.dots(&pts, 2, PALETTE[0]))
             .map_err(err)?;
         if floor_db.is_some() {
             chart
@@ -448,6 +574,7 @@ pub fn plot_linearity(data: &Value) -> Result<String> {
             .y_label_area_size(52)
             .build_cartesian_2d(-130.0f64..0.0f64, -3.0f64..3.0f64)
             .map_err(err)?;
+        let frame = Frame::of(&chart, false);
         chart
             .configure_mesh()
             .light_line_style(GRID_COLOR)
@@ -456,13 +583,10 @@ pub fn plot_linearity(data: &Value) -> Result<String> {
             .draw()
             .map_err(err)?;
         chart
-            .draw_series(LineSeries::new(
-                pts.iter().copied(),
-                style_line(PALETTE[0], 2),
-            ))
+            .draw_series(frame.line(&pts, style_line(PALETTE[0], 2)))
             .map_err(err)?;
         chart
-            .draw_series(pts.iter().map(|p| Circle::new(*p, 2, PALETTE[0].filled())))
+            .draw_series(frame.dots(&pts, 2, PALETTE[0]))
             .map_err(err)?;
         Ok(())
     })
@@ -487,6 +611,7 @@ pub fn plot_thdn_freq(data: &Value, floor_db: Option<f64>) -> Result<String> {
             .y_label_area_size(56)
             .build_cartesian_2d((20.0f64..20_000.0f64).log_scale(), -170.0f64..-60.0f64)
             .map_err(err)?;
+        let frame = Frame::of(&chart, true);
         chart
             .configure_mesh()
             .light_line_style(GRID_COLOR)
@@ -505,17 +630,14 @@ pub fn plot_thdn_freq(data: &Value, floor_db: Option<f64>) -> Result<String> {
             )?;
         }
         chart
-            .draw_series(LineSeries::new(
-                pts.iter().copied(),
-                style_line(PALETTE[0], 2),
-            ))
+            .draw_series(frame.line(&pts, style_line(PALETTE[0], 2)))
             .map_err(err)?
             .label("THD+N")
             .legend(|(lx, ly)| {
                 PathElement::new(vec![(lx, ly), (lx + 16, ly)], style_line(PALETTE[0], 2))
             });
         chart
-            .draw_series(pts.iter().map(|p| Circle::new(*p, 2, PALETTE[0].filled())))
+            .draw_series(frame.dots(&pts, 2, PALETTE[0]))
             .map_err(err)?;
         if floor_db.is_some() {
             chart
@@ -561,6 +683,7 @@ pub fn plot_spectrum(
             .y_label_area_size(56)
             .build_cartesian_2d(x0..x1, ylim.0..ylim.1)
             .map_err(err)?;
+        let frame = Frame::of(&chart, false);
         chart
             .configure_mesh()
             .light_line_style(GRID_COLOR)
@@ -569,7 +692,7 @@ pub fn plot_spectrum(
             .draw()
             .map_err(err)?;
         chart
-            .draw_series(LineSeries::new(pts, style_line(PALETTE[0], 1)))
+            .draw_series(frame.line(&pts, style_line(PALETTE[0], 1)))
             .map_err(err)?;
         if let Some((tf, td)) = tones {
             let t_pts: Vec<(f64, f64)> = tf
@@ -579,11 +702,7 @@ pub fn plot_spectrum(
                 .filter(|(f, d)| f.is_finite() && d.is_finite())
                 .collect();
             chart
-                .draw_series(
-                    t_pts
-                        .into_iter()
-                        .map(|p| Circle::new(p, 2, PALETTE[3].filled())),
-                )
+                .draw_series(frame.dots(&t_pts, 2, PALETTE[3]))
                 .map_err(err)?;
         }
         Ok(())
@@ -678,6 +797,7 @@ pub fn plot_filter(data: &Value) -> Result<String> {
             .y_label_area_size(52)
             .build_cartesian_2d((x0..x1).log_scale(), -140.0f64..6.0f64)
             .map_err(err)?;
+        let frame = Frame::of(&chart, true);
         chart
             .configure_mesh()
             .light_line_style(GRID_COLOR)
@@ -688,7 +808,7 @@ pub fn plot_filter(data: &Value) -> Result<String> {
             .map_err(err)?;
         draw_vline_log(&mut chart, 20_000.0, (-140.0, 6.0), REF_LINE)?;
         chart
-            .draw_series(LineSeries::new(pts, style_line(PALETTE[0], 2)))
+            .draw_series(frame.line(&pts, style_line(PALETTE[0], 2)))
             .map_err(err)?;
         Ok(())
     })
@@ -711,6 +831,7 @@ pub fn plot_group_delay(data: &Value) -> Result<String> {
             .y_label_area_size(56)
             .build_cartesian_2d((20.0f64..20_000.0f64).log_scale(), y0..y1)
             .map_err(err)?;
+        let frame = Frame::of(&chart, true);
         chart
             .configure_mesh()
             .light_line_style(GRID_COLOR)
@@ -720,7 +841,7 @@ pub fn plot_group_delay(data: &Value) -> Result<String> {
             .draw()
             .map_err(err)?;
         chart
-            .draw_series(LineSeries::new(pts, style_line(PALETTE[0], 2)))
+            .draw_series(frame.line(&pts, style_line(PALETTE[0], 2)))
             .map_err(err)?;
         Ok(())
     })
@@ -752,6 +873,7 @@ pub fn plot_density(data: &Value) -> Result<String> {
             .y_label_area_size(56)
             .build_cartesian_2d(x0..x1, -110.0f64..110.0f64)
             .map_err(err)?;
+        let frame = Frame::of(&chart, false);
         chart
             .configure_mesh()
             .light_line_style(GRID_COLOR)
@@ -783,7 +905,7 @@ pub fn plot_density(data: &Value) -> Result<String> {
         )?;
         draw_hline_lin(&mut chart, -71.43, (x0, x1), PALETTE[3], None)?;
         chart
-            .draw_series(LineSeries::new(mean_pts, style_line(PALETTE[0], 2)))
+            .draw_series(frame.line(&mean_pts, style_line(PALETTE[0], 2)))
             .map_err(err)?
             .label("mean")
             .legend(|(lx, ly)| {
@@ -825,6 +947,7 @@ pub fn plot_imd_sweep(data: &Value) -> Result<String> {
             .y_label_area_size(52)
             .build_cartesian_2d(cx0..cx1, -170.0f64..-60.0f64)
             .map_err(err)?;
+        let frame1 = Frame::of(&c1, false);
         c1.configure_mesh()
             .light_line_style(GRID_COLOR)
             .x_desc("Centre of 1 kHz pair (kHz)")
@@ -832,12 +955,9 @@ pub fn plot_imd_sweep(data: &Value) -> Result<String> {
             .draw()
             .map_err(err)?;
         if !cpts.is_empty() {
-            c1.draw_series(LineSeries::new(
-                cpts.iter().copied(),
-                style_line(PALETTE[0], 2),
-            ))
-            .map_err(err)?;
-            c1.draw_series(cpts.iter().map(|p| Circle::new(*p, 2, PALETTE[0].filled())))
+            c1.draw_series(frame1.line(&cpts, style_line(PALETTE[0], 2)))
+                .map_err(err)?;
+            c1.draw_series(frame1.dots(&cpts, 2, PALETTE[0]))
                 .map_err(err)?;
         }
         let mut c2 = ChartBuilder::on(&right)
@@ -847,6 +967,7 @@ pub fn plot_imd_sweep(data: &Value) -> Result<String> {
             .y_label_area_size(52)
             .build_cartesian_2d(sx0..sx1, -170.0f64..-60.0f64)
             .map_err(err)?;
+        let frame2 = Frame::of(&c2, false);
         c2.configure_mesh()
             .light_line_style(GRID_COLOR)
             .x_desc("Level (dB SACD)")
@@ -854,12 +975,9 @@ pub fn plot_imd_sweep(data: &Value) -> Result<String> {
             .draw()
             .map_err(err)?;
         if !spts.is_empty() {
-            c2.draw_series(LineSeries::new(
-                spts.iter().copied(),
-                style_line(PALETTE[0], 2),
-            ))
-            .map_err(err)?;
-            c2.draw_series(spts.iter().map(|p| Circle::new(*p, 2, PALETTE[0].filled())))
+            c2.draw_series(frame2.line(&spts, style_line(PALETTE[0], 2)))
+                .map_err(err)?;
+            c2.draw_series(frame2.dots(&spts, 2, PALETTE[0]))
                 .map_err(err)?;
         }
         Ok(())
@@ -886,6 +1004,7 @@ pub fn plot_alias(data: &Value, title: &str) -> Result<String> {
             .y_label_area_size(56)
             .build_cartesian_2d(x0..x1, -170.0f64..-40.0f64)
             .map_err(err)?;
+        let frame = Frame::of(&chart, false);
         chart
             .configure_mesh()
             .light_line_style(GRID_COLOR)
@@ -894,13 +1013,10 @@ pub fn plot_alias(data: &Value, title: &str) -> Result<String> {
             .draw()
             .map_err(err)?;
         chart
-            .draw_series(LineSeries::new(
-                pts.iter().copied(),
-                style_line(PALETTE[0], 2),
-            ))
+            .draw_series(frame.line(&pts, style_line(PALETTE[0], 2)))
             .map_err(err)?;
         chart
-            .draw_series(pts.iter().map(|p| Circle::new(*p, 3, PALETTE[0].filled())))
+            .draw_series(frame.dots(&pts, 3, PALETTE[0]))
             .map_err(err)?;
         Ok(())
     })
@@ -915,7 +1031,10 @@ pub fn plot_overload(data: &Value) -> Result<String> {
         return Err(err("overload has no finite points"));
     }
     let base = data.get("base_db").and_then(Value::as_f64);
-    let (y0, y1) = y_bounds(&pts, None, None, 5.0);
+    // The level before the burst is part of the picture, so the axis covers it too.
+    let mut shown = pts.clone();
+    shown.extend(base.filter(|b| b.is_finite()).map(|b| (0.0, b)));
+    let (y0, y1) = y_bounds(&shown, None, None, 5.0);
     with_svg(|area| {
         let mut chart = ChartBuilder::on(area)
             .caption(
@@ -927,6 +1046,7 @@ pub fn plot_overload(data: &Value) -> Result<String> {
             .y_label_area_size(56)
             .build_cartesian_2d(-100.0f64..300.0f64, y0..y1)
             .map_err(err)?;
+        let frame = Frame::of(&chart, false);
         chart
             .configure_mesh()
             .light_line_style(GRID_COLOR)
@@ -944,7 +1064,7 @@ pub fn plot_overload(data: &Value) -> Result<String> {
             )?;
         }
         chart
-            .draw_series(LineSeries::new(pts, style_line(PALETTE[0], 1)))
+            .draw_series(frame.line(&pts, style_line(PALETTE[0], 1)))
             .map_err(err)?;
         Ok(())
     })
@@ -1172,4 +1292,63 @@ pub fn render_all(result: &Value, dir: &Path) -> Result<Vec<PathBuf>> {
         }
     }
     Ok(written)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LIN: Frame = Frame {
+        x: (0.0, 10.0),
+        y: (-170.0, -60.0),
+        log_x: false,
+    };
+
+    #[test]
+    fn a_line_inside_the_axes_is_not_changed() {
+        let pts = vec![(0.0, -170.0), (5.0, -90.0), (10.0, -60.0)];
+        assert_eq!(LIN.cut(&pts), vec![pts]);
+        assert_eq!(LIN.cut(&[(1.0, -90.0)]), vec![vec![(1.0, -90.0)]]);
+    }
+
+    #[test]
+    fn a_value_above_the_axis_cuts_the_line_on_its_way_there() {
+        let pts = [(0.0, -80.0), (2.0, -40.0), (4.0, -80.0)];
+        assert_eq!(
+            LIN.cut(&pts),
+            vec![
+                vec![(0.0, -80.0), (1.0, -60.0)],
+                vec![(3.0, -60.0), (4.0, -80.0)],
+            ]
+        );
+        assert_eq!(LIN.dots(&pts, 2, PALETTE[0]).len(), 2);
+    }
+
+    #[test]
+    fn a_line_outside_the_axes_is_left_out() {
+        assert!(LIN.cut(&[(0.0, -50.0), (5.0, -40.0)]).is_empty());
+        assert!(LIN.cut(&[(1.0, -50.0)]).is_empty());
+        // Up to the edge and away again: nothing of it is inside.
+        assert!(LIN
+            .cut(&[(0.0, -50.0), (1.0, -60.0), (2.0, -50.0)])
+            .is_empty());
+        // Both ends outside, the middle inside.
+        assert_eq!(
+            LIN.cut(&[(5.0, -180.0), (5.0, -50.0)]),
+            vec![vec![(5.0, -170.0), (5.0, -60.0)]]
+        );
+    }
+
+    #[test]
+    fn a_log_axis_is_cut_where_the_drawn_line_crosses_it() {
+        let log = Frame {
+            x: (10.0, 1000.0),
+            y: (-100.0, 0.0),
+            log_x: true,
+        };
+        let runs = log.cut(&[(1.0, -80.0), (100.0, -40.0)]);
+        assert_eq!(runs.len(), 1);
+        assert!((runs[0][0].0 - 10.0).abs() < 1e-9 && (runs[0][0].1 + 60.0).abs() < 1e-9);
+        assert_eq!(runs[0][1], (100.0, -40.0));
+    }
 }

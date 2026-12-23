@@ -249,3 +249,66 @@ fn golden_fr_svg_hash() {
         "golden fr.svg SHA-256 changed (computed {h1})"
     );
 }
+
+/// The `cx`, `cy` of every marker in the SVG.
+fn markers(svg: &str) -> Vec<(String, String)> {
+    let attr = |tag: &str, name: &str| {
+        let from = tag.find(&format!(" {name}=\"")).unwrap() + name.len() + 3;
+        tag[from..].split('"').next().unwrap().to_string()
+    };
+    svg.split("<circle")
+        .skip(1)
+        .map(|tag| (attr(tag, "cx"), attr(tag, "cy")))
+        .collect()
+}
+
+#[test]
+fn a_value_outside_the_axis_has_no_marker_on_the_edge() {
+    // Plot, data object, array, index of the changed value, a value outside the axis.
+    for (key, data, array, i, value) in [
+        ("fr", "fr", "mag_db", 4, 2.5),
+        ("fr", "fr", "mag_db", 4, -9.0),
+        ("levels", "levels", "thdn_db", 2, 12.0),
+        ("levels", "levels", "level", 0, -140.0),
+        ("linearity", "levels", "error_db", 1, 7.0),
+        ("thdn_freq", "thdn_freq", "thdn_db", 4, -50.0),
+        ("thdn_freq", "thdn_freq", "thdn_db", 9, -50.0),
+        ("multitone", "multitone", "tone_db", 1, -3.0),
+        ("imd_sweep", "imd_sweep", "ccif_db", 1, -40.0),
+        ("imd_sweep", "imd_sweep", "smpte_db", 0, -40.0),
+        ("alias", "alias", "image_db", 0, -20.0),
+        ("image_rejection", "image_rejection", "image_db", 3, -190.0),
+    ] {
+        let mut res = sample_result();
+        let before = markers(&plots::render_plot(key, &res).unwrap().unwrap());
+        res["plots"][data][array][i] = json!(value);
+        let after = markers(&plots::render_plot(key, &res).unwrap().unwrap());
+        assert_eq!(after.len() + 1, before.len(), "{key} {array} {value}");
+        assert!(
+            after.iter().all(|m| before.contains(m)),
+            "{key} {array} {value}: a marker moved"
+        );
+    }
+}
+
+#[test]
+fn a_series_outside_the_axis_draws_no_line() {
+    const SERIES: &str = "#0072B2";
+    let mut res = sample_result();
+    let svg = plots::render_plot("noise_wide", &res).unwrap().unwrap();
+    assert!(svg.contains(SERIES));
+    res["plots"]["noise_wide"]["dbfs_hz"] =
+        json!([-20.0, -20.0, -20.0, -20.0, -20.0, -20.0, -20.0]);
+    let svg = plots::render_plot("noise_wide", &res).unwrap().unwrap();
+    assert!(!svg.contains(SERIES));
+}
+
+#[test]
+fn a_reference_line_outside_the_axis_is_left_out() {
+    let mut res = sample_result();
+    let svg = plots::render_plot("thdn_freq", &res).unwrap().unwrap();
+    assert!(svg.contains("reference floor"));
+    res["metrics"]["reference_floor"]["chain"]["thdn_db"] = json!(-40.0);
+    let svg = plots::render_plot("thdn_freq", &res).unwrap().unwrap();
+    assert!(!svg.contains("reference floor"));
+}
