@@ -124,7 +124,7 @@ def multitone_standard(level_dbfs=REF_DBFS, n=None, fs=None):
     import json
     from importlib import resources
 
-    d = json.loads(resources.files("dsd_measure").joinpath("data/multitone32.json").read_text())
+    d = json.loads(resources.files("dsd_measure").joinpath("data/multitone32.json").read_text(encoding="utf-8"))
     nfft = d["fft_points"]
     fs_ref = d["analysis_fs"]
     fs = fs or fs_ref

@@ -23,7 +23,7 @@ Every command of `dsd-measure` and every key of the suite file.
 | `dsd-measure signals DIR [--class A\|B\|C] [--profile quick\|full] [--only TEST ...] [--rate HZ] [--rates HZ ...]` | Write every test signal a run feeds a device (a DSF per test for class A and C, a WAV per test for class B) and `signals.json`, for devices you run by hand |
 | `dsd-measure signals --list` | Print the catalogue of test signals, one plain sentence each |
 | `dsd-measure versions` | Print tool versions |
-| `dsd-measure dr FILE\|FOLDER [--against FOLDER [--null]] [--json FILE]` | Measure the music in a WAV, AIFF, FLAC, DSF or DFF file (FLAC read by dsd-measure itself, up to 24 bit), not a converter; a folder gives one line per track and the album DR (mean of the rounded track values): DR value, integrated loudness and peak; `--against FOLDER` (with a folder) compares it track by track with another release (`--null` also nulls each pair after fitting offset and level); `--json` also writes the figures to a file. See the [user guide](user-guide.md) |
+| `dsd-measure dr FILE\|FOLDER [--against FOLDER [--null]] [--json FILE] [--plot DIR]` | Measure the music in a WAV, AIFF, FLAC, DSF or DFF file (FLAC read by dsd-measure itself, up to 24 bit), not a converter; a folder gives one line per track and the album DR (mean of the rounded track values): DR value, integrated loudness and peak; `--against FOLDER` (with a folder) compares it track by track with another release (`--null` also nulls each pair after fitting offset and level); `--json` also writes the figures to a file; `--plot` writes plots of loudness and, with `--against`, of both spectra. See the [user guide](user-guide.md) |
 | `dsd-measure stimuli (--write FILE \| --check FILE) [--strict-dsd]` | `--write` records the SHA-256 of every test signal of the quick profile with the versions that made it; `--check` makes them again and compares. PCM signals must be identical; a difference in a DSD signal is reported and fails only with `--strict-dsd`. See [Reproduce a number](reproduce.md) |
 
 Exit status: 0 everything ran, 1 the report was written but some tests raised an error (for `gate`: a figure is worse; for `modcheck`: a limit is missed; for `null`, and for a suite's `[null]` table: an alignment could not be trusted), 2 a fatal error (no report; for `gate`: the two results cannot be compared), 130 Ctrl-C. See the [user guide](user-guide.md#exit-status).
@@ -108,6 +108,24 @@ diff_wav = true
 `dsd-measure run suite.toml --only null` runs only the null test of a suite that has a `[null]` table; a plain `run` measures the devices and then runs it too.
 
 The report folder holds `index.html`, `index.md`, `results.json`, `bands.csv` (third-octave levels), `seconds.csv` (levels per second), `provenance.json`, `plots/*.svg` and the optional WAV files.
+
+## Measured limits
+
+`dsd-measure limits RESULTS --thresholds FILE` judges one device report folder (or `results.json`) against absolute limits, for codecs, resamplers and DSD/PCM converters that cannot be proven bit-exact. Exit status 0: every limit holds; 1: a figure is outside its limit or was not measured (absent, NaN or infinite); 2: the thresholds file or the results cannot be read. `--json FILE` writes the verdict.
+
+The thresholds file is TOML. Each `[limits."KEY"]` table names a figure by its dotted path in `metrics` (the keys in the gate table above are valid) and gives `min`, `max` or `abs_max` (the absolute value must not exceed it):
+
+```toml
+preset = "resampler"            # optional starting limits: lossy, resampler, dsd-pcm
+
+[limits."tone_0dbsacd.sinad_db"]
+min = 105.0
+
+[limits."alias_tones.worst_image_db"]
+max = -95.0
+```
+
+A limit in the file replaces the preset's limit for the same figure. The presets are conservative starting points, not claims about any product: set the limits from a measurement of a known-good build, then use [the gate](#release-gate) to catch drift between builds.
 
 ## Release gate
 

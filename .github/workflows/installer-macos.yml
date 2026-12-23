@@ -38,15 +38,33 @@ jobs:
           PYTHON=python sh scripts/build-wheel.sh
       - name: Build the package
         run: sh packaging/macos/build-pkg.sh
+      - name: Install ffmpeg
+        run: |
+          brew install ffmpeg
+          ffmpeg -version | head -1
       - name: Install, run, remove
         run: |
-          sudo installer -pkg dist/*.pkg -target /
-          (cd / && /usr/local/bin/dsd-measure versions > "$RUNNER_TEMP/versions.txt")
+          # Every check names itself and, when it fails, says so with the state it saw
+          # (issue 393: the x86-64 job once ended with exit 1 and no message).
+          step() { [ -z "$open" ] || echo "::endgroup::"; open=1; echo "::group::$*"; }
+          fail() { echo "::error::step failed: $1"; ls -la /usr/local/bin /usr/local/lib/dsd-measure /Applications 2>&1 | head -40; echo "PATH=$PATH"; exit 1; }
+          step installer
+          sudo installer -pkg dist/*.pkg -target / || fail installer
+          step versions-from-root
+          (cd / && /usr/local/bin/dsd-measure versions > "$RUNNER_TEMP/versions.txt") || fail "versions from /"
           head -20 "$RUNNER_TEMP/versions.txt"
-          (cd "$HOME" && dsd-measure versions > /dev/null)
-          /usr/local/lib/dsd-measure/python/bin/python3 -I -c "from dsd_measure import encode; l = encode._build_lib(); assert '_prebuilt' in l.parts, l"
-          test -x /Applications/dsd-measure.app/Contents/MacOS/dsd-measure-ui
+          step versions-from-home
+          command -v dsd-measure || fail "dsd-measure is not on PATH"
+          (cd "$HOME" && dsd-measure versions > /dev/null) || fail "versions from HOME"
+          step prebuilt-core
+          /usr/local/lib/dsd-measure/python/bin/python3 -I -c "from dsd_measure import encode; l = encode._build_lib(); assert '_prebuilt' in l.parts, l" || fail "prebuilt core"
+          step app
+          test -x /Applications/dsd-measure.app/Contents/MacOS/dsd-measure-ui || fail "the app launcher is missing or not executable"
+          step packaged-quickstart
+          sh scripts/packaged-quickstart.sh /usr/local/bin/dsd-measure || fail "packaged quickstart"
+          step remove
           sudo rm -rf /usr/local/lib/dsd-measure /usr/local/bin/dsd-measure /Applications/dsd-measure.app
+          echo "::endgroup::"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pkg-macos-${{ matrix.arch }}

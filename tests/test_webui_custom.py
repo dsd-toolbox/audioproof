@@ -17,7 +17,7 @@ from test_webui import Client  # noqa: F401  (fixture module)
 def prog(tmp_path):
     p = tmp_path / "tools" / "mytool"
     p.parent.mkdir()
-    p.write_text("#!/bin/sh\nexit 0\n")
+    p.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     p.chmod(0o755)
     return p
 
@@ -98,7 +98,7 @@ def test_settings_file_is_owner_only_and_keeps_hash(csrv, prog):
     st, body, _ = add(Client(csrv))
     f = csrv.data_dir / custom.SETTINGS
     assert stat.S_IMODE(f.stat().st_mode) == 0o600 or os.name == "nt"
-    it = json.loads(f.read_text())["converters"][0]
+    it = json.loads(f.read_text(encoding="utf-8"))["converters"][0]
     assert it["size"] == prog.stat().st_size and len(it["sha256"]) == 64 and it["name"] == "My tool"
 
 
@@ -112,7 +112,7 @@ def test_first_run_needs_confirmation_then_changed_program_asks_again(csrv, prog
     # confirmed: the run is accepted (the store now trusts this hash)
     csrv.custom.verify(body["id"], confirm=True)
     assert csrv.custom.verify(body["id"])["confirmed"]
-    prog.write_text("#!/bin/sh\necho changed\n")
+    prog.write_text("#!/bin/sh\necho changed\n", encoding="utf-8")
     st, raw, _ = c.req("POST", "/api/runs", run)
     out = json.loads(raw)
     assert st == 409 and out["confirm"] == "changed" and "changed" in out["error"]
@@ -126,7 +126,7 @@ def test_confirmed_program_starts_a_run_with_a_fixed_command(csrv, prog, monkeyp
     _, body, _ = add(c, kind="ffmpeg")
     seen = {}
 
-    def fake_start(conv, profile, only=None, upload=None):
+    def fake_start(conv, profile, only=None, upload=None, confirm_delete=False):
         seen["spec"] = converters.device_spec(conv)
         return "0" * 32
 
@@ -153,7 +153,7 @@ def test_not_a_program_is_refused(csrv, tmp_path):
         csrv.fake["path"] = str(path)
         assert c.req("POST", "/api/custom/choose", {})[0] == 400
     plain = tmp_path / "notes.txt"
-    plain.write_text("x")
+    plain.write_text("x", encoding="utf-8")
     plain.chmod(0o644)
     csrv.fake["path"] = str(plain)
     if os.name != "nt":
@@ -205,7 +205,7 @@ def test_remove(csrv):
 def test_tampered_settings_file_is_ignored(csrv):
     (csrv.data_dir / custom.SETTINGS).write_text(json.dumps({"converters": [
         {"id": "../x", "kind": "plain", "program": "/bin/sh", "name": "n", "sha256": "0", "size": 1},
-        {"id": "a" * 32, "kind": "shell", "program": "/bin/sh", "name": "n", "sha256": "0", "size": 1}, 7]}))
+        {"id": "a" * 32, "kind": "shell", "program": "/bin/sh", "name": "n", "sha256": "0", "size": 1}, 7]}), encoding="utf-8")
     assert csrv.custom.entries() == []
 
 

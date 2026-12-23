@@ -225,6 +225,10 @@ A suite file can hold the same settings in a `[null]` table next to the `[[devic
 
 Add `--null` to null each matched pair: file B is fitted to file A in offset (within 1 s) and level, and the residual is printed in dB relative to A. A residual at or below -60 dB reads as the same recording, differing by level or offset only; anything higher differs beyond that. Both files must have the same sample rate (the stereo channels are averaged for this test).
 
+Add `--plot DIR` to write plots as SVG files. One file or folder gives `loudness.svg`: the short-term loudness (EBU R128, 3 s) over time, with a dotted line at each track start. With `--against` you get `loudness-a.svg`, `loudness-b.svg` and `spectrum.svg`: the mean level of the matched tracks of both releases in third octaves from 20 Hz up, and the difference below it. The last band is 20 kHz, or 16 kHz for files at 44.1 kHz and for DSD, where the 20 kHz band would reach past half the rate. A constant difference means that one release is louder; a difference that changes with frequency means that the sound balance was changed. Levels are in dBFS relative to the rms of a full-scale sine. A DSD file can read about 6 dB lower than PCM made from the same master, because 0 dB SACD is -6.02 dBFS.
+
+A disc image is not read directly. For an SACD, extract the tracks to DSF first with your extractor, for example [pysacd](https://github.com/dsd-toolbox/pysacd), then run `dsd-measure dr` on the folder it made.
+
 A DSF file is decoded to 44.1 kHz with the built-in reference decoder and measured in 0 to 20 kHz, so ultrasonic noise does not enter the figures; the decoder, its filter and the level reference are printed. `--json FILE` also writes the figures. WAV, AIFF, FLAC, DSF and DFF are read; FLAC (8 to 24 bit) is decoded by dsd-measure itself, with the frame CRCs and the MD5 in the file checked; a DFF file is decoded like a DSF file.
 
 ## Read the report
@@ -315,7 +319,8 @@ Make the parent folder before the CI system restores `stimuli` into it, as above
 - **A test says "not run".** The reason is in the report. A tool that cannot make a file, or an import folder with a missing file, is reported and the other tests still run.
 - **Levels differ by 6.02 dB.** Some tools map WAV full scale to 0 dB SACD. Set `gain_db` on the device to undo it; the gain is recorded in the report.
 - **"unknown converter".** `quick` takes a preset (`ffmpeg`, `dsd2pcm`, `sox-dsd`) or any name with `--command`. A DSD file given to `quick` or on its own is answered with the `null` command for it.
-- **"... is not on PATH".** The program is not installed (for ffmpeg on Fedora: `sudo dnf install ffmpeg-free`), or give its full path in `--command`.
+- **"... is not on PATH".** The program is not installed (for ffmpeg on Fedora: `sudo dnf install ffmpeg-free`), or give its full path in `--command`. In the web page you can instead press **Add a converter ...** and pick the program with your computer's file chooser, with no terminal; see [Add a converter that is not in the list](web-ui.md#add-a-converter-that-is-not-in-the-list).
+- **The browser interface does not list my converter.** `dsd-measure ui` looks on `PATH` and then in the usual places (Homebrew and MacPorts on macOS, Program Files, winget, Scoop and Chocolatey on Windows); the page says "Not found" with an install hint for your system. A tool installed somewhere else: put its folder on `PATH` before you start the interface, or use the command line with `--command` and its full path. See [Web interface](web-ui.md).
 - **A 16-bit result.** "Not judged: output format": the tool wrote 16-bit PCM; see [output word length](#output-word-length).
 - **FLAC output.** Set `output_ext = "flac"` on a `cli` device; ffmpeg converts it for reading.
 

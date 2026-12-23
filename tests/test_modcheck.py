@@ -127,7 +127,7 @@ def _result(machine, out, inp="i"):
 def test_compare_hashes(tmp_path):
     for name, r in (("a", _result("x86_64", "h1")), ("b", _result("aarch64", "h1")), ("c", _result("aarch64", "h2")),
                     ("d", _result("aarch64", "h1", "other"))):
-        (tmp_path / f"{name}.json").write_text(json.dumps(r))
+        (tmp_path / f"{name}.json").write_text(json.dumps(r), encoding="utf-8")
     said = []
     assert mc.compare_hashes(tmp_path / "a.json", tmp_path / "b.json", said.append) is True
     assert mc.compare_hashes(tmp_path / "a.json", tmp_path / "c.json", said.append) is False
@@ -137,7 +137,7 @@ def test_compare_hashes(tmp_path):
 
 
 def test_the_documented_limits_are_the_ones_in_the_code():
-    text = DOC.read_text()
+    text = DOC.read_text(encoding="utf-8")
     for key, label, kind, lim, unit, _form, _rule in mc.LIMITS + mc.SELF_LIMITS:
         want = "must hold" if kind == "true" else f"{lim:g} {unit}"
         row = next((ln for ln in text.splitlines() if ln.startswith(f"| {label} |")), None)
@@ -163,9 +163,9 @@ def test_self_check_at_dsd64_reads_the_known_defects(tmp_path):
     rows = {v["key"]: v for v in r["verdict"]}
     assert not rows["noise_100k_dbfs"]["pass"] and rows["thdn_0_db"]["pass"]
     assert not set(mc.REFERENCE_SKIPS) & set(rows) and res["rows_not_measured"] == list(mc.REFERENCE_SKIPS)
-    saved = json.loads((tmp_path / "modcheck.json").read_text())
+    saved = json.loads((tmp_path / "modcheck.json").read_text(encoding="utf-8"))
     assert saved["rates"][0]["figures"]["thdn_0_db"] == F["thdn_0_db"]
-    assert "| THD+N, 1 kHz at 0 dB SACD | at most -130 dB |" in (tmp_path / "modcheck.md").read_text()
+    assert "| THD+N, 1 kHz at 0 dB SACD | at most -130 dB |" in (tmp_path / "modcheck.md").read_text(encoding="utf-8")
     assert set(mc.floor_from(tmp_path / "modcheck.json")) == {"2822400"}
 
 
@@ -193,7 +193,7 @@ def test_a_worse_or_random_or_wrong_modulator_is_caught(tmp_path, monkeypatch):
     bad = {v["key"] for v in res["rates"][0]["verdict"] if not v["pass"]}
     assert res["pass"] is False and {"noise_20k_dbfs", "dr_20k_db", "thdn_0_db"} <= bad and "deterministic" not in bad
     assert cli.main(["modcheck", "--command", STUB + " --random", "--rates", "64", "-o", str(tmp_path / "b")]) == 1
-    rb = json.loads((tmp_path / "b" / "modcheck.json").read_text())
+    rb = json.loads((tmp_path / "b" / "modcheck.json").read_text(encoding="utf-8"))
     assert rb["rates"][0]["figures"]["deterministic"] is False
     res = mc.run(STUB + " --wrong-rate", [5644800], out=tmp_path / "c", log=quiet)
     assert res["rates"][0]["errors"] and "2822400 Hz" in res["rates"][0]["errors"][0]

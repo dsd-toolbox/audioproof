@@ -19,10 +19,11 @@ one worker, in order.
 import multiprocessing as mp
 import os
 import signal
+import subprocess
 import time
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 
-from . import stimcache
+from . import cmdline, stimcache
 from .measure import Chain, finish_result, measure_device
 
 #: Tests that use the device delay (``Chain.latency``).
@@ -42,7 +43,7 @@ CGROUP_HEADROOM = 0.8
 def _cgroup_dirs(root=CGROUP_ROOT, proc="/proc/self/cgroup"):
     """This process's control group (version 2) and its parents, innermost first; empty when unknown."""
     try:
-        with open(proc) as f:
+        with open(proc, encoding="utf-8") as f:
             rel = next(line.strip().split("::", 1)[1] for line in f if line.startswith("0::"))
     except (OSError, StopIteration, IndexError):
         return []
@@ -52,7 +53,7 @@ def _cgroup_dirs(root=CGROUP_ROOT, proc="/proc/self/cgroup"):
 
 def _cgroup_value(folder, name):
     try:
-        with open(os.path.join(folder, name)) as f:
+        with open(os.path.join(folder, name), encoding="utf-8") as f:
             return f.read().split()
     except OSError:
         return []
@@ -99,7 +100,7 @@ MEMORY_GIB_DEFAULT = (1.6, 0.6)
 def available_gib():
     """Memory the system says is available (Linux), or None when it cannot be told."""
     try:
-        with open("/proc/meminfo") as f:
+        with open("/proc/meminfo", encoding="utf-8") as f:
             for line in f:
                 if line.startswith("MemAvailable:"):
                     return int(line.split()[1]) / 2**20
@@ -189,12 +190,16 @@ def _tests(spec, state, profile, in_rate, names, lat):
 def _stop(ex, grace=5.0):
     """Stop the workers of ``ex`` now. SIGTERM first: a worker then kills the tool it is running
     and removes its work folder (``_terminate``); whatever is still alive after ``grace`` seconds
-    is killed."""
+    is killed. Windows has no SIGTERM: a worker ends at once there and cannot stop its tool, so the
+    whole process tree of each worker is ended instead."""
     procs = list((getattr(ex, "_processes", None) or {}).values())
     ex.shutdown(wait=False, cancel_futures=True)
     for p in procs:
         if p.is_alive():
-            p.terminate()
+            if cmdline.is_windows():
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True, check=False)
+            else:
+                p.terminate()
     end = time.time() + grace
     for p in procs:
         p.join(max(0.0, end - time.time()))

@@ -41,6 +41,10 @@ class DsdFile:
             # a header cut short: the unpack finds fewer bytes than the format needs
             raise ValueError(f"{self.path.name}: truncated or corrupt header") from None
 
+    def close(self):
+        """Let go of the mapped file (Windows cannot delete a file that is still mapped); no reads after this."""
+        self._mm = None
+
     def _open_dsf(self):
         mm = self._mm
         fmt = _unpack("<4sQIIIIIIQI", mm, 28)

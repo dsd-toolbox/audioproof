@@ -21,7 +21,7 @@ def _fake_cc(tmp_path):
     cc = tmp_path / "fakecc"
     cc.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$FAKECC_LOG"\n'
                   'while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done\n'
-                  'echo core > "$out"\n')
+                  'echo core > "$out"\n', encoding="utf-8")
     cc.chmod(cc.stat().st_mode | stat.S_IXUSR)
     return cc
 
@@ -47,6 +47,6 @@ def test_a_prebuilt_build_names_the_core_by_its_tag_and_uses_the_core_flags(tmp_
     target = pre / f"dsm_{_core.tag(SRC, _core.CFLAGS)}.so"
     assert [p.name for p in pre.iterdir()] == [target.name]
     assert target.stat().st_mode & 0o777 == 0o755
-    args = (tmp_path / "cc.log").read_text().split()
+    args = (tmp_path / "cc.log").read_text(encoding="utf-8").split()
     assert args[:len(_core.CFLAGS)] == _core.CFLAGS
     assert args[-3:] == [str(SRC), "-o", str(target)]

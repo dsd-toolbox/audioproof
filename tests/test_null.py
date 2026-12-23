@@ -253,7 +253,7 @@ def test_reference_against_itself_and_through_a_command(dsd_source, tmp_path):
     script.write_text("import sys, numpy as np\nfrom dsd_measure.dsf import read_dsf\nfrom dsd_measure import decode, wavio\n"
                       "from dsd_measure.dsdstream import DsdFile\n"
                       "f = DsdFile(sys.argv[1])\n"
-                      "wavio.write_wav(sys.argv[2], np.array([decode.decode(f.bits(c, 0, f.samples).astype(float), f.rate, 352800) for c in range(f.channels)]), 352800, 'float32')\n")
+                      "wavio.write_wav(sys.argv[2], np.array([decode.decode(f.bits(c, 0, f.samples).astype(float), f.rate, 352800) for c in range(f.channels)]), 352800, 'float32')\n", encoding="utf-8")
     cmd = f"viacmd={__import__('sys').executable} {script} {{input}} {{output}}"
     r = run_null(dsd_source, ["reference@352800", "reference@352800", cmd, "swapped=dff: " + cmd.split("=", 1)[1]],
                  Options(trim_start=0.3, trim_end=0.3, diff_wav=True), tmp_path / "o", log=lambda *_: None)
@@ -423,7 +423,7 @@ def test_run_and_null_exit_the_same_way_for_an_alignment_that_cannot_be_trusted(
     from dsd_measure import cli
     _fake_null(monkeypatch, untrustworthy)
     suite = tmp_path / "s.toml"
-    suite.write_text('[suite]\nname = "x"\n[null]\nsource = "t.dsf"\ndevices = ["reference", "ffmpeg"]\n')
+    suite.write_text('[suite]\nname = "x"\n[null]\nsource = "t.dsf"\ndevices = ["reference", "ffmpeg"]\n', encoding="utf-8")
     assert cli.main(["run", str(suite), "--only", "null", "-o", str(tmp_path / "r")]) == status
     out = capsys.readouterr().out
     assert ("dev against reference could not be trusted" in out) == untrustworthy

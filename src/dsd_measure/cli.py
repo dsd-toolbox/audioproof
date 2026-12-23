@@ -101,6 +101,14 @@ def _main(argv=None):
     g.add_argument("--scale", type=float, default=1.0, help="multiply every repeatability by this (default 1)")
     g.add_argument("--json", dest="json_out", help="also write the comparison to this file")
 
+    ck = sub.add_parser("limits", help="measured mode: fail when a figure of one result is outside absolute limits",
+                        description="Judges one device report folder (or results.json) against a thresholds file (TOML: a preset "
+                                    "and/or [limits] with min, max or abs_max per figure). For codecs, resamplers and DSD/PCM "
+                                    "converters. Exit status 0: every limit holds; 1: a figure is outside its limit or not measured.")
+    ck.add_argument("results", help="device report folder (or results.json)")
+    ck.add_argument("--thresholds", required=True, help="thresholds file (TOML)")
+    ck.add_argument("--json", dest="json_out", help="also write the verdict to this file")
+
     st = sub.add_parser("stimuli", help="write or check the table of SHA-256 hashes of every test signal",
                         description="--write FILE makes every test signal of the quick profile and records the SHA-256 of each file and the "
                                     "versions it was made with. --check FILE makes them again and compares: PCM signals must be identical, "
@@ -202,6 +210,8 @@ def _main(argv=None):
                                                       "(tracks matched by title, then by position)")
     d.add_argument("--null", action="store_true", help="with --against: also null each matched pair after fitting offset and level")
     d.add_argument("--json", dest="json_out", help="also write the figures to this file")
+    d.add_argument("--plot", metavar="DIR", help="also write plots to DIR: loudness over time, and with --against the "
+                                                 "third-octave spectra of both releases")
 
     a = ap.parse_args(argv)
 
@@ -221,10 +231,10 @@ def _main(argv=None):
         from . import stimuli
         table = stimuli.collect(log=print)
         if a.write:
-            Path(a.write).write_text(stimuli.render(table, stimuli.environment()))
+            Path(a.write).write_text(stimuli.render(table, stimuli.environment()), encoding="utf-8")
             print(f"wrote {len(table)} hashes to {a.write}")
             return EXIT_OK
-        want, env = stimuli.parse(Path(a.check).read_text())
+        want, env = stimuli.parse(Path(a.check).read_text(encoding="utf-8"))
         print(f"table made with: {', '.join(f'{k} {v}' for k, v in env.items())}")
         print(f"this machine:    {', '.join(f'{k} {v}' for k, v in stimuli.environment().items())}")
         ok, lines = stimuli.verdict(stimuli.compare(want, table), a.strict_dsd)
@@ -268,17 +278,23 @@ def _main(argv=None):
             print(content.format_album_comparison(res))
             if a.null:
                 print(content.format_null_lines(res))
+            if a.plot:
+                from . import contentplot
+                print("plots: " + ", ".join(str(p) for p in contentplot.plot_pair(res, a.file, a.against, a.plot)))
         elif Path(a.file).is_dir():
             res = content.analyse_album(a.file)
             print(content.format_album_report(res))
         else:
             res = content.analyse(a.file)
             print(content.format_report(res))
+        if a.plot and not a.against:
+            from . import contentplot
+            print("plots: " + ", ".join(str(p) for p in contentplot.plot_one(a.file, a.plot)))
         if a.json_out:
-            Path(a.json_out).write_text(json.dumps(res, indent=1) + "\n")
+            Path(a.json_out).write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8")
     elif a.cmd == "init":
         from .run import EXAMPLE_SUITE
-        Path(a.path).write_text(EXAMPLE_SUITE)
+        Path(a.path).write_text(EXAMPLE_SUITE, encoding="utf-8")
         print(f"wrote {a.path}")
     elif a.cmd == "signals":
         from . import plan as pl
@@ -297,6 +313,13 @@ def _main(argv=None):
         if a.scale <= 0:
             raise UserError("--scale must be above 0")
         return EXIT_OK if gate.run(a.old, a.new, a.scale, a.json_out) else EXIT_TESTS_FAILED
+    elif a.cmd == "limits":
+        from . import thresholds
+        try:
+            ok = thresholds.run(a.results, a.thresholds, a.json_out)
+        except (FileNotFoundError, ValueError) as e:
+            raise UserError(str(e)) from None
+        return EXIT_OK if ok else EXIT_TESTS_FAILED
     elif a.cmd == "modcheck":
         from . import modcheck as mc
         if a.compare:

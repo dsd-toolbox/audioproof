@@ -35,3 +35,6 @@ tr.sec td{background:var(--card);font-weight:600}td.best{color:var(--best);font-
 .ptext{margin:.3rem 0}
 .fileplot{width:100%;max-width:100%;background:#fff;border:1px solid var(--line);border-radius:.4rem;margin-top:1rem}
 .note{font-size:.9rem;color:var(--muted);margin-top:.8rem}
+
+.intro,.ask{border:2px solid var(--accent);border-radius:.6rem;padding:.6rem 1rem;margin:1rem 0;background:var(--card)}
+.history input[type=text],#keep{font:inherit;padding:.4rem .5rem;border:1px solid var(--line);border-radius:.4rem;background:var(--bg);color:var(--fg)}

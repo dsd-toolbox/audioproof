@@ -31,27 +31,27 @@ def test_render_and_parse_round_trip():
 
 
 def test_the_committed_table_is_well_formed_and_covers_both_classes():
-    table, env = stimuli.parse((ROOT / "stimuli.sha256").read_text())
+    table, env = stimuli.parse((ROOT / "stimuli.sha256").read_text(encoding="utf-8"))
     assert len(table) > 50 and all(re.fullmatch(r"[0-9a-f]{64}", h) for h in table.values())
     assert {n.split("/")[0] for n in table} == {"A", "B"}
     assert {stimuli.kind_of(n) for n in table} == {"pcm", "dsd"} and env["dsd-measure"]
 
 
 def test_the_lock_pins_every_requirement_with_hashes():
-    text = (ROOT / "requirements.lock").read_text()
+    text = (ROOT / "requirements.lock").read_text(encoding="utf-8")
     reqs = [ln for ln in text.splitlines() if re.match(r"^[A-Za-z0-9_.-]+==", ln)]
     assert {"numpy", "scipy", "matplotlib"} <= {r.split("==")[0] for r in reqs}
     blocks = re.split(r"\n(?=[A-Za-z0-9_.-]+==)", text)[1:]
     assert all("--hash=sha256:" in b for b in blocks)
-    deps = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["dependencies"]
+    deps = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"]
     names = {re.match(r"[A-Za-z0-9_.-]+", d).group(0).lower() for d in deps}
     assert names <= {r.split("==")[0].lower() for r in reqs}
 
 
 def test_the_container_and_the_workflow_use_the_pins():
-    cf = (ROOT / "containers" / "dsd-measure" / "Containerfile").read_text()
+    cf = (ROOT / "containers" / "dsd-measure" / "Containerfile").read_text(encoding="utf-8")
     assert re.search(r"fedora@sha256:[0-9a-f]{64}", cf) and "--require-hashes -r requirements.lock" in cf
-    wf = (ROOT / ".github" / "workflows" / "stimuli.yml").read_text()
+    wf = (ROOT / ".github" / "workflows" / "stimuli.yml").read_text(encoding="utf-8")
     assert "--require-hashes" in wf and "stimuli --check stimuli.sha256" in wf and "-arm" not in wf  # no ARM cell until the ARM test machine exists
 
 

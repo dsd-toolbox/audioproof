@@ -37,7 +37,7 @@ out_rate = 44100
 
 
 def rss_bytes():
-    with open("/proc/self/statm") as f:
+    with open("/proc/self/statm", encoding="utf-8") as f:
         return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
 
 
@@ -57,7 +57,7 @@ def main(argv=None):
     rows = []
     try:
         suite = work / "suite.toml"
-        suite.write_text(SUITE.format(profile=a.profile))
+        suite.write_text(SUITE.format(profile=a.profile), encoding="utf-8")
         tracemalloc.start()
         for i in range(1, a.runs + 1):
             out = work / f"report{i}"
@@ -87,7 +87,7 @@ def main(argv=None):
             later[-1]["traced"] - later[0]["traced"] > 64 * 1024:
         fails.append("traced and resident memory rose on every run after the warm-up (steady climb of more than 64 KiB)")
     if a.json:
-        Path(a.json).write_text(json.dumps({"bounds": {"rss_mib": a.rss_mib, "heap_kib": a.heap_kib}, "runs": rows, "failures": fails}, indent=1))
+        Path(a.json).write_text(json.dumps({"bounds": {"rss_mib": a.rss_mib, "heap_kib": a.heap_kib}, "runs": rows, "failures": fails}, indent=1), encoding="utf-8")
     for f in fails:
         print("FAIL:", f)
     print("growth check:", "FAILED" if fails else "passed", f"({a.runs} runs, profile {a.profile})")

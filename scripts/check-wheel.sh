@@ -10,10 +10,10 @@ if [ -d "$tmp/venv/Scripts" ]; then vpy="$tmp/venv/Scripts/python.exe"; else vpy
 "$vpy" -m pip install -q "$wheel"
 cd "$tmp"  # not the source tree: the installed package is imported
 if [ "$(uname -s)" = Linux ]; then
-  # A PATH with python and the shell tools but no compiler. (On macOS and Windows the PATH is left alone: the
+  # A PATH with python and the shell tools (rm: the EXIT trap needs it) but no compiler. (On macOS and Windows the PATH is left alone: the
   # core must come from the wheel, which the check below proves, because a compiled core would sit in the cache.)
   mkdir "$tmp/bin"
-  for t in sh env; do ln -s "$(command -v $t)" "$tmp/bin/$t"; done
+  for t in sh env rm; do ln -s "$(command -v $t)" "$tmp/bin/$t"; done
   PATH="$tmp/bin"; export PATH
 fi
 XDG_CACHE_HOME="$tmp/cache" "$vpy" -I - <<'PY'

@@ -15,13 +15,29 @@ Your browser opens on a page at `http://127.0.0.1:<port>/`. If it does not, open
 
 `dsd-measure ui` listens on the loopback address only and refuses any other `--host`. Other computers on your network cannot reach it.
 
+## The first time
+
+The first time you open the page it explains in a few lines what dsd-measure does and does not tell you: the figures describe the converter, not how it sounds, and everything stays on your computer. Press **Got it** and it is not shown again; **Show the introduction again** at the bottom of the page brings it back.
+
 ## Three pages
 
 Choose one with the tabs at the top (arrow keys work too).
 
 ### Compare converters / encoders
 
-Measures a converter or encoder with dsd-measure's own test signals. Pick one from the list (the built-in reference decoder and modulator, plus FFmpeg, dsd2pcm and SoX when they are installed; they run with the same settings as `dsd-measure quick ffmpeg` and the like. A tool that cannot read the test files stops the run with the tool's own message), pick **Quick check** (minutes) or **Full analysis** (much longer) and press **Run measurement**. Progress is shown; **Cancel** stops the run. The report appears in the page, with **Save report (zip)**. Tick two earlier measurements and press **Compare the two selected** to see their figures side by side; the better figure in a row is marked, and a figure within 6 dB of the reference floor may be limited by the measurement. These figures are properties of the converter.
+Measures a converter or encoder with dsd-measure's own test signals. dsd-measure looks for FFmpeg, dsd2pcm and SoX on `PATH` first, then in the usual places: Homebrew (`/opt/homebrew`, `/usr/local`) and MacPorts (`/opt/local`) on macOS, which an app started from the Dock does not see on `PATH`; Program Files, winget, Scoop and Chocolatey on Windows. Next to each tool found the page shows its version and whether it read a one-second test DSF file (a build that did not is marked with a warning; the run is still allowed). A tool that is not found is listed under **Not found** with a short install hint for your system. Pick one from the list (the built-in reference decoder and modulator, plus FFmpeg, dsd2pcm and SoX when they are installed; they run with the same settings as `dsd-measure quick ffmpeg` and the like. A tool that cannot read the test files stops the run with the tool's own message), pick **Quick check** (minutes) or **Full analysis** (much longer) and press **Run measurement**. Under the choice the page says in words how long each takes (a quick check a few minutes, a full analysis often an hour or more). While it runs, the page says what is being measured in plain words, which test it is on and about how long is left; **Details** shows the program's own log. **Cancel** stops the run. If it does not finish, the page says why in a sentence and what to try. The report appears in the page, with **Save report (zip)** and **Open the report folder**, which shows the folder in your file manager. Tick two earlier measurements and press **Compare the two selected** to see their figures side by side; the better figure in a row is marked, and a figure within 6 dB of the reference floor may be limited by the measurement. These figures are properties of the converter.
+
+### Earlier measurements
+
+Every finished measurement is saved in **Earlier measurements**, newest first, until you delete it. For each one:
+
+- **Name** it (type a name, press **Save name**), for example "before the firmware update". A named result is never deleted to make room for a new one.
+- **View** shows its report again; **Open report folder** opens the folder on your computer.
+- **Run again** starts a new measurement with the same converter and profile (and the same tests, if the page was started with `--only`). The old result stays.
+- **Suite file used** shows, read only, the suite file the measurement ran with, the same text you could give to `dsd-measure run`. The page writes it for you; you never have to edit one.
+- **Delete** removes the result and its report from your computer, after asking.
+
+The page keeps up to 50 results by default. **Keep up to** lets you choose 10, 25, 50, 100 or 200. When that many are saved and you start another measurement, the page tells you which results would be deleted (the oldest ones you have not named) and asks first: delete them and start, keep more results and start, or do not start. Nothing is deleted before you agree. A measurement that did not finish, or was cancelled, is listed too, so you can delete it or run it again.
 
 ### Compare two files
 
@@ -60,7 +76,9 @@ The definitions are in the [design](design/webui.md).
 | What you see | What to do |
 |---|---|
 | "wrong or used link" or "open the link printed by dsd-measure ui" | Use the link in the terminal, not a saved bookmark: the link works once and changes at every start. Start `dsd-measure ui` again for a new one. |
-| "a measurement is already running" | One measurement runs at a time. Wait, or press Cancel. |
+| "Another measurement is still running" | One measurement runs at a time. Wait, or press Cancel. |
+| "Your saved results are full" | Choose what to do in the question that follows, or raise **Keep up to** under Earlier measurements. Nothing is deleted until you agree. |
+| "This computer has no file manager that dsd-measure can open" | Use **Save report (zip)** and open the zip yourself. |
 | "Not accepted: not a DSF or DFF file" | Only uncompressed DSF and DFF files work; DST-compressed DFF is not supported. |
 | "that program is gone or cannot be read" | The added program was moved or deleted. Remove it from the list and add it again. |
 | "no file chooser" when adding a converter | Use the command line with `--command`, or install Tk for Python (Linux: `zenity` also works). |

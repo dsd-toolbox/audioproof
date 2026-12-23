@@ -4,20 +4,27 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
-### Added
-
-- Web interface: **Add a converter ...** picks any converter program with the computer's own file chooser, without a terminal. The page never sees a path; the program is kept with its size and hash in an owner-only settings file, checked before every run, and a new or changed program asks for confirmation first (issue 2, guided front end G2).
-- Cross-platform web UI end-to-end tests (`tests/e2e/test_platform_a11y.py`, `.github/workflows/e2e.yml`): Linux (Chromium, Firefox, WebKit), macOS (WebKit, Chromium) and Windows (Chromium, Edge), including data-folder conventions, process-tree kill, axe-core checks, 200 % zoom and forced colours (guided front end G4).
-- macOS wheels (`wheels-macos.yml`), macOS installer package (`packaging/macos/`, `installer-macos.yml`) and Windows x64 per-user setup program (`packaging/windows/`, `installer-windows.yml`, removes the install folder from `PATH` on uninstall). All are unsigned and not yet published.
-- `crates/dsd-measure-core`: first part of a dependency-free Rust crate (`publish = false`): delta-sigma core, DSF I/O, typed error and progress/cancellation types. No PyO3 binding yet.
-
 ### Changed
 
-- README and docs reviewed against the last 48 hours of changes: updated platform/installer status, added class C where omitted, aligned `check`/`compare` file-type docs with `verbs.py` (WAV, DSF and DFF; AIFF and FLAC are handled by `dr`), and updated `docs/design.md`, `docs/design/webui.md`, `docs/design/guided-front-end.md` and `docs/release-test-plan.md`.
+- README and docs reviewed against the last 48 hours of changes: updated platform/installer status, added class C where omitted, aligned `check`/`compare` file-type docs with `verbs.py` (WAV, DSF and DFF; AIFF and FLAC are handled by `dr`), and updated `docs/design.md`, `docs/design/webui.md` and `docs/design/guided-front-end.md`.
+- Pull requests run the short checks: ruff, the fast tests on Python 3.11 and 3.14, the docs lint, a build of the C core and a one-minute reader fuzz. The full suite, sanitizers, platform wheels and ClusterFuzzLite run on the public main branch after merge, and nightly. [Continuous integration](docs/ci.md) says which check runs where, and where a new one goes.
+- Tone levels in `results.json` now use the same dBFS reference as noise, the rms of a full-scale sine (AES17): a -6.02 dBFS sine reads -6.02, where it read -9.03 before. This covers `fundamental_dbfs`, the multitone `tone_*_dbfs` and `residual_*_dbfs`, the J-Test `carrier_dbfs` and the linearity `measured_dbfs`; they are 3.01 dB higher than before, and an SNR from a tone level and a noise level now comes out right. Ratios (THD, THD+N, dynamic range, error figures) do not change. `metrics["analysis_version"]` is 3. The example results under `examples/` still show version 2 until they are regenerated (GitHub issue 16).
+
+### Added
+
+- `dsd-measure dr --plot DIR`: short-term loudness over time for a file or an album, and with `--against` the third-octave spectra of two releases and their difference. A disc image (`.iso`) now gets a message that says how to go on (GitHub issue 9).
+- `audio-verify run`: a bit-exact check of a FLAC decoder against the reference reader in the tree. It runs your command on a built-in corpus (every subframe kind, channel layout and 8/16/24-bit depth, written without an external encoder) and on any `.flac` files in a folder you name, then on a corruption sweep and seeded fuzzing. A mismatch names the file and the first differing sample; a crash or hang on damaged input fails. Exit status 0 pass, 1 finding, 2 could not run. FLAC only for now; refs #458, #456.
+- `dsd-measure limits RESULTS --thresholds FILE`: measured mode, pass/fail on absolute limits for one result, with presets for lossy codecs, resamplers and DSD/PCM converters ([options](docs/options.md#measured-limits)).
+- Web interface: **Add a converter ...** picks any converter program with the computer's own file chooser, without a terminal. The page never sees a path; the program is kept with its size and hash in an owner-only settings file, checked before every run, and a new or changed program asks for confirmation first (issue 2, guided front end G2).
+- `dsd-measure ui`: results you can keep. Name a saved measurement, delete it (after asking), run it again with the same settings, open its report folder, and read the suite file it used (read only). The limit of saved results is a visible choice (10 to 200, default 50); when it is full the page says which results would go and asks before deleting anything, and a named result is never deleted to make room. Plain-language step names, progress with time left in words, error messages that say what to try, and a first-run introduction. Browser tests for each. Part of the guided front end (milestone G5 of the guided front end plan); refs #4, #126.
 
 ### Fixed
 
-- AIFF reader (`src/dsd_measure/aiffio.py`) rejects out-of-range sample rates (exponent `0x7FFF`, overflow, or above `2**24` Hz) with `ValueError`, and `scripts/fuzz_readers.py` now fuzzes the AIFF reader as well as DSF, DSDIFF and WAV.
+- Windows: `dsd-measure null`, `dsd-measure modcheck` and `audio-verify` start a converter named by its full path. Their command was split with the POSIX rules, which drop every backslash; they now use the same rules as `run` and `quick`.
+- Windows: `audio-verify` counts a decoder that ends with a Windows error status (an access violation, for example) as a crash. On damaged input it was counted as a plain refusal, so a crashing decoder could pass.
+- `--plan` shows a command that has other braces than `{input}` and `{output}` (an `awk` program, for example) instead of stopping with an error.
+- Windows: stopping a parallel run (Ctrl-C, or an error) also ends the converters it had started. They ran on until they finished by themselves.
+- The Windows setup program shows both licences, MIT and Apache-2.0.
 
 ## 0.1.4 - 2026-12-18
 

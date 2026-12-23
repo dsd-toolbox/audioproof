@@ -163,7 +163,7 @@ def test_check_file_is_the_content_analysis(tmp_path, monkeypatch, capsys):
     assert cli.main(["dr", f]) == 0
     assert capsys.readouterr().out in out  # the figures `dr` prints
     assert cli.main(["check", f, "-o", "figs"]) == 0
-    saved = json.loads((tmp_path / "figs" / "content.json").read_text())
+    saved = json.loads((tmp_path / "figs" / "content.json").read_text(encoding="utf-8"))
     assert saved["files"][0]["file"] == "a.wav" and saved["files"][0]["integrated_lufs"] == pytest.approx(-23.01, abs=0.1)
 
 
@@ -244,7 +244,7 @@ def test_compare_files_puts_their_figures_side_by_side(tmp_path, monkeypatch, ca
     row = next(line for line in out.splitlines() if line.strip().startswith("integrated loudness") and "(" in line)
     assert re.search(r"\((-5\.9|-6\.0)\d\)", row), row
     assert "not of a converter" in out
-    saved = json.loads((tmp_path / "figs" / "content.json").read_text())
+    saved = json.loads((tmp_path / "figs" / "content.json").read_text(encoding="utf-8"))
     assert [f["file"] for f in saved["files"]] == ["a.wav", "b.wav"]
 
 

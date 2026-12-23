@@ -22,11 +22,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest", "ruff", "pyyaml"]
+dev = ["pytest", "pytest-xdist", "ruff", "pyyaml"]
 e2e = ["pytest", "playwright", "axe-playwright-python"]
 
 [project.scripts]
 dsd-measure = "dsd_measure.cli:main"
+audio-verify = "dsd_measure.audio_verify.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -40,7 +41,10 @@ src = ["src", "tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["slow: runs the measurement suite on the reference chain (minutes); skipped with -m \"not slow\""]
+markers = [
+  "slow: runs the measurement suite on the reference chain (minutes); skipped with -m \"not slow\"",
+  "serial: timing, process-pool or memory test that must not share the machine with other tests; scripts/pytest_shard.py runs it alone, after the parallel pass",
+]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B"]
