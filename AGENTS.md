@@ -15,7 +15,7 @@ Use the release build: the tests analyse minutes of DSD, and the memory tests me
 
 ## The recorded reference
 
-The files in `crates/dsd-measure/tests/data` and `crates/dsd-signal/tests/data` are results of the Python version. Its source and the scripts that recorded them are on the branch `archive/python`. The comparison is in `tests/parity_quick.rs`. A figure that moves needs a reason: never widen a tolerance to make a test pass.
+The files in `crates/dsd-measure/tests/data` and `crates/dsd-signal/tests/data` are results of the Python version. Its source and the scripts that recorded them are in the history of this repository, at commit `9bf11baa8789`. The comparison is in `tests/parity_quick.rs`. A figure that moves needs a reason: never widen a tolerance to make a test pass.
 
 ## Public text
 
