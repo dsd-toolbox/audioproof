@@ -27,6 +27,6 @@ Test files come only from sources whose licence lets us redistribute or fetch th
 ## See also
 
 - [audio-verify](README.md)
-- [Results](results.md)
+- [Security policy](../../SECURITY.md)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

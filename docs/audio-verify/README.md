@@ -30,7 +30,7 @@ A mismatch names the channel and the first sample that differs. Look at the samp
 
 ## How the check was checked
 
-The reference reader is written from the format description (RFC 9639). `flac` 1.5.0 passes all 811 cases of a run with eight more files made by ffmpeg and flac. The tests plant one wrong sample, a crash, a hang and a refused file, and each is found.
+The reference reader is written from the format description (RFC 9639). The official FLAC program, version 1.5.0, passes all 811 cases of a run with eight more files made by ffmpeg and that program. The tests plant one wrong sample, a crash, a hang and a refused file, and each is found.
 
 FLAC is the only codec so far. Lossy codecs and resamplers within measured limits are planned.
 
