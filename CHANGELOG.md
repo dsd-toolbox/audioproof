@@ -16,6 +16,13 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - Web interface: **Add a converter ...** picks any converter program with the computer's own file chooser, without a terminal. The page never sees a path; the program is kept with its size and hash in an owner-only settings file, checked before every run, and a new or changed program asks for confirmation first (issue 2, guided front end G2).
 - `dsd-measure ui`: results you can keep. Name a saved measurement, delete it (after asking), run it again with the same settings, open its report folder, and read the suite file it used (read only). The limit of saved results is a visible choice (10 to 200, default 50); when it is full the page says which results would go and asks before deleting anything, and a named result is never deleted to make room. Plain-language step names, progress with time left in words, error messages that say what to try, and a first-run introduction. Browser tests for each. Part of the guided front end (milestone G5 of the guided front end plan); refs #4, #126.
 
+### Fixed
+
+- Windows: `dsd-measure null`, `dsd-measure modcheck` and `audio-verify` start a converter named by its full path. Their command was split with the POSIX rules, which drop every backslash; they now use the same rules as `run` and `quick`.
+- Windows: `audio-verify` counts a decoder that ends with a Windows error status (an access violation, for example) as a crash. On damaged input it was counted as a plain refusal, so a crashing decoder could pass.
+- `--plan` shows a command that has other braces than `{input}` and `{output}` (an `awk` program, for example) instead of stopping with an error.
+- The Windows setup program shows both licences, MIT and Apache-2.0.
+
 ## 0.1.4 - 2026-12-18
 
 This release carries the first parts of two larger requests: GitHub issue 9 (content analysis with `dr`) and GitHub issue 2 (the guided front end). Both stay open for the parts that follow.
