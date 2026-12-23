@@ -1,18 +1,20 @@
 # Code scanning with CodeQL (security-extended queries): semantic security analysis of the code
 # and of the workflows themselves. The steps are shared by all repositories of the organisation.
 # Keep GitHub's default setup off: it disables this workflow and refuses its results.
+# Runs on pull requests, on a release tag, nightly and by hand, not on a push of main. A pull request is
+# compared with the result of main, and the nightly run keeps that at most about a day old.
 name: codeql
 
 on:
   pull_request:
   push:
-    branches: [main]
+    tags: ["v*"]
   schedule:
-    - cron: "23 5 * * 2"  # weekly, picks up new queries without a code change
+    - cron: "23 5 * * *"  # nightly, also picks up new queries without a code change
   workflow_dispatch:
 
 concurrency:
-  # The newest run of a pull request replaces the older one; runs on main and weekly runs finish.
+  # The newest run of a pull request replaces the older one; tag, nightly and manual runs finish.
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 

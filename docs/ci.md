@@ -43,6 +43,8 @@ The nightly run uses the full test suite on ARM, macOS and Windows, and ClusterF
 
 Valgrind stays on the release candidate gate. So do the soak, the extra release checks and the installers that are built for a tag. The macOS wheel artifacts for a release tag stay on the `wheels-macos` workflow. The `stimuli` workflow (same test signals on Linux and macOS) stays on a tag, nightly and by hand.
 
+CodeQL (the `codeql` workflow) scans the code and the workflows on a GitHub pull request, on a release tag, nightly and by hand. It does not run on a push of main: a pull request is compared with the last result of main, and the nightly run keeps that at most about a day old.
+
 ## What the times were
 
 The pull-request workflow used to start 7 jobs: four Python versions, a gate self-test, the workflow audit and the docs lint. Across 20 successful pull-request runs the wall time median was 21 minutes. In the last 50 runs the finished copies of that workflow took 18 to 22 minutes, each with those 7 jobs. (The last 50 runs also include short text and approval checks, and a release candidate that is a separate workflow.)
