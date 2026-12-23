@@ -6,13 +6,9 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
-  - package-ecosystem: pip
+  - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
-    # numpy and scipy are pinned to the versions the reference bitstream depends on (docs/reproduce.md): bump by hand.
-    ignore:
-      - dependency-name: numpy
-      - dependency-name: scipy

@@ -2,16 +2,16 @@
 
 # Release
 
-How a dsd-measure release is made and checked. The [release test plan](release-test-plan.md) is the gate: every row passes on the exact commit that is tagged, and the tag comes after it.
+How a dsd-measure release is made and checked.
 
 ## Before the tag
 
-1. Run the whole [release test plan](release-test-plan.md) on the commit to be released and record the results.
-2. Check that the version in `pyproject.toml`, `dsd-measure --version` and the top section of [the changelog](../CHANGELOG.md) are the same.
-3. Run the checks that only run on a release tag or by hand, on the commit to be tagged, and confirm every job is green: dispatch `installer-macos` (both jobs, arm64 and x86-64), `installer-windows` and `wheels-macos` by hand on that commit. The pull request checks do not run them. A run of `installer-macos` that started by itself on main counts when it ran on that commit.
-4. Tag that commit with an annotated tag, `v` plus the version.
-5. Set the pin of the gate action to the commit of the tag. Print it with `git ls-remote https://github.com/dsd-toolbox/dsd-measure 'refs/tags/v0.1.3^{}'` (the tag of the release, with `^{}`), put the 40 hex digits in `examples/ci/gate.yml` and in the workflow of [docs/ci-gate.md](ci-gate.md) (the two must stay equal; `tests/test_ci_gate.py` checks it), and merge that as a docs-only change. A commit cannot contain its own SHA, so the pin always names a release that already exists.
-6. Regenerate the facts regions (`docs_facts.py generate`, then `docs_facts.py check`; see the [release test plan](release-test-plan.md#docs-checks)). The install lines in `README.md` and `docs/install.md` name the latest published release; they say `v0.1.2` between the version bump and the tag of 0.1.3, and that is expected.
+The first Rust release still needs its release gate; no tag is made before it exists. It has to cover:
+
+1. Every check of [continuous integration](ci.md) on the exact commit, on Linux, Windows and macOS.
+2. The full profile against the recorded reference results, for class A, B and C.
+3. The limits for binary size, peak memory, number of dependencies and run time.
+4. The same version in `Cargo.toml`, `dsd-measure --version` and the top section of [the changelog](../CHANGELOG.md).
 
 <!-- docs-audit:begin -->
 ## After the release: run the docs audit
@@ -27,7 +27,6 @@ Every project also runs this audit each month (the `docs-monthly` workflow in th
 
 ## See also
 
-- [Release test plan](release-test-plan.md): the checks that gate the tag.
 - [Contributing](../CONTRIBUTING.md)
 - [Changelog](../CHANGELOG.md)
 

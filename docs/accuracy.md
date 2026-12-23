@@ -4,6 +4,8 @@
 
 How the numbers of dsd-measure are checked, how well they agree with signals whose answer is known, with a second analyser written separately and with other tools, and where they are known to stop being exact. Everything here can be re-run: `scripts/validate.sh` makes every table on this page.
 
+> The figures, commands and file names on this page belong to the Python version 0.1.x, which was the reference for the Rust version. The Rust version is held against its recorded results ([tests](../crates/dsd-measure/tests/parity_quick.rs)). The files it names are in the history of this repository, at commit `9bf11baa8789`.
+
 ## Contents
 
 - [The claim in one table](#the-claim-in-one-table)
@@ -16,7 +18,7 @@ How the numbers of dsd-measure are checked, how well they agree with signals who
 - [Repeatability](#repeatability)
 - [Known limits](#known-limits)
 - [What the validation found](#what-the-validation-found)
-- [Re-run it](#re-run-it)
+- [Re-run it](#run-it-again)
 
 ## The claim in one table
 
@@ -99,7 +101,6 @@ Worst error is the largest absolute difference between the analyser and the know
 | ultrasonic density, dBFS/Hz | 2 | 0.0200 | 0.1 |  |  |  |
 | ultrasonic integrated 40-96 kHz, dBFS | 1 | 0.0000 | 0.1 |  |  |  |
 | ultrasonic peak 1/3-octave centre, Hz | 1 | 4431 | 4431 (1/3 octave) |  |  |  |
-
 
 Things this table does not say in one line:
 
@@ -253,7 +254,7 @@ It was measured on the quick suite of the reference chain (DSD64, class A at 44.
 
 These figures are for one set of coefficients. The range over other last bits is wider; see [the last bits of the design](#the-last-bits-of-the-design).
 
-"Allowed between two runs" is three standard deviations of a difference (3 x 1.414 x the larger standard deviation of the two interpolators below), rounded up; the [release gate](options.md#release-gate) uses these values. The figures of the reference chain are the worst case, because they are all noise: a converter that is clear of the floor repeats better. A decoder (class A) that is deterministic gets the identical bitstream in both runs, so its own figures repeat exactly; the spread then matters only between versions of dsd-measure. The multitone range and the alias image are read from single bins, which is why they spread most. The decoder alone has no modulator in front of it and reads the same in every run.
+"Allowed between two runs" is three standard deviations of a difference (3 x 1.414 x the larger standard deviation of the two interpolators below), rounded up; the release gate uses these values. The figures of the reference chain are the worst case, because they are all noise: a converter that is clear of the floor repeats better. A decoder (class A) that is deterministic gets the identical bitstream in both runs, so its own figures repeat exactly; the spread then matters only between versions of dsd-measure. The multitone range and the alias image are read from single bins, which is why they spread most. The decoder alone has no modulator in front of it and reads the same in every run.
 
 The multitone range of the 0.1.1 reference chain was published as 150.7 dB. With 12 seeds the same 0.1.1 chain reads 151.0 to 153.7 dB (mean 152.4 dB): 150.7 dB was one draw from the low end, and a tolerance of 1 dB around it was narrower than the figure repeats.
 
@@ -263,7 +264,7 @@ The ensemble above changes only the input. There is a second cause of spread, an
 
 **Until 0.1.4 every machine computed the coefficients itself.** Machines did not agree on them. On x86-64 and on aarch64 the complex dot product behind `numpy.poly` adds its terms in another order. For the design used at 0 dB SACD at DSD64 that changes one numerator coefficient by 2 units in the last place, and THD reads -161.3 to -161.9 dB instead of -163.4 to -164.2 dB. (Compared bit by bit with NumPy 2.5.5 and SciPy 1.18.1; the aarch64 side was computed under emulation and agrees with the -161.3 dB that an ARM board had read.) On x86-64 without AVX2 and FMA only the denominator changes, and no figure moves.
 
-**Since 0.1.5 the coefficients are stored** in `src/dsd_measure/data/ntf.json` and every machine uses them. They are the numbers that x86-64 computes with the NumPy and SciPy versions of `requirements.lock`, written once by `scripts/make-ntf.py`. They were taken because every published figure was made with them, not for their results. On most rows of the table below they do read better than the middle of the range, so the range is the honest statement. The SHA-256 of the file starts with `dd0de56a75496d0c`, and a test holds it.
+**The coefficients are stored** in `crates/dsd-measure/data/ntf.json` and every machine uses them. They are the numbers that x86-64 computes with the NumPy and SciPy versions of `requirements.lock`, written once by `scripts/make-ntf.py`. They were taken because every published figure was made with them, not for their results. On most rows of the table below they do read better than the middle of the range, so the range is the honest statement. The SHA-256 of the file starts with `dd0de56a75496d0c`, and a test holds it.
 
 **The reference chain version is 3 since then.** Reports name it. Storing the coefficients moves no figure on x86-64. On ARM it does: do not compare a version 2 result made on ARM with a version 3 result by a figure near the reference floor.
 
@@ -365,26 +366,17 @@ Measurement faults from the separate internal review of 0.1.0, fixed in 0.1.1 (e
 
 Instrument properties found and now documented: the window's far-sidelobe floor for non-coherent tones, the +-13.5 Hz notch around the tone (the reference chain has -133 dBFS there), the rectangular-window leak that also fooled the unwindowed sine fit, the CCIF and SMPTE reference conventions, and the dynamic range being referred to 0 dB SACD.
 
-Not fixed in 0.1.1, listed in the [roadmap](roadmap.md): the stability flag misses a bounded but broken loop, the "density at 50 kHz" row is a third-octave mean, and the nits of the second review.
+Not fixed in 0.1.1, listed in the [roadmap](roadmap.md): the stability flag misses a bounded but broken loop, and the nits of the second review.
 
 No fault was found in the level, THD+N, SINAD, noise, dynamic range, A-weighting, IMD, crosstalk, response, group delay, impulse or step analysers: they agree with the known answers and with the second analyser within the tolerances above.
 
-## Re-run it
+## Run it again
 
-<!-- docs-run: skip="full validation, about 20 minutes and rootless Podman with the pinned reference containers" -->
-```sh
-pip install -e '.[dev]'
-make check                    # the fast subset: known answers and regressions, about 2 minutes
-tools/reftool.sh build         # the pinned SoX and ffmpeg containers (rootless Podman)
-scripts/validate.sh all --out validation   # everything on this page, about 20 minutes
-```
-
-`validate.sh` writes `validation/validation.md` (the tables above) and `validation.json`; with no containers it skips the SoX, ffmpeg and published-condition parts and says so. The separately written analyser is `tests/refanalyser.py`; the cases are in `tests/accuracy_cases.py`.
+These figures come from the Python version and its containers, and nothing runs them any more. `cargo test --release --workspace --locked` holds the Rust version against the recorded results and against calculated values. The old validation scripts are at commit `9bf11baa8789`.
 
 ## See also
 
 - [Measurement footprint](footprint.md)
-- [Design](design.md)
 - [Reference tools](reference-tools.md)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

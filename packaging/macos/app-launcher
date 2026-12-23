@@ -1,3 +1,0 @@
-#!/bin/sh
-# Executable of dsd-measure.app: opens the browser UI (local only). Closing the app ends the server.
-exec /usr/local/lib/dsd-measure/dsd-measure ui

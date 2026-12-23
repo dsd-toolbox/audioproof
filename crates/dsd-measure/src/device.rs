@@ -1,0 +1,921 @@
+//! Device layer: class A (DSD in, PCM out), class B (PCM in, DSD out), and class C (DSD in, DSD out).
+//! DSD streams are held on disk in temporary DSF files and decoded a piece at a time so memory does
+//! not grow with the DSD rate or record length.
+
+use crate::control::Control;
+use crate::decode::decode_stream;
+use crate::dsd::{DsdFile, Kind};
+use crate::encodefile::encode_to_file;
+use crate::error::{Error, Result};
+use crate::modulator::EncodeInfo;
+use crate::outformat::{self, AudioFormat};
+use crate::pcm::PcmStream;
+use crate::wav::{write_wav, Subtype};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Mutex;
+
+/// Converter class under test.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceClass {
+    /// DSD in, PCM out.
+    A,
+    /// PCM in, DSD out.
+    B,
+    /// DSD in, DSD out (rate conversion; analysed via the reference decoder like class A).
+    C,
+}
+
+impl DeviceClass {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DeviceClass::A => "A",
+            DeviceClass::B => "B",
+            DeviceClass::C => "C",
+        }
+    }
+    /// True when the measurement feeds DSD into the device (class A or C).
+    pub fn is_dsd_in(self) -> bool {
+        matches!(self, DeviceClass::A | DeviceClass::C)
+    }
+}
+
+/// Command presets for known CLI decoders.
+pub const PRESETS: [(&str, &str); 3] = [
+    (
+        "ffmpeg",
+        "ffmpeg -v error -y -i {input} -c:a pcm_f32le {output}",
+    ),
+    ("dsd2pcm", "dsd2pcm {input} {output}"),
+    (
+        "sox-dsd",
+        "sox {input} -b 32 -e floating-point {output} rate -v 352800",
+    ),
+];
+
+pub fn preset_command(name: &str) -> Option<&'static str> {
+    PRESETS.iter().find(|(k, _)| *k == name).map(|(_, v)| *v)
+}
+
+/// Bits read from a file and handed to the decoder at a time.
+pub const READ_PIECE: usize = 1 << 22;
+/// The reference modulator clips its input at the 71.43 % peak level, plus a hair for the test signal.
+pub const PEAK_LIMIT: f64 = 0.7143 * 1.0005;
+
+/// A private temporary directory, removed with the value: a new one with a random name that only this user can enter.
+pub struct Work {
+    dir: tempfile::TempDir,
+    n: usize,
+}
+
+/// A new directory in `base`, never one that is already there: a converter's files must not go through a folder or a
+/// link that another user of the machine prepared. `random` is the number of random characters after `prefix`.
+fn private_dir(base: &Path, prefix: &str, random: usize) -> std::io::Result<tempfile::TempDir> {
+    let mut b = tempfile::Builder::new();
+    b.prefix(prefix).rand_bytes(random);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        b.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    b.tempdir_in(base)
+}
+
+impl Work {
+    pub fn new(base: Option<&Path>) -> Result<Self> {
+        let b = base
+            .map(|p| p.to_path_buf())
+            .unwrap_or_else(std::env::temp_dir);
+        std::fs::create_dir_all(&b)?; // a base the user named; the folder in it is always new
+        Ok(Work {
+            dir: private_dir(&b, "dsd-measure-", 12)?,
+            n: 0,
+        })
+    }
+    pub fn path(&mut self, name: &str) -> PathBuf {
+        self.n += 1;
+        self.dir.path().join(format!("{}-{name}", self.n))
+    }
+}
+
+/// What a class B device wrote: one or more DSD files that together hold every channel.
+pub struct DsdOut {
+    files: Vec<DsdFile>,
+    /// (file, channel in that file) per output channel
+    map: Vec<(usize, usize)>,
+    pub rate: u32,
+    pub log: Vec<(String, String)>,
+}
+
+impl Drop for DsdOut {
+    fn drop(&mut self) {
+        for f in &self.files {
+            let _ = std::fs::remove_file(&f.path);
+        }
+    }
+}
+
+impl DsdOut {
+    pub fn from_one(f: DsdFile) -> Self {
+        let map = (0..f.channels).map(|c| (0, c)).collect();
+        let rate = f.rate;
+        DsdOut {
+            files: vec![f],
+            map,
+            rate,
+            log: vec![],
+        }
+    }
+    pub fn from_mono(files: Vec<DsdFile>) -> Self {
+        let rate = files[0].rate;
+        let map = (0..files.len()).map(|i| (i, 0)).collect();
+        DsdOut {
+            files,
+            map,
+            rate,
+            log: vec![],
+        }
+    }
+    pub fn channels(&self) -> usize {
+        self.map.len()
+    }
+    /// Samples (bits) per channel.
+    pub fn samples(&self) -> usize {
+        self.files[0].samples
+    }
+    /// Bits `start..stop` of channel `ch` (+1 / -1; outside the file reads 0).
+    pub fn bits(&self, ch: usize, start: usize, stop: usize) -> Result<Vec<i8>> {
+        let (f, c) = self.map[ch];
+        self.files[f].bits(c, start, stop)
+    }
+    /// Feed bits `start..stop` of channel `ch` to `each` in pieces of [`READ_PIECE`].
+    pub fn for_each_piece(
+        &self,
+        ch: usize,
+        start: usize,
+        stop: usize,
+        ctl: &dyn Control,
+        mut each: impl FnMut(&[i8]),
+    ) -> Result<()> {
+        let mut s = start;
+        while s < stop {
+            if ctl.cancelled() {
+                return Err(Error::Cancelled);
+            }
+            let e = (s + READ_PIECE).min(stop);
+            each(&self.bits(ch, s, e)?);
+            s = e;
+        }
+        Ok(())
+    }
+    /// The reference decoder over bits `start..stop` of channel `ch`, handing the PCM to `each` a piece at a time.
+    #[allow(clippy::too_many_arguments)] // mirrors the reference signature
+    pub fn decode_each(
+        &self,
+        ch: usize,
+        start: usize,
+        stop: usize,
+        out_rate: u32,
+        passband: f64,
+        ctl: &dyn Control,
+        mut each: impl FnMut(&[f64]),
+    ) -> Result<()> {
+        let err: std::cell::RefCell<Option<Error>> = std::cell::RefCell::new(None);
+        let n = stop - start;
+        let pieces = (start..stop).step_by(READ_PIECE).map(|s| {
+            let e = (s + READ_PIECE).min(stop);
+            if err.borrow().is_some() {
+                return vec![0i8; e - s];
+            }
+            let r = if ctl.cancelled() {
+                Err(Error::Cancelled)
+            } else {
+                self.bits(ch, s, e)
+            };
+            r.unwrap_or_else(|x| {
+                *err.borrow_mut() = Some(x);
+                vec![0i8; e - s]
+            })
+        });
+        for p in decode_stream(pieces, n, self.rate, out_rate, passband)? {
+            each(&p);
+        }
+        match err.into_inner() {
+            Some(e) => Err(e),
+            None => Ok(()),
+        }
+    }
+    /// The reference decoder over bits `start..stop` of channel `ch`, whole record in memory as PCM.
+    pub fn decode_range(
+        &self,
+        ch: usize,
+        start: usize,
+        stop: usize,
+        out_rate: u32,
+        passband: f64,
+        ctl: &dyn Control,
+    ) -> Result<Vec<f64>> {
+        let mut y = vec![];
+        self.decode_each(ch, start, stop, out_rate, passband, ctl, |p| {
+            y.extend_from_slice(p)
+        })?;
+        Ok(y)
+    }
+    /// Decode and keep only the given output ranges `(from, to, keep_last)`: the last `keep_last` samples of `from..to`.
+    pub fn decode_segments(
+        &self,
+        ch: usize,
+        out_rate: u32,
+        passband: f64,
+        segs: &[(usize, usize, usize)],
+        ctl: &dyn Control,
+    ) -> Result<Vec<Vec<f64>>> {
+        let mut out: Vec<Vec<f64>> = segs.iter().map(|_| vec![]).collect();
+        let mut pos = 0usize;
+        self.decode_each(ch, 0, self.samples(), out_rate, passband, ctl, |p| {
+            let (p0, p1) = (pos, pos + p.len());
+            for (i, &(a, b, k)) in segs.iter().enumerate() {
+                let keep_from = b.saturating_sub(k).max(a);
+                let (lo, hi) = (keep_from.max(p0), b.min(p1));
+                if lo < hi {
+                    out[i].extend_from_slice(&p[lo - p0..hi - p0]);
+                }
+            }
+            pos = p1;
+        })?;
+        Ok(out)
+    }
+    pub fn decode(
+        &self,
+        ch: usize,
+        out_rate: u32,
+        passband: f64,
+        ctl: &dyn Control,
+    ) -> Result<Vec<f64>> {
+        self.decode_range(ch, 0, self.samples(), out_rate, passband, ctl)
+    }
+    /// Write the DSD stream to a single DSF or DFF file at `path`.
+    pub fn write_to(&self, path: &Path, kind: Kind, ctl: &dyn Control) -> Result<()> {
+        let mut w =
+            crate::dsd::DsdWriter::create(path, kind, self.channels(), self.rate, self.samples())?;
+        let (mut s, total) = (0usize, self.samples());
+        while s < total {
+            if ctl.cancelled() {
+                return Err(Error::Cancelled);
+            }
+            let e = (s + READ_PIECE).min(total);
+            let mut chs = Vec::with_capacity(self.channels());
+            for c in 0..self.channels() {
+                chs.push(self.bits(c, s, e)?);
+            }
+            let refs: Vec<&[i8]> = chs.iter().map(|v| v.as_slice()).collect();
+            w.write(&refs)?;
+            s = e;
+        }
+        w.finish()
+    }
+}
+
+/// A converter under test (class A, B, or C).
+pub trait Device: Sync {
+    fn name(&self) -> &str;
+    fn dsd_rate(&self) -> u32;
+    fn klass(&self) -> DeviceClass {
+        DeviceClass::B
+    }
+    fn gain_db(&self) -> f64 {
+        0.0
+    }
+    /// Class C target output DSD rate.
+    fn target_rate(&self) -> Option<u32> {
+        None
+    }
+    /// Extra DSD rates for the rate table.
+    fn extra_rates(&self) -> &[u32] {
+        &[]
+    }
+    /// Most recently recorded output PCM format (class A).
+    fn output_format(&self) -> Option<AudioFormat> {
+        None
+    }
+    /// Class B: convert `x[channel][sample]` at `fs` to DSD files under `work`.
+    fn pcm_to_dsd(
+        &self,
+        _x: &[Vec<f64>],
+        _fs: u32,
+        _tag: &str,
+        _work: &mut Work,
+        _ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        Err(Error::Invalid(format!(
+            "{} is not a class B device",
+            self.name()
+        )))
+    }
+    /// Class A: convert DSD to PCM `(y[channel], out_rate)`.
+    fn dsd_to_pcm(
+        &self,
+        _dsd: &DsdOut,
+        _tag: &str,
+        _work: &mut Work,
+        _ctl: &dyn Control,
+    ) -> Result<(Vec<Vec<f64>>, u32)> {
+        Err(Error::Invalid(format!(
+            "{} is not a class A device",
+            self.name()
+        )))
+    }
+    /// Class C: convert DSD to DSD at `target_rate`.
+    fn dsd_to_dsd(
+        &self,
+        _dsd: &DsdOut,
+        _tag: &str,
+        _work: &mut Work,
+        _ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        Err(Error::Invalid(format!(
+            "{} is not a class C device",
+            self.name()
+        )))
+    }
+    /// Class C: reference converter for `rate_null` (decode to 352.8 kHz, modulate to `target_rate`).
+    fn reference_convert(
+        &self,
+        dsd: &DsdOut,
+        target_rate: u32,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        reference_rate_convert(dsd, target_rate, work, ctl)
+    }
+}
+
+/// Reference class C conversion: decode each channel to 352.8 kHz PCM, then modulate to `target_rate`.
+pub fn reference_rate_convert(
+    dsd: &DsdOut,
+    target_rate: u32,
+    work: &mut Work,
+    ctl: &dyn Control,
+) -> Result<DsdOut> {
+    let mid_rate = 352_800u32;
+    let mut files = Vec::with_capacity(dsd.channels());
+    for c in 0..dsd.channels() {
+        let pcm = dsd.decode(c, mid_rate, 20000.0, ctl)?;
+        let n = pcm.len();
+        let path = work.path(&format!("refconv-{c}.dsf"));
+        let chunk = 1 << 16;
+        let src = || -> Box<dyn Iterator<Item = Vec<f64>> + '_> {
+            Box::new(
+                pcm.chunks(chunk)
+                    .map(|p| p.iter().map(|v| v.clamp(-PEAK_LIMIT, PEAK_LIMIT)).collect()),
+            )
+        };
+        encode_to_file(&src, n, mid_rate, target_rate, Kind::Dsf, &path, ctl)?;
+        files.push(DsdFile::open(&path)?);
+    }
+    Ok(DsdOut::from_mono(files))
+}
+
+/// The built-in reference chain as a class A decoder, class B modulator, or class C rate converter.
+pub struct ReferenceDevice {
+    pub name: String,
+    pub dsd_rate: u32,
+    pub gain_db: f64,
+    pub klass: DeviceClass,
+    pub out_rate: u32,
+    pub target_rate: u32,
+    pub rates: Vec<u32>,
+}
+
+impl ReferenceDevice {
+    /// Class B reference modulator (default constructor kept for existing callers).
+    pub fn new(dsd_rate: u32) -> Self {
+        ReferenceDevice {
+            name: "reference".into(),
+            dsd_rate,
+            gain_db: 0.0,
+            klass: DeviceClass::B,
+            out_rate: 352_800,
+            target_rate: dsd_rate,
+            rates: vec![],
+        }
+    }
+    pub fn new_class_a(dsd_rate: u32, out_rate: u32) -> Self {
+        ReferenceDevice {
+            name: "reference decoder".into(),
+            dsd_rate,
+            gain_db: 0.0,
+            klass: DeviceClass::A,
+            out_rate,
+            target_rate: dsd_rate,
+            rates: vec![],
+        }
+    }
+    pub fn new_class_c(dsd_rate: u32, target_rate: u32) -> Self {
+        ReferenceDevice {
+            name: "reference rate converter".into(),
+            dsd_rate,
+            gain_db: 0.0,
+            klass: DeviceClass::C,
+            out_rate: 352_800,
+            target_rate,
+            rates: vec![],
+        }
+    }
+    pub fn with_rates(mut self, rates: Vec<u32>) -> Self {
+        self.rates = rates;
+        self
+    }
+}
+
+impl Device for ReferenceDevice {
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn dsd_rate(&self) -> u32 {
+        self.dsd_rate
+    }
+    fn klass(&self) -> DeviceClass {
+        self.klass
+    }
+    fn gain_db(&self) -> f64 {
+        self.gain_db
+    }
+    fn target_rate(&self) -> Option<u32> {
+        (self.klass == DeviceClass::C).then_some(self.target_rate)
+    }
+    fn extra_rates(&self) -> &[u32] {
+        &self.rates
+    }
+    fn output_format(&self) -> Option<AudioFormat> {
+        (self.klass == DeviceClass::A).then(|| AudioFormat {
+            container: "internal".into(),
+            kind: "float".into(),
+            bits: 64,
+            rate: self.out_rate,
+            channels: 1,
+        })
+    }
+    fn pcm_to_dsd(
+        &self,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        let mut files = vec![];
+        let mut info: Option<EncodeInfo> = None;
+        for (i, c) in x.iter().enumerate() {
+            let path = work.path(&format!("{tag}-{i}.dsf"));
+            let n = c.len();
+            let chunk = 1 << 16;
+            let src = move || -> Box<dyn Iterator<Item = Vec<f64>> + '_> {
+                Box::new(
+                    c.chunks(chunk)
+                        .map(|p| p.iter().map(|v| v.clamp(-PEAK_LIMIT, PEAK_LIMIT)).collect()),
+                )
+            };
+            info = Some(encode_to_file(
+                &src,
+                n,
+                fs,
+                self.dsd_rate,
+                Kind::Dsf,
+                &path,
+                ctl,
+            )?);
+            files.push(DsdFile::open(&path)?);
+        }
+        let mut o = DsdOut::from_mono(files);
+        if let Some(i) = info {
+            o.log.push(("ntf".into(), i.ntf));
+        }
+        Ok(o)
+    }
+    fn dsd_to_pcm(
+        &self,
+        dsd: &DsdOut,
+        _tag: &str,
+        _work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<(Vec<Vec<f64>>, u32)> {
+        if self.klass == DeviceClass::C {
+            // decoding here would pass the converter by: the measurement must use `dsd_to_dsd`
+            return Err(Error::Invalid(format!(
+                "{} is a class C device: it answers with DSD",
+                self.name
+            )));
+        }
+        let g = 10f64.powf(self.gain_db / 20.0);
+        let mut out = Vec::with_capacity(dsd.channels());
+        for c in 0..dsd.channels() {
+            let mut y = dsd.decode(c, self.out_rate, 20000.0, ctl)?;
+            if g != 1.0 {
+                y.iter_mut().for_each(|v| *v *= g);
+            }
+            out.push(y);
+        }
+        Ok((out, self.out_rate))
+    }
+    fn dsd_to_dsd(
+        &self,
+        dsd: &DsdOut,
+        _tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        reference_rate_convert(dsd, self.target_rate, work, ctl)
+    }
+}
+
+/// A command that reads a WAV (`{input}`) and writes a DSF (`{output}`); run without a shell.
+pub struct CliDevice {
+    pub name: String,
+    pub command: String,
+    pub dsd_rate: u32,
+    pub gain_db: f64,
+}
+
+/// Split a command line into words: spaces separate, single and double quotes group, backslash escapes
+/// outside single quotes (the part of `shlex.split` that command templates use).
+pub fn split_command(s: &str) -> Result<Vec<String>> {
+    let (mut out, mut cur, mut have) = (vec![], String::new(), false);
+    let mut it = s.chars().peekable();
+    while let Some(c) = it.next() {
+        match c {
+            '\'' => {
+                have = true;
+                loop {
+                    match it.next() {
+                        Some('\'') => break,
+                        Some(x) => cur.push(x),
+                        None => {
+                            return Err(Error::Invalid(
+                                "no closing quotation in the command".into(),
+                            ))
+                        }
+                    }
+                }
+            }
+            '"' => {
+                have = true;
+                loop {
+                    match it.next() {
+                        Some('"') => break,
+                        Some('\\') => match it.next() {
+                            Some(x @ ('"' | '\\')) => cur.push(x),
+                            Some(x) => {
+                                cur.push('\\');
+                                cur.push(x)
+                            }
+                            None => {
+                                return Err(Error::Invalid(
+                                    "no closing quotation in the command".into(),
+                                ))
+                            }
+                        },
+                        Some(x) => cur.push(x),
+                        None => {
+                            return Err(Error::Invalid(
+                                "no closing quotation in the command".into(),
+                            ))
+                        }
+                    }
+                }
+            }
+            '\\' => {
+                have = true;
+                if let Some(x) = it.next() {
+                    cur.push(x)
+                }
+            }
+            c if c.is_whitespace() => {
+                if have {
+                    out.push(std::mem::take(&mut cur));
+                    have = false;
+                }
+            }
+            c => {
+                have = true;
+                cur.push(c)
+            }
+        }
+    }
+    if have {
+        out.push(cur);
+    }
+    Ok(out)
+}
+
+impl Device for CliDevice {
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn dsd_rate(&self) -> u32 {
+        self.dsd_rate
+    }
+    fn gain_db(&self) -> f64 {
+        self.gain_db
+    }
+    fn pcm_to_dsd(
+        &self,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        let (i, o) = (
+            work.path(&format!("{tag}.wav")),
+            work.path(&format!("{tag}.dsf")),
+        );
+        write_wav(&i, x, fs, Subtype::Pcm32)?;
+        let words = split_command(&self.command)?;
+        let words: Vec<String> = words
+            .iter()
+            .map(|w| {
+                w.replace("{input}", &i.to_string_lossy())
+                    .replace("{output}", &o.to_string_lossy())
+            })
+            .collect();
+        let (prog, args) = words
+            .split_first()
+            .ok_or_else(|| Error::Invalid("empty device command".into()))?;
+        let errp = work.path("stderr");
+        let mut child = Command::new(prog)
+            .args(args)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::from(std::fs::File::create(&errp)?))
+            .spawn()?;
+        let st = loop {
+            if ctl.cancelled() {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(Error::Cancelled);
+            }
+            if let Some(s) = child.try_wait()? {
+                break s;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        if !st.success() {
+            let e = std::fs::read_to_string(&errp).unwrap_or_default();
+            return Err(Error::Format(format!(
+                "the device command failed ({st}): {}",
+                e.trim().chars().take(400).collect::<String>()
+            )));
+        }
+        let _ = std::fs::remove_file(&i);
+        let f = DsdFile::open(&o)?;
+        f.validate()?;
+        Ok(DsdOut::from_one(f))
+    }
+}
+
+fn run_template(
+    command: &str,
+    i: &Path,
+    o: &Path,
+    rate: Option<u32>,
+    work: &mut Work,
+    ctl: &dyn Control,
+) -> Result<()> {
+    let words = split_command(command)?;
+    let words: Vec<String> = words
+        .iter()
+        .map(|w| {
+            let w = w
+                .replace("{input}", &i.to_string_lossy())
+                .replace("{output}", &o.to_string_lossy());
+            match rate {
+                Some(r) => w.replace("{rate}", &r.to_string()),
+                None => w,
+            }
+        })
+        .collect();
+    let (prog, args) = words
+        .split_first()
+        .ok_or_else(|| Error::Invalid("empty device command".into()))?;
+    let errp = work.path("stderr");
+    let mut child = Command::new(prog)
+        .args(args)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::from(std::fs::File::create(&errp)?))
+        .spawn()?;
+    let st = loop {
+        if ctl.cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(Error::Cancelled);
+        }
+        if let Some(s) = child.try_wait()? {
+            break s;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    if !st.success() {
+        let e = std::fs::read_to_string(&errp).unwrap_or_default();
+        return Err(Error::Format(format!(
+            "the device command failed ({st}): {}",
+            e.trim().chars().take(400).collect::<String>()
+        )));
+    }
+    Ok(())
+}
+
+/// Class A CLI device: writes a DSF (`{input}`), runs the command, reads the output WAV (`{output}`).
+pub struct CliDeviceA {
+    pub name: String,
+    pub command: String,
+    pub dsd_rate: u32,
+    pub gain_db: f64,
+    pub input_kind: Kind,
+    last_fmt: Mutex<Option<AudioFormat>>,
+}
+
+impl CliDeviceA {
+    pub fn new(
+        name: impl Into<String>,
+        command: impl Into<String>,
+        dsd_rate: u32,
+        gain_db: f64,
+    ) -> Self {
+        CliDeviceA {
+            name: name.into(),
+            command: command.into(),
+            dsd_rate,
+            gain_db,
+            input_kind: Kind::Dsf,
+            last_fmt: Mutex::new(None),
+        }
+    }
+}
+
+impl Device for CliDeviceA {
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn dsd_rate(&self) -> u32 {
+        self.dsd_rate
+    }
+    fn klass(&self) -> DeviceClass {
+        DeviceClass::A
+    }
+    fn gain_db(&self) -> f64 {
+        self.gain_db
+    }
+    fn output_format(&self) -> Option<AudioFormat> {
+        self.last_fmt.lock().unwrap().clone()
+    }
+    fn dsd_to_pcm(
+        &self,
+        dsd: &DsdOut,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<(Vec<Vec<f64>>, u32)> {
+        let ext = if self.input_kind == Kind::Dff {
+            "dff"
+        } else {
+            "dsf"
+        };
+        let i = work.path(&format!("{tag}.{ext}"));
+        let o = work.path(&format!("{tag}.wav"));
+        dsd.write_to(&i, self.input_kind, ctl)?;
+        run_template(&self.command, &i, &o, None, work, ctl)?;
+        let fmt = outformat::audio_format(&o)?;
+        *self.last_fmt.lock().unwrap() = Some(fmt);
+        let (mut y, fs) = PcmStream::open(&o)?.read_all()?;
+        let _ = std::fs::remove_file(&i);
+        let _ = std::fs::remove_file(&o);
+        let g = 10f64.powf(self.gain_db / 20.0);
+        if g != 1.0 {
+            for ch in &mut y {
+                ch.iter_mut().for_each(|v| *v *= g);
+            }
+        }
+        Ok((y, fs))
+    }
+}
+
+/// Class C CLI device: writes a DSF (`{input}`), runs the command, reads the output DSF/DFF (`{output}`).
+pub struct CliDeviceC {
+    pub name: String,
+    pub command: String,
+    pub dsd_rate: u32,
+    pub target_rate: u32,
+    pub gain_db: f64,
+}
+
+impl CliDeviceC {
+    pub fn new(
+        name: impl Into<String>,
+        command: impl Into<String>,
+        dsd_rate: u32,
+        target_rate: u32,
+        gain_db: f64,
+    ) -> Self {
+        CliDeviceC {
+            name: name.into(),
+            command: command.into(),
+            dsd_rate,
+            target_rate,
+            gain_db,
+        }
+    }
+}
+
+impl Device for CliDeviceC {
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn dsd_rate(&self) -> u32 {
+        self.dsd_rate
+    }
+    fn klass(&self) -> DeviceClass {
+        DeviceClass::C
+    }
+    fn gain_db(&self) -> f64 {
+        self.gain_db
+    }
+    fn target_rate(&self) -> Option<u32> {
+        Some(self.target_rate)
+    }
+    fn dsd_to_dsd(
+        &self,
+        dsd: &DsdOut,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        let i = work.path(&format!("{tag}-in.dsf"));
+        let o = work.path(&format!("{tag}-out.dsf"));
+        dsd.write_to(&i, Kind::Dsf, ctl)?;
+        run_template(&self.command, &i, &o, Some(self.target_rate), work, ctl)?;
+        let _ = std::fs::remove_file(&i);
+        let f = DsdFile::open(&o)?;
+        f.validate()?;
+        if f.rate != self.target_rate {
+            return Err(Error::Format(format!(
+                "the output is {} Hz, {} Hz was expected",
+                f.rate, self.target_rate
+            )));
+        }
+        Ok(DsdOut::from_one(f))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_or_a_link_that_is_already_there_is_never_used() {
+        let base = private_dir(&std::env::temp_dir(), "dsdm-test-", 12).unwrap();
+        // no random characters: the candidate path is known, as if another user had guessed it
+        let taken = base.path().join("taken");
+        std::fs::create_dir(&taken).unwrap();
+        let e = private_dir(base.path(), "taken", 0).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
+        #[cfg(unix)]
+        {
+            let target = base.path().join("target");
+            std::fs::create_dir(&target).unwrap();
+            for (link, to) in [
+                ("to-folder", &target),
+                ("to-nothing", &base.path().join("no")),
+            ] {
+                std::os::unix::fs::symlink(to, base.path().join(link)).unwrap();
+                assert!(private_dir(base.path(), link, 0).is_err(), "{link}");
+            }
+            assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0);
+            assert!(!base.path().join("no").exists());
+        }
+        // the same call with a free name works, so the refusals above are about what was there
+        assert!(private_dir(base.path(), "free", 0).is_ok());
+    }
+
+    #[test]
+    fn a_work_folder_is_new_private_and_removed() {
+        let base = private_dir(&std::env::temp_dir(), "dsdm-test-", 12).unwrap();
+        let (mut a, b) = (
+            Work::new(Some(base.path())).unwrap(),
+            Work::new(Some(base.path())).unwrap(),
+        );
+        let (pa, pb) = (a.dir.path().to_path_buf(), b.dir.path().to_path_buf());
+        assert_ne!(pa, pb);
+        assert!(a.path("x.wav").starts_with(&pa));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for p in [&pa, &pb] {
+                let mode = std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+                assert_eq!(mode, 0o700, "{}", p.display());
+            }
+        }
+        std::fs::write(a.path("y.wav"), b"x").unwrap();
+        drop((a, b));
+        assert!(!pa.exists() && !pb.exists());
+    }
+}
