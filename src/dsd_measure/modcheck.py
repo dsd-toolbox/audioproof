@@ -20,7 +20,6 @@ so memory does not grow with the DSD rate beyond one decoded window.
 import hashlib
 import json
 import platform
-import shlex
 import tempfile
 import time
 from pathlib import Path
@@ -558,9 +557,10 @@ class Command:
             raise UserError("the command needs {input} and {output} (and {rate} where the tool takes the DSD rate)")
 
     def run(self, inp, out, rate):
+        from . import cmdline
         from .adapters import run_checked
         from .dsdstream import DsdFile
-        cmd = [self._sub(w.replace("{rate}", str(rate)), input=str(inp), output=str(out)) for w in shlex.split(self.template)]
+        cmd = [self._sub(w.replace("{rate}", str(rate)), input=str(inp), output=str(out)) for w in cmdline.split(self.template)]
         try:
             run_checked(cmd, timeout=self.timeout)
         except FileNotFoundError as e:
@@ -588,7 +588,26 @@ class ReferenceModulator:
         return ArrayStream([bits, bits], rate), info["ntf"]
 
 
-def _write_input(path, x, in_rate, source):
+def _input_path(stim, tag, source):
+    """The input file of a signal. The DSD64 burst has a name of its own: a kept ``--stimuli`` folder of 0.1.4 or older
+    holds an ``overload.dsf`` that stays saturated after the burst, and it must not be used again."""
+    return stim / (f"{tag}.wav" if source == "pcm" else "overload_restart.dsf" if tag == "overload" else f"{tag}.dsf")
+
+
+def _dsd64_bits(tag, x, in_rate):
+    """A signal as DSD64 from the reference modulator.
+
+    That modulator has no overload protection: the burst would leave its loop saturated to the end of the file, and the
+    rows after the burst would read the source and not the device. So the parts before, in and after the burst are
+    encoded apart, each from a loop at rest: the file still saturates in the burst and is clean after it.
+    """
+    from . import encode as enc
+    n1 = int(BURST_AT_S * in_rate)
+    parts = np.split(x, [n1, n1 + int(BURST_S * in_rate)]) if tag == "overload" else [x]
+    return np.concatenate([enc.encode(p, in_rate, DSD64)[0] for p in parts])
+
+
+def _write_input(path, tag, x, in_rate, source):
     """The file a device is fed: a stereo 32-bit WAV, or a stereo DSD64 DSF made by the reference modulator."""
     from .dsf import write_dsf
     from .wavio import write_wav
@@ -598,8 +617,7 @@ def _write_input(path, x, in_rate, source):
     if source == "pcm":
         write_wav(tmp, np.array([x, x]), in_rate, "pcm32")
     else:
-        from . import encode as enc
-        bits, _ = enc.encode(x, in_rate, DSD64)
+        bits = _dsd64_bits(tag, x, in_rate)
         write_dsf(tmp, np.array([bits, bits]), DSD64)
     tmp.replace(path)
 
@@ -613,16 +631,15 @@ def measure_rate(device, rate, sigs, form, source, in_rate, stim, work, log, kee
     """Every signal through ``device`` at ``rate``. Returns the figures, the tables and the bookkeeping."""
     F, extra, hashes, errors, timing = {}, {}, {}, [], {"device": 0.0, "analysis": 0.0}
     out_bytes, lat, cur = 0, 0.0, None
-    ext = ".wav" if source == "pcm" else ".dsf"
     for tag, x in sigs.items():
         try:
             t0 = time.time()
-            inp = stim / f"{tag}{ext}"
+            inp = _input_path(stim, tag, source)
             if isinstance(device, ReferenceModulator):
                 stream, extra["reference_design"] = device.encode(x, in_rate, rate)
                 hashes[tag] = {"output": bits_sha256(stream)}
             else:
-                _write_input(inp, x, in_rate, source)
+                _write_input(inp, tag, x, in_rate, source)
                 out = work / f"{tag}_{rate}.{device.ext}"
                 stream = device.run(inp, out, rate)
                 out_bytes += out.stat().st_size
@@ -667,7 +684,7 @@ def source_figures(sigs, in_rate, stim, form):
     from .dsdstream import DsdFile
     F, extra, cur = {}, {}, None
     for tag in sigs:
-        stream = DsdFile(stim / f"{tag}.dsf")
+        stream = DsdFile(_input_path(stim, tag, "dsd64"))
         if tag == "impulse":
             cur = _impulse_curves(stream, in_rate)
         else:
@@ -708,7 +725,7 @@ def run(command=None, rates=(22579200, 45158400), form="gate", source="pcm", in_
         srcF, src_cur = {}, None
         if source == "dsd64":
             for tag, x in sigs.items():
-                _write_input(stim / f"{tag}.dsf", x, in_rate, source)
+                _write_input(_input_path(stim, tag, source), tag, x, in_rate, source)
             srcF, src_cur = source_figures(sigs, in_rate, stim, form)
             res["source_figures"] = srcF
         limits = tuple(x for x in LIMITS if x[0] not in REFERENCE_SKIPS) + SELF_LIMITS if self_check else LIMITS
@@ -739,8 +756,8 @@ def run(command=None, rates=(22579200, 45158400), form="gate", source="pcm", in_
     log("")
     log(txt)
     if outdir:
-        (outdir / "modcheck.json").write_text(json.dumps(_clean(res), indent=1, allow_nan=False) + "\n")
-        (outdir / "modcheck.md").write_text(txt + "\n")
+        (outdir / "modcheck.json").write_text(json.dumps(_clean(res), indent=1, allow_nan=False) + "\n", encoding="utf-8")
+        (outdir / "modcheck.md").write_text(txt + "\n", encoding="utf-8")
     return _clean(res)
 
 
@@ -810,7 +827,7 @@ def table(res):
 
 def floor_from(path):
     """``{rate: figures}`` of a self-check result file, to mark a device's figures that sit at the meter's floor."""
-    d = json.loads(Path(path).read_text())
+    d = json.loads(Path(path).read_text(encoding="utf-8"))
     if not d.get("self_check"):
         raise UserError(f"{path} is not a self-check result (made with --reference)")
     return {str(r["rate"]): r["figures"] for r in d["rates"]}
@@ -821,7 +838,7 @@ def compare_hashes(a_path, b_path, log=print):
 
     None: nothing could be compared, because the inputs differ or no signal is in both.
     """
-    a, b = (json.loads(Path(p).read_text()) for p in (a_path, b_path))
+    a, b = (json.loads(Path(p).read_text(encoding="utf-8")) for p in (a_path, b_path))
     ra, rb = ({r["rate"]: r for r in d["rates"]} for d in (a, b))
     same = diff = skipped = 0
     for rate in sorted(set(ra) & set(rb)):

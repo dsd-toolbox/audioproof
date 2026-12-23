@@ -127,7 +127,7 @@ def _result(machine, out, inp="i"):
 def test_compare_hashes(tmp_path):
     for name, r in (("a", _result("x86_64", "h1")), ("b", _result("aarch64", "h1")), ("c", _result("aarch64", "h2")),
                     ("d", _result("aarch64", "h1", "other"))):
-        (tmp_path / f"{name}.json").write_text(json.dumps(r))
+        (tmp_path / f"{name}.json").write_text(json.dumps(r), encoding="utf-8")
     said = []
     assert mc.compare_hashes(tmp_path / "a.json", tmp_path / "b.json", said.append) is True
     assert mc.compare_hashes(tmp_path / "a.json", tmp_path / "c.json", said.append) is False
@@ -137,7 +137,7 @@ def test_compare_hashes(tmp_path):
 
 
 def test_the_documented_limits_are_the_ones_in_the_code():
-    text = DOC.read_text()
+    text = DOC.read_text(encoding="utf-8")
     for key, label, kind, lim, unit, _form, _rule in mc.LIMITS + mc.SELF_LIMITS:
         want = "must hold" if kind == "true" else f"{lim:g} {unit}"
         row = next((ln for ln in text.splitlines() if ln.startswith(f"| {label} |")), None)
@@ -163,9 +163,9 @@ def test_self_check_at_dsd64_reads_the_known_defects(tmp_path):
     rows = {v["key"]: v for v in r["verdict"]}
     assert not rows["noise_100k_dbfs"]["pass"] and rows["thdn_0_db"]["pass"]
     assert not set(mc.REFERENCE_SKIPS) & set(rows) and res["rows_not_measured"] == list(mc.REFERENCE_SKIPS)
-    saved = json.loads((tmp_path / "modcheck.json").read_text())
+    saved = json.loads((tmp_path / "modcheck.json").read_text(encoding="utf-8"))
     assert saved["rates"][0]["figures"]["thdn_0_db"] == F["thdn_0_db"]
-    assert "| THD+N, 1 kHz at 0 dB SACD | at most -130 dB |" in (tmp_path / "modcheck.md").read_text()
+    assert "| THD+N, 1 kHz at 0 dB SACD | at most -130 dB |" in (tmp_path / "modcheck.md").read_text(encoding="utf-8")
     assert set(mc.floor_from(tmp_path / "modcheck.json")) == {"2822400"}
 
 
@@ -193,7 +193,7 @@ def test_a_worse_or_random_or_wrong_modulator_is_caught(tmp_path, monkeypatch):
     bad = {v["key"] for v in res["rates"][0]["verdict"] if not v["pass"]}
     assert res["pass"] is False and {"noise_20k_dbfs", "dr_20k_db", "thdn_0_db"} <= bad and "deterministic" not in bad
     assert cli.main(["modcheck", "--command", STUB + " --random", "--rates", "64", "-o", str(tmp_path / "b")]) == 1
-    rb = json.loads((tmp_path / "b" / "modcheck.json").read_text())
+    rb = json.loads((tmp_path / "b" / "modcheck.json").read_text(encoding="utf-8"))
     assert rb["rates"][0]["figures"]["deterministic"] is False
     res = mc.run(STUB + " --wrong-rate", [5644800], out=tmp_path / "c", log=quiet)
     assert res["rates"][0]["errors"] and "2822400 Hz" in res["rates"][0]["errors"][0]
@@ -223,6 +223,27 @@ def test_the_burst_rows_tell_a_stream_that_recovers_from_one_that_does_not():
     # the reference modulator given the burst: its loop has no overload protection and stays saturated
     r, extra = rows(enc.encode(np.clip(x, -0.7147, 0.7147), fs, rate)[0])
     assert extra["burst_saturated"] and not r["overload_recovered"]["pass"] and not r["overload_dr_loss_db"]["pass"]
+
+
+@pytest.mark.slow
+def test_the_burst_rows_judge_the_device_and_not_the_dsd64_source(tmp_path, monkeypatch):
+    """From DSD64 a device that passes its input through meets both rows, and one that breaks on the burst misses both."""
+    all_signals = mc.signal_set
+    monkeypatch.setattr(mc, "signal_set", lambda *a, **k: {t: x for t, x in all_signals(*a, **k).items()
+                                                           if t in ("impulse", "tone_m60", "overload")})
+    (tmp_path / "stim").mkdir()
+    (tmp_path / "stim" / "overload.dsf").write_bytes(b"kept from an older version")  # not read
+    copy = f"{sys.executable} -c 'import shutil, sys; shutil.copyfile(sys.argv[1], sys.argv[2])' {{input}} {{output}} {{rate}}"
+    seen = {}
+    for name, command in (("copy", copy), ("breaks", STUB)):
+        res = mc.run(command, [mc.DSD64], source="dsd64", stimuli=tmp_path / "stim", log=lambda *_: None)
+        r, src = res["rates"][0], res["source_figures"]
+        assert not r["errors"], r["errors"]
+        assert src["overload_recovered"] is True and abs(src["overload_dr_loss_db"]) < 1.0, src
+        rows = {v["key"]: v for v in r["verdict"]}
+        seen[name] = [rows[k]["pass"] for k in ("overload_dr_loss_db", "overload_recovered")]
+        assert r["tables"]["burst_saturated"], name  # the source still carries a burst that saturates
+    assert seen == {"copy": [True, True], "breaks": [False, False]}
 
 
 @pytest.mark.slow

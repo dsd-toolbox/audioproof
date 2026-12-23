@@ -75,7 +75,7 @@ def test_cli_wav_and_json(tmp_path, capsys):
     assert main(["dr", str(p), "--json", str(out)]) == 0
     text = capsys.readouterr().out
     assert "DR " in text and "LUFS" in text
-    r = json.loads(out.read_text())
+    r = json.loads(out.read_text(encoding="utf-8"))
     assert r["dr"] == 0  # a steady sine has no dynamic range
     assert math.isclose(r["sample_peak_dbfs"], -12.0, abs_tol=0.1)
 
@@ -149,7 +149,7 @@ def test_album_folder(tmp_path, capsys):
         x = sine(db, 8)
         x[::FS] *= 0.5
         write_wav(tmp_path / name, np.vstack([x, x]), FS)
-    (tmp_path / "notes.txt").write_text("x")
+    (tmp_path / "notes.txt").write_text("x", encoding="utf-8")
     r = content.analyse_album(tmp_path)
     assert [t["file"] for t in r["tracks"]] == ["01.wav", "02.wav"]
     drs = [t["dr"] for t in r["tracks"]]
@@ -206,15 +206,15 @@ def test_cli_album_json_and_listing(tmp_path, monkeypatch, capsys):
     text = capsys.readouterr().out
     assert text.index("a.dff") < text.index("b.AIFF")  # sorted by name, any supported suffix
     assert "c.txt" not in text
-    r = json.loads(out.read_text())
+    r = json.loads(out.read_text(encoding="utf-8"))
     assert [t["file"] for t in r["tracks"]] == ["a.dff", "b.AIFF"]
     assert r["album_dr"] == 8 and r["tracks_with_dr"] == 2  # mean 7.5 rounds half up
 
 
 def test_cli_album_without_audio_is_a_user_error(tmp_path, capsys):
-    (tmp_path / "notes.txt").write_text("x")
+    (tmp_path / "notes.txt").write_text("x", encoding="utf-8")
     assert main(["dr", str(tmp_path)]) != 0
-    assert "no WAV, AIFF, DSF or DFF files" in capsys.readouterr().err
+    assert "no WAV, AIFF, FLAC, DSF or DFF files" in capsys.readouterr().err
 
 
 def _rel(name, tracks):
@@ -253,7 +253,7 @@ def test_cli_dr_against(tmp_path, monkeypatch, capsys):
     out = tmp_path / "c.json"
     assert main(["dr", str(one), "--against", str(two), "--json", str(out)]) == 0
     assert "differs" in capsys.readouterr().out
-    assert json.loads(out.read_text())["pairs"][0]["dr_change"] == -6
+    assert json.loads(out.read_text(encoding="utf-8"))["pairs"][0]["dr_change"] == -6
     assert main(["dr", str(one / "t.wav"), "--against", str(two)]) != 0
 
 
@@ -296,3 +296,62 @@ def test_dr_reads_flac(tmp_path):
     data, fs, info = content.load(p)
     assert fs == 44100 and info["format"] == "FLAC" and data.shape == (1, 4096)
     assert np.allclose(data[0], x / 32768)
+
+
+# ---- plots -------------------------------------------------------------------------------------
+
+def test_short_term_loudness_follows_the_level():
+    from dsd_measure import contentplot
+    x = np.concatenate([sine(-20, 10), sine(-40, 10)])
+    t, v = contentplot.short_term_loudness(np.vstack([x, x]), FS)
+    assert t[0] == 3.0 and len(t) == 18
+    assert v[t <= 10] == pytest.approx(-20.0, abs=0.1)  # a stereo 997 Hz sine at -20 dBFS reads -20 LUFS
+    assert v[t >= 13] == pytest.approx(-40.0, abs=0.1)
+
+
+@pytest.mark.parametrize("fs", [44100, 96000])
+def test_third_octave_levels_of_a_tone_and_of_white_noise(fs):
+    from dsd_measure import contentplot
+    from dsd_measure.analyse import SINE_REF_DB
+    x = sine(-20, 10, 1000.0, fs)
+    lv = 10 * np.log10(contentplot.band_power(np.vstack([x, x]), fs) + 1e-30) + SINE_REF_DB
+    k = int(np.argmin(np.abs(contentplot.BANDS_HZ - 1000)))
+    assert lv[k] == pytest.approx(-20.0, abs=0.01)
+    assert np.nanmax(np.delete(lv, k)) < -60
+    # white noise: the power of a band is its share of the whole width
+    n = 0.1 * np.random.default_rng(1).standard_normal((2, 60 * fs))
+    p = contentplot.band_power(n, fs)
+    width = contentplot.BANDS_HZ * (2 ** (1 / 6) - 2 ** (-1 / 6))
+    err = 10 * np.log10(p[12:30] / (0.01 * width[12:30] / (fs / 2)))
+    assert np.max(np.abs(err)) < 0.3
+
+
+def test_bands_above_half_the_rate_are_left_out():
+    from dsd_measure import contentplot
+    x = sine(-20, 5, 1000.0, 32000)
+    p = contentplot.band_power(np.vstack([x, x]), 32000)
+    assert np.isnan(p[contentplot.BANDS_HZ * 2 ** (1 / 6) > 16000]).all() and np.isfinite(p[:-3]).all()
+
+
+def test_cli_dr_plots(tmp_path, capsys):
+    for name, db in (("one $1", -20), ("two", -14)):
+        (tmp_path / name).mkdir()
+        for t in ("01 a.wav", "02 b.wav"):
+            _wav(tmp_path / name / t, sine(db, 8))
+    out = tmp_path / "p"
+    assert main(["dr", str(tmp_path / "one $1"), "--against", str(tmp_path / "two"), "--plot", str(out)]) == 0
+    assert sorted(p.name for p in out.iterdir()) == ["loudness-a.svg", "loudness-b.svg", "spectrum.svg"]
+    text = (out / "spectrum.svg").read_text(encoding="utf-8")
+    assert "one $1" in text and "Second minus first" in text and "Measured with dsd-measure" in text
+    assert "spectrum.svg" in capsys.readouterr().out
+    first = (out / "loudness-a.svg").read_bytes()
+    assert main(["dr", str(tmp_path / "one $1"), "--plot", str(tmp_path / "q")]) == 0
+    assert (tmp_path / "q" / "loudness.svg").read_bytes() == first  # the same input gives the same file
+    assert main(["dr", str(tmp_path / "two" / "01 a.wav"), "--plot", str(tmp_path / "r")]) == 0
+    assert "track starts" not in (tmp_path / "r" / "loudness.svg").read_text(encoding="utf-8")
+
+
+def test_a_disc_image_says_what_to_do(tmp_path):
+    (tmp_path / "disc.iso").write_bytes(b"x")
+    with pytest.raises(UserError, match="Extract its tracks to DSF first"):
+        content.load(tmp_path / "disc.iso")

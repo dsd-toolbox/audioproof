@@ -7,13 +7,21 @@ uses, the level, who it applies to and a plain sentence on why it matters. The r
 
 import datetime
 import hashlib
-import shlex
 import tempfile
 import tomllib
 from pathlib import Path
 
-from . import REFERENCE_CHAIN_VERSION, __version__
-from .adapters import PRESETS, Cli, Import, RateConverter, Reference, ReftoolSox, make_adapter
+from . import REFERENCE_CHAIN_VERSION, __version__, cmdline
+from .adapters import (
+    PRESETS,
+    Cli,
+    Import,
+    RateConverter,
+    Reference,
+    ReftoolSox,
+    make_adapter,
+    substitute,
+)
 from .levels import PEAK_DBFS, REF_DBFS
 from .measure import PROFILE_TESTS, PROFILES, rate_name
 
@@ -227,7 +235,7 @@ def device_facts(adapter):
     elif isinstance(a, Cli):
         i = f"{EXAMPLE_DIR}/in1.{a.input_ext if A else 'wav'}"
         o = f"{EXAMPLE_DIR}/out1.{a.output_ext}"
-        f["command"] = a.command.format(input=shlex.quote(i), output=shlex.quote(o))
+        f["command"] = substitute(a.command, input=cmdline.quote(i), output=cmdline.quote(o))
         f["command_template"] = a.command
         f["output"] = f"{'WAV' if a.output_ext == 'wav' else a.output_ext.upper()} file read back" if A else "DSF file read back"
     elif isinstance(a, ReftoolSox):
@@ -280,7 +288,7 @@ def build_adapters(spec_cfg):
 
 def plan_text(suite_path, out=None, profile=None, only=None, source=None):
     """The ``--plan`` text for a suite file. Runs nothing."""
-    cfg = tomllib.loads(Path(suite_path).read_text())
+    cfg = tomllib.loads(Path(suite_path).read_text(encoding="utf-8"))
     suite = cfg.get("suite", {})
     profile = profile or suite.get("profile", "quick")
     if only is None and profile in PROFILE_TESTS:

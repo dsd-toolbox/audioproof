@@ -148,7 +148,7 @@ def write_report(outdir, run):
         ch = _worst(res)
         tag = f"{i + 1}"
         for name, svg in (("spectrum", plot_spectrum(ch, fc)), ("time", plot_time(ch)), ("depth", plot_depth(ch))):
-            (out / "plots" / f"{name}-{tag}.svg").write_text(svg)
+            (out / "plots" / f"{name}-{tag}.svg").write_text(svg, encoding="utf-8")
         cards = "".join([
             _card(plot_spectrum(ch, fc), "Where the difference sits against the music. The dotted line marks the top of the null band (20 kHz unless the devices' passbands are narrower); bands above it are not part of the verdict."),
             _card(plot_time(ch), "Whether the difference follows the music or is steady. A difference that rises in loud passages scales with the music; a flat one is a noise floor."),
@@ -178,19 +178,19 @@ def write_report(outdir, run):
             f"A difference may be a filter, a level or a delay choice rather than an error.</p>"
             f"<p>Raw numbers: <a href=results.json>results.json</a>, <a href=bands.csv>bands.csv</a>, <a href=seconds.csv>seconds.csv</a>, <a href=provenance.json>provenance.json</a>.</p>")
     sub = f"Null test of {len(run['devices'])} decoders on {html.escape(run['source']['name'])}; common rate {fc} Hz."
-    (out / "index.html").write_text(_page("Null test report", body, sub))
+    (out / "index.html").write_text(_page("Null test report", body, sub), encoding="utf-8")
     md += ["## What was compared", ""] + [f"- {k}: {v}" for k, v in _rows_plain(run)] + ["", "Depth bands and sources: see `index.html`.", "", _measured_with_md(), ""]
-    (out / "index.md").write_text("\n".join(md) + "\n")
-    (out / "results.json").write_text(json.dumps(run, indent=1, default=float))
-    (out / "provenance.json").write_text(json.dumps({k: run[k] for k in ("source", "devices", "options", "command", "versions")}, indent=1, default=float))
-    with open(out / "bands.csv", "w", newline="") as f:
+    (out / "index.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    (out / "results.json").write_text(json.dumps(run, indent=1, default=float), encoding="utf-8")
+    (out / "provenance.json").write_text(json.dumps({k: run[k] for k in ("source", "devices", "options", "command", "versions")}, indent=1, default=float), encoding="utf-8")
+    with open(out / "bands.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["device_b", "channel", "centre_hz", "low_hz", "high_hz", "music_dbfs", "diff_dbfs", "depth_db", "ultrasonic"])
         for p in run["pairs"]:
             for c in p["result"]["channels"]:
                 for b in c["bands"]:
                     w.writerow([p["b"], c["channel"], b["centre_hz"], b["low_hz"], b["high_hz"], f"{b['music_dbfs']:.3f}", f"{b['diff_dbfs']:.3f}", f"{b['depth_db']:.3f}", b["ultrasonic"]])
-    with open(out / "seconds.csv", "w", newline="") as f:
+    with open(out / "seconds.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["device_b", "channel", "t_s", "music_dbfs", "diff_dbfs", "depth_db"])
         for p in run["pairs"]:

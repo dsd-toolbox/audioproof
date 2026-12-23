@@ -32,7 +32,7 @@ def locked_version(entries, python=None):
 
 
 def load():
-    return json.loads(resources.files("dsd_measure").joinpath("data/locked.json").read_text())
+    return json.loads(resources.files("dsd_measure").joinpath("data/locked.json").read_text(encoding="utf-8"))
 
 
 def numeric_stack(installed=None, locked=None, python=None):

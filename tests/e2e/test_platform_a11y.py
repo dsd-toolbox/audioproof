@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from playwright.sync_api import expect
-from test_ui_e2e import DONE, drop_file, run_ui
+from test_ui_e2e import drop_file, run_ui, wait_done
 
 from dsd_measure.webui import converters
 from dsd_measure.webui.runs import _kill_tree
@@ -47,14 +47,15 @@ def test_axe_running_and_finished(page):
     run_ui(page, "Reference decoder (DSD to PCM)")
     page.wait_for_selector("#progress-text:has-text('Measuring')")
     assert axe_failures(page) == []  # while running
-    page.wait_for_selector(DONE, timeout=120000)
+    wait_done(page)
     assert axe_failures(page) == []  # with the report shown
 
 
 def test_axe_one_file_result(page, tone_dsfs):
     page.get_by_role("tab", name="Analyse one file").click()
     drop_file(page, "loud.dsf", tone_dsfs["loud"].read_bytes(), zone="drop-1")
-    page.locator("#out-one table").wait_for(timeout=120000)
+    page.get_by_role("button", name="Analyse the file").click()
+    wait_done(page, "#out-one table")
     assert axe_failures(page) == []
 
 
@@ -101,9 +102,9 @@ def test_data_folder_with_spaces_and_non_ascii(page, ui_odd_dir):
     page.goto(ui_odd_dir.url)
     page.wait_for_selector("#converters input")
     run_ui(page, "Reference decoder (DSD to PCM)")
-    page.wait_for_selector(DONE, timeout=120000)
+    wait_done(page)
     (rd,) = list((ui_odd_dir.data_dir / "runs").iterdir())
-    assert json.loads((rd / "status.json").read_text())["status"] == "done"
+    assert json.loads((rd / "status.json").read_text(encoding="utf-8"))["status"] == "done"
     assert list((rd / "report").glob("*/results.json"))
 
 
@@ -148,9 +149,9 @@ def test_kill_tree_ends_the_grandchild(tmp_path):
     _kill_tree(proc, grace=2)
     assert time.time() - t0 < 20 and proc.poll() is not None
     time.sleep(0.5)  # a late write already in flight
-    last = beat.read_text()
+    last = beat.read_text(encoding="utf-8")
     time.sleep(1.0)
-    assert beat.read_text() == last, "the grandchild is still writing after the kill"
+    assert beat.read_text(encoding="utf-8") == last, "the grandchild is still writing after the kill"
 
 
 def test_converter_found_through_the_system_lookup(tmp_path, monkeypatch):
@@ -165,14 +166,17 @@ def test_converter_found_through_the_system_lookup(tmp_path, monkeypatch):
     assert Path(found[0]["path"]).name.lower() == name and Path(found[0]["path"]).is_absolute()
 
 
+# The worker gets its own process group, as the server starts it (runs.py): the watchdog kills the whole group, which
+# without this is the group of pytest itself.
 PARENT = textwrap.dedent("""
     import subprocess, sys
+    from dsd_measure.cmdline import popen_flags
     child = subprocess.Popen([sys.executable, "-c", "import sys, time\\n"
         "from dsd_measure.webui.worker import watch_parent\\n"
         "import pathlib\\n"
         "watch_parent(interval=0.2)\\n"
         "p = pathlib.Path(sys.argv[1])\\n"
-        "while True:\\n    p.write_text(str(time.time())); time.sleep(0.1)", sys.argv[1]])
+        "while True:\\n    p.write_text(str(time.time())); time.sleep(0.1)", sys.argv[1]], **popen_flags())
     print(child.pid, flush=True)
     sys.stdout.close()
     import time; time.sleep(600)
@@ -193,8 +197,8 @@ def test_parent_watchdog_ends_the_worker_when_its_server_is_gone(tmp_path):
     parent.wait(10)
     for _ in range(100):  # the watchdog looks every 0.2 s here
         time.sleep(0.2)
-        last = beat.read_text()
+        last = beat.read_text(encoding="utf-8")
         time.sleep(0.5)
-        if beat.read_text() == last:
+        if beat.read_text(encoding="utf-8") == last:
             return
     pytest.fail(f"the worker (pid {pid}) still runs after its parent ended")

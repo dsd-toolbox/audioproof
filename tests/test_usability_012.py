@@ -1,6 +1,7 @@
 """0.1.2 usability fixes: word length, presets, pre-flight, the null shortcut, the Result line, progress."""
 
 import json
+import os
 import stat
 import sys
 from pathlib import Path
@@ -14,6 +15,7 @@ from dsd_measure import outformat as of
 from dsd_measure.errors import MissingTool, UserError
 from dsd_measure.run import run_suite
 from dsd_measure.wavio import write_wav
+from platform_tools import needs_scripts_on_path, program
 
 STUB = Path(__file__).with_name("stubtool.py")
 ROOT = Path(__file__).resolve().parents[1]
@@ -129,12 +131,12 @@ def test_report_says_the_word_length_and_the_result_first(tmp_path):
     meta = {"device": a.describe(), "profile": "quick", "reference_chain": "2", "preflight": pre,
             "measured": plan.measured(a, "quick", 88200, None, "s")}
     head = write_device_report(tmp_path / "r", "t", res, meta)
-    html = (tmp_path / "r" / "index.html").read_text()
-    md = (tmp_path / "r" / "index.md").read_text()
+    html = (tmp_path / "r" / "index.html").read_text(encoding="utf-8")
+    md = (tmp_path / "r" / "index.md").read_text(encoding="utf-8")
     assert head.startswith("Result: not judged")
     assert html.index("class=result") < html.index("Conclusions")
     assert f"**{head}**" in md.splitlines()[4]
-    assert json.loads((tmp_path / "r" / "results.json").read_text())["headline"] == head
+    assert json.loads((tmp_path / "r" / "results.json").read_text(encoding="utf-8"))["headline"] == head
     assert "Output format" in html and "16-bit integer as written by the device (WAV)" in html
 
 
@@ -147,12 +149,13 @@ def fake_ffmpeg(tmp_path, monkeypatch, dff_only=False):
     exe = bindir / "ffmpeg"
     exe.write_text(f"#!/bin/sh\nargs=\"$*\"\ninput=$(echo \"$args\" | sed -n 's/.*-i \\([^ ]*\\) .*/\\1/p')\n"
                    f"{'case $input in *.dsf) echo Invalid data found >&2; exit 1;; esac' if dff_only else ''}\n"
-                   f"exec {sys.executable} {STUB} \"$input\" \"$(echo \"$args\" | awk '{{print $NF}}')\" --tone --format float32\n")
+                   f"exec {sys.executable} {STUB} \"$input\" \"$(echo \"$args\" | awk '{{print $NF}}')\" --tone --format float32\n", encoding="utf-8")
     exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
     monkeypatch.setenv("PATH", f"{bindir}:/usr/bin:/bin")
     return exe
 
 
+@needs_scripts_on_path
 def test_ffmpeg_preset_writes_float(tmp_path, monkeypatch):
     fake_ffmpeg(tmp_path, monkeypatch)
     a = adapters.make_adapter({"adapter": "ffmpeg", "name": "ffmpeg", "class": "A"})
@@ -162,6 +165,7 @@ def test_ffmpeg_preset_writes_float(tmp_path, monkeypatch):
     assert rec["output_format"]["kind"] == "float"
 
 
+@needs_scripts_on_path
 def test_ffmpeg_preset_falls_back_to_dff_when_dsf_is_refused(tmp_path, monkeypatch):
     fake_ffmpeg(tmp_path, monkeypatch, dff_only=True)
     a = adapters.make_adapter({"adapter": "ffmpeg", "name": "ffmpeg"})
@@ -245,7 +249,7 @@ def test_a_short_file_is_refused(tmp_path):
 def test_a_pre_flight_failure_stops_before_any_device_is_measured(tmp_path):
     suite = tmp_path / "s.toml"
     suite.write_text('[[device]]\nname = "ok"\nadapter = "reference"\nclass = "A"\nout_rate = 44100\n'
-                     '[[device]]\nname = "bad"\nadapter = "cli"\nclass = "A"\ncommand = "nosuchtool {input} {output}"\n')
+                     '[[device]]\nname = "bad"\nadapter = "cli"\nclass = "A"\ncommand = "nosuchtool {input} {output}"\n', encoding="utf-8")
     lines = []
     with pytest.raises(UserError, match="nosuchtool"):
         run_suite(suite, tmp_path / "out", "quick", only=["polarity"], log=lines.append)
@@ -267,7 +271,7 @@ def test_pre_flight_warns_about_a_16_bit_tool_with_the_fix(tmp_path, monkeypatch
 
 def test_run_ends_with_the_result_line(tmp_path):
     suite = tmp_path / "s.toml"
-    suite.write_text('[[device]]\nname = "r"\nadapter = "reference"\nclass = "A"\nout_rate = 44100\n')
+    suite.write_text('[[device]]\nname = "r"\nadapter = "reference"\nclass = "A"\nout_rate = 44100\n', encoding="utf-8")
     lines = []
     run_suite(suite, tmp_path / "out", "quick", only=["polarity"], log=lambda m="", end="\n": lines.append(m))
     assert lines[-1].startswith("Result: this is the measurement floor of the built-in reference chain")
@@ -328,7 +332,7 @@ def test_the_report_shows_a_command_template_not_a_made_up_path():
 def test_public_links_point_at_the_current_organisation():
     bad = []
     for p in [ROOT / "README.md", *(ROOT / "docs").glob("*.md"), *(ROOT / "src" / "dsd_measure").glob("*.py")]:
-        for line in p.read_text().splitlines():
+        for line in p.read_text(encoding="utf-8").splitlines():
             if "github.com/aclater/dsd-measure" in line or "github.com/aclater/dsd-toolbox" in line:
                 bad.append((p.name, line[:80]))
     assert not bad
@@ -375,7 +379,7 @@ def test_null_fails_fast_on_a_missing_tool_before_reading_the_file(tmp_path, mon
 
 def test_null_parse_device_knows_presets(tmp_path, monkeypatch):
     from dsd_measure.nulltest.devices import parse_device
-    fake_ffmpeg(tmp_path, monkeypatch)
+    fake_tool(tmp_path, monkeypatch, "ffmpeg")  # only looked up here, not started
     d = parse_device("ffmpeg")
     assert d.name == "ffmpeg" and "pcm_f32le" in d.command and d.input_ext_fallback == "dff"
 
@@ -396,7 +400,7 @@ def _null_run(tmp_path, fmt, bits_note=""):
     del sg
     out = tmp_path / f"null-{fmt}"
     run_null(str(src), ["reference@352800", f"t={stub('--format', fmt)}"], Options(trim_start=0.5, trim_end=0.5), out, log=quiet)
-    return json.loads((out / "results.json").read_text()), (out / "index.html").read_text()
+    return json.loads((out / "results.json").read_text(encoding="utf-8")), (out / "index.html").read_text(encoding="utf-8")
 
 
 @pytest.mark.slow
@@ -425,12 +429,8 @@ def test_apply_format_limit_only_when_the_difference_sits_at_the_rounding_noise(
 # ----------------------------------------------------------------------------- findings from the dsd2pcm suite work
 
 def fake_tool(tmp_path, monkeypatch, name):
-    bindir = tmp_path / "bin"
-    bindir.mkdir(exist_ok=True)
-    exe = bindir / name
-    exe.write_text(f"#!/bin/sh\nexec {sys.executable} {STUB} \"$@\" --tone\n")
-    exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
-    monkeypatch.setenv("PATH", f"{bindir}:/usr/bin:/bin")
+    exe = program(tmp_path / "bin" / name, f"exec {sys.executable} {STUB} \"$@\" --tone", f'"{sys.executable}" "{STUB}" %* --tone')
+    monkeypatch.setenv("PATH", os.pathsep.join([str(exe.parent), "/usr/bin", "/bin"]))
 
 
 def test_dsd2pcm_preset_takes_in_and_out_without_dash_o():
@@ -500,7 +500,7 @@ def test_signals_json_records_the_file_hash_and_the_sample_hash(tmp_path):
     e = m["files"][0]
     assert e["sha256"] == hashlib.sha256((tmp_path / e["file"]).read_bytes()).hexdigest()
     assert len(e["samples_sha256"]) == 64 and e["samples_sha256"] != e["sha256"]
-    assert json.loads((tmp_path / "signals.json").read_text())["files"][0]["sha256"] == e["sha256"]
+    assert json.loads((tmp_path / "signals.json").read_text(encoding="utf-8"))["files"][0]["sha256"] == e["sha256"]
 
 
 def test_stopband_is_reported_as_not_measurable_at_352k():

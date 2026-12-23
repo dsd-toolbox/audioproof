@@ -19,7 +19,7 @@ def test_record_twice_compares_clean_and_drift_is_caught(tmp_path):
     z["power"] = z["power"] * (1 + 1e-9)          # beyond 1e-12: must fail
     np.savez(b / "spectrum.npz", **z)
     assert not oracle.compare(a, b)
-    assert json.loads((a / "manifest.json").read_text())["stages"]["modulator"]["bits"]["class"] == "exact"
+    assert json.loads((a / "manifest.json").read_text(encoding="utf-8"))["stages"]["modulator"]["bits"]["class"] == "exact"
 
 
 def test_exact_class_rejects_one_bit(tmp_path):

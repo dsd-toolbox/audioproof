@@ -35,6 +35,9 @@ from dsd_measure.fileanalysis import analyse_file
 from dsd_measure.webui import dsdinfo
 from dsd_measure.webui.server import MAX_UPLOADS, UiServer
 
+#: Alone in one process: it counts every byte the process keeps, also what a thread or cache of another test adds later.
+pytestmark = pytest.mark.serial
+
 N = int(os.environ.get("HEAP_FLAT_N", "12"))
 #: Margin of the file-analysis conditions, bytes per conversion. CALIBRATED on an idle test machine (Python 3.15.2,
 #: NumPy 2.5.5, SciPy 1.18.1, tracemalloc), head a1add61, three runs of HEAP_FLAT_N=100: the largest normal slope was

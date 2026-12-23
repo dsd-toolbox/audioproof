@@ -37,7 +37,7 @@ def load(run):
     for res in sorted(run.glob("*/results.json")):
         if res.parent.name == "comparison":
             continue
-        for p, v in leaves(json.loads(res.read_text())["metrics"]):
+        for p, v in leaves(json.loads(res.read_text(encoding="utf-8"))["metrics"]):
             out[f"{res.parent.name}{p}"] = v
     return out
 
@@ -89,7 +89,7 @@ def main(root):
                       f"{r['t']:5.2f} {r['p']:6.3f}")
             elif k in ens["direct"][0]:
                 print(f"{k:64s} {ens['direct'][0][k]:10.3f}  the same in every run of both ensembles")
-    (root / "stats.json").write_text(json.dumps(rows, indent=1) + "\n")
+    (root / "stats.json").write_text(json.dumps(rows, indent=1) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

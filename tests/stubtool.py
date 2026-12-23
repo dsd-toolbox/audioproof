@@ -28,11 +28,17 @@ ap.add_argument("--noise-dbfs", type=float, help="add white noise of this rms le
 a = ap.parse_args()
 
 if a.fail_after is not None:
-    import fcntl
-
     # read-increment-write under a lock: parallel calls must not both see the same count
-    with open(a.state, "a+") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
+    with open(a.state, "a+", encoding="utf-8") as f:
+        if sys.platform == "win32":
+            import msvcrt
+
+            f.seek(2**30)  # a byte past the text: a Windows lock also blocks reads of the bytes it covers
+            msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)  # released when the file is closed
+        else:
+            import fcntl
+
+            fcntl.flock(f, fcntl.LOCK_EX)
         f.seek(0)
         n = int(f.read() or 0)
         f.seek(0)

@@ -54,7 +54,7 @@ def load_thresholds(path):
     if not p.is_file():
         raise FileNotFoundError(f"{p}: thresholds file not found")
     try:
-        data = tomllib.loads(p.read_text())
+        data = tomllib.loads(p.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as e:
         raise ValueError(f"{p}: not valid TOML: {e}") from None
     limits = {}
@@ -114,5 +114,5 @@ def run(results, thresholds, json_out=None, log=print):
     rows = check(load_metrics(results), load_thresholds(thresholds))
     log(text(rows))
     if json_out:
-        Path(json_out).write_text(json.dumps({"passed": passed(rows), "rows": rows}, indent=2) + "\n")
+        Path(json_out).write_text(json.dumps({"passed": passed(rows), "rows": rows}, indent=2) + "\n", encoding="utf-8")
     return passed(rows)

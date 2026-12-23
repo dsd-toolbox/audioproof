@@ -70,7 +70,7 @@ def make_input(path, order=8, hinf=1.3, n=300_003, block=65_537):
 def need_sanitizer_libs(tmp):
     """Link a trivial program with the sanitizers; fail with a clear line when the image lacks libasan or libubsan."""
     probe = tmp / "probe.c"
-    probe.write_text("int main(void) { return 0; }\n")
+    probe.write_text("int main(void) { return 0; }\n", encoding="utf-8")
     r = subprocess.run(["cc", *SAN, str(probe), "-o", str(tmp / "probe")], capture_output=True, text=True)
     if r.returncode:
         print(r.stderr)
@@ -133,7 +133,7 @@ def asan(tmp):
     if r.returncode:
         print(report_head(r.stdout))
         try:
-            rnd = Path("/proc/sys/vm/mmap_rnd_bits").read_text().strip()
+            rnd = Path("/proc/sys/vm/mmap_rnd_bits").read_text(encoding="utf-8").strip()
         except OSError:
             rnd = "n/a"
         print(f"preloaded runtime: {lib}; python: {sys.executable}; exit status: {r.returncode}; vm.mmap_rnd_bits: {rnd}")

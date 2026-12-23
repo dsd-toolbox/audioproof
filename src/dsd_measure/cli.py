@@ -210,6 +210,8 @@ def _main(argv=None):
                                                       "(tracks matched by title, then by position)")
     d.add_argument("--null", action="store_true", help="with --against: also null each matched pair after fitting offset and level")
     d.add_argument("--json", dest="json_out", help="also write the figures to this file")
+    d.add_argument("--plot", metavar="DIR", help="also write plots to DIR: loudness over time, and with --against the "
+                                                 "third-octave spectra of both releases")
 
     a = ap.parse_args(argv)
 
@@ -229,10 +231,10 @@ def _main(argv=None):
         from . import stimuli
         table = stimuli.collect(log=print)
         if a.write:
-            Path(a.write).write_text(stimuli.render(table, stimuli.environment()))
+            Path(a.write).write_text(stimuli.render(table, stimuli.environment()), encoding="utf-8")
             print(f"wrote {len(table)} hashes to {a.write}")
             return EXIT_OK
-        want, env = stimuli.parse(Path(a.check).read_text())
+        want, env = stimuli.parse(Path(a.check).read_text(encoding="utf-8"))
         print(f"table made with: {', '.join(f'{k} {v}' for k, v in env.items())}")
         print(f"this machine:    {', '.join(f'{k} {v}' for k, v in stimuli.environment().items())}")
         ok, lines = stimuli.verdict(stimuli.compare(want, table), a.strict_dsd)
@@ -276,17 +278,23 @@ def _main(argv=None):
             print(content.format_album_comparison(res))
             if a.null:
                 print(content.format_null_lines(res))
+            if a.plot:
+                from . import contentplot
+                print("plots: " + ", ".join(str(p) for p in contentplot.plot_pair(res, a.file, a.against, a.plot)))
         elif Path(a.file).is_dir():
             res = content.analyse_album(a.file)
             print(content.format_album_report(res))
         else:
             res = content.analyse(a.file)
             print(content.format_report(res))
+        if a.plot and not a.against:
+            from . import contentplot
+            print("plots: " + ", ".join(str(p) for p in contentplot.plot_one(a.file, a.plot)))
         if a.json_out:
-            Path(a.json_out).write_text(json.dumps(res, indent=1) + "\n")
+            Path(a.json_out).write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8")
     elif a.cmd == "init":
         from .run import EXAMPLE_SUITE
-        Path(a.path).write_text(EXAMPLE_SUITE)
+        Path(a.path).write_text(EXAMPLE_SUITE, encoding="utf-8")
         print(f"wrote {a.path}")
     elif a.cmd == "signals":
         from . import plan as pl

@@ -37,6 +37,7 @@ The documentation index for dsd-measure, the deterministic measurement kit for D
 - [Numeric port: oracle and tolerance table](design/rust-oracle.md): the Python oracle, vectors and tolerance table for the Rust port.
 - [Guided front end plan](design/guided-front-end.md): what a macOS or Windows user who is not a programmer still needs, and the milestones.
 - [Memory gate (web UI and file analysis)](memory-gate.md): the heap-flat conditions, margins and gate runs.
+- [ARM test plan (aarch64 Linux)](arm-test-plan.md): where the ARM legs run, board limits, leg times.
 
 ## Project
 
