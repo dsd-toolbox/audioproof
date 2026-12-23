@@ -776,7 +776,8 @@ pub fn dc_offset(x: &[f64]) -> Value {
     json!({"dc": m, "dc_dbfs": 20.0 * m.abs().max(1e-300).log10()})
 }
 
-fn argmax_abs(x: &[f64]) -> usize {
+/// Where the largest magnitude is; 0 for an empty slice.
+pub(crate) fn argmax_abs(x: &[f64]) -> usize {
     let mut best = 0;
     for (i, v) in x.iter().enumerate() {
         if v.abs() > x[best].abs() {

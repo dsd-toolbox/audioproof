@@ -427,3 +427,69 @@ fn the_number_of_jobs_changes_no_figure() {
         assert!(one["metrics"].as_object().unwrap().len() > 15);
     }
 }
+
+/// A modulator that takes its input down by 20 dB: the shaped noise at DSD64 is then far louder than the impulse that finds the
+/// device delay. The delay once read 0.8 s for such a device, and the polarity test ended in a panic.
+struct Quiet {
+    inner: ReferenceDevice,
+    late_s: f64,
+}
+
+impl Device for Quiet {
+    fn name(&self) -> &str {
+        "quiet"
+    }
+    fn dsd_rate(&self) -> u32 {
+        self.inner.dsd_rate()
+    }
+    fn gain_db(&self) -> f64 {
+        20.0
+    }
+    fn pcm_to_dsd(
+        &self,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        let lead = (self.late_s * fs as f64) as usize;
+        let y: Vec<Vec<f64>> = x
+            .iter()
+            .map(|c| {
+                let late = std::iter::repeat_n(0.0, lead).chain(c.iter().map(|v| 0.1 * v));
+                late.take(c.len()).collect()
+            })
+            .collect();
+        self.inner.pcm_to_dsd(&y, fs, tag, work, ctl)
+    }
+}
+
+#[test]
+fn the_delay_is_found_under_loud_ultrasonic_noise() {
+    for late_s in [0.0, 0.05] {
+        let dev = Quiet {
+            inner: ReferenceDevice::new(2822400),
+            late_s,
+        };
+        let only = ["impulse", "polarity"].map(String::from);
+        let r = measure_device(&dev, "tiny", 44100, Some(&only), &NoControl).unwrap();
+        let s = r["metrics"]["latency"]["seconds"].as_f64().unwrap();
+        assert!((s - late_s).abs() < 5e-5, "{s} for {late_s}");
+        assert_eq!(r["metrics"]["polarity"], "normal");
+    }
+}
+
+/// A device that answers with something else than the signal has no usable delay: that is said, not a crash.
+#[test]
+fn an_impossible_delay_is_not_measured() {
+    let dev = Quiet {
+        inner: ReferenceDevice::new(2822400),
+        late_s: 0.6,
+    };
+    let only = ["polarity".to_string()];
+    let r = measure_device(&dev, "tiny", 44100, Some(&only), &NoControl).unwrap();
+    assert!(r["errors"].as_array().unwrap().is_empty());
+    let why = r["not_run"]["polarity"].as_str().unwrap_or("none");
+    assert!(why.contains("outside the test signal"), "{why}: {r}");
+}

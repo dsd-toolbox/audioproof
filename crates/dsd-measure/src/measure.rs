@@ -3,6 +3,7 @@
 //! files and are decoded a piece at a time so memory stays bounded.
 
 use crate::analyse as an;
+use crate::analyse::argmax_abs;
 use crate::control::Control;
 use crate::decode::to_rate;
 use crate::device::{Device, DeviceClass, DsdOut, Work};
@@ -537,13 +538,18 @@ impl<'a> Chain<'a> {
         x[at] += 10f64.powf(ref_dbfs() / 20.0);
         let (y, fs, _) = self.run1(&x, "latency", None, REF_FS as u32)?;
         let k0 = (0.1 * fs as f64) as usize;
-        let mut best = (k0, f64::MIN);
-        for (i, v) in y[k0..].iter().enumerate() {
-            if v.abs() > best.1 {
-                best = (k0 + i, v.abs());
-            }
+        let mut window = k0..y.len();
+        // The noise a modulator shapes above the audio band can be louder than the impulse (seen at DSD64), and its highest
+        // peak lies anywhere. So the impulse is found in the audio band first, and only its neighbourhood is searched.
+        if fs > 44_100 && fs % 44_100 == 0 {
+            let m = (fs / 44_100) as usize;
+            let audio = to_rate(&y, fs, 44_100, 20_000.0)?;
+            let near = m * (k0 / m + argmax_abs(audio.get(k0 / m..).unwrap_or(&[])));
+            window = near.saturating_sub(2 * m).max(k0)..(near + 2 * m + 1).min(y.len());
         }
-        let l = best.0 as f64 / fs as f64 - at as f64 / ir as f64;
+        let from = window.start;
+        let best = from + argmax_abs(y.get(window).unwrap_or(&[]));
+        let l = best as f64 / fs as f64 - at as f64 / ir as f64;
         *known = Some(l);
         Ok(l)
     }
@@ -1348,6 +1354,12 @@ impl Ctx<'_, '_> {
         let sc = fs as f64 / ir as f64;
         let c = ((p.len() / 2) as f64 * sc + (lat * fs as f64).round_ties_even()) as isize;
         let seg = slice(&y, c - 200, c + 200 + (20.0 * sc) as isize);
+        if c < 200 || seg.is_empty() {
+            return Err(Skip::NotRun(format!(
+                "the device delay read as {:.0} ms, outside the test signal",
+                lat * 1000.0
+            )));
+        }
         self.m.insert(
             "polarity".into(),
             json!(an::polarity(seg, &p[p.len() / 2 - 4..p.len() / 2 + 14])),
