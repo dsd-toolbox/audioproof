@@ -38,3 +38,17 @@ jobs:
         run: sh scripts/audit-public.sh
       - name: Test
         run: cargo test --release --workspace --locked
+
+  msrv:
+    # Cargo.toml promises this version (rust-version).
+    name: builds with Rust 1.85
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.85.0 --profile minimal
+      - run: cargo +1.85.0 check --workspace --locked

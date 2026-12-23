@@ -303,8 +303,12 @@ pub struct VerifyOptions {
 
 /// Integer samples of a PCM WAV file of 8, 16, 24 or 32 bits.
 pub fn read_wav_ints(path: &Path) -> Result<Vec<Vec<i64>>> {
+    wav_ints(&std::fs::read(path)?)
+}
+
+/// [`read_wav_ints`] of the bytes of a file.
+pub fn wav_ints(b: &[u8]) -> Result<Vec<Vec<i64>>> {
     let bad = |t: &str| Err(Error::Format(format!("the output {t}")));
-    let b = std::fs::read(path)?;
     if b.len() < 12 || &b[..4] != b"RIFF" || &b[8..12] != b"WAVE" {
         return bad("is not a WAV file");
     }

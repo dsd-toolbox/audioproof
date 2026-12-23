@@ -312,6 +312,11 @@ pub(crate) fn md5_of(data: &[Vec<i32>], bits: u32) -> [u8; 16] {
 
 /// Decode a whole FLAC file.
 pub fn read(b: &[u8]) -> Result<Flac> {
+    read_limited(b, MAX_SAMPLES)
+}
+
+/// [`read`] that refuses a file with more than `max_samples` samples, all channels counted.
+pub fn read_limited(b: &[u8], max_samples: usize) -> Result<Flac> {
     if b.get(..4) != Some(b"fLaC") {
         return bad("not a FLAC file");
     }
@@ -348,8 +353,8 @@ pub fn read(b: &[u8]) -> Result<Flac> {
         if ch.len() != channels {
             return bad("the number of channels changes inside the stream");
         }
-        if (data[0].len() + ch[0].len()) * channels > MAX_SAMPLES {
-            return bad("more than 268 million samples");
+        if (data[0].len() + ch[0].len()) * channels > max_samples {
+            return bad("too many samples");
         }
         for (d, c) in data.iter_mut().zip(&ch) {
             for &x in c {
