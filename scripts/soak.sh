@@ -3,7 +3,7 @@
 # It looks for three faults: a hang (one run takes longer than RUN_LIMIT seconds), a worker leak (a
 # dsd-measure process is left after a run ended) and result drift (a results.json differs from the first run's).
 # usage: sh scripts/soak.sh OUTDIR [MINUTES] [JOBS]      (defaults: 90 minutes, 4 jobs)
-# Environment: PYTHON (default python3), RUN_LIMIT (seconds for one run, default 3600), MIN_RUNS (default 2).
+# Environment: PYTHON (default python3), RUN_LIMIT (seconds for one run, default 3600), MIN_RUNS (default 2), SETTLE (seconds the process count has to fall back after a run, default 30).
 # A run that has started is finished; no new run starts once MINUTES have passed (and at least MIN_RUNS are done).
 # Exit 0: no fault; 1: a fault (the last lines say which); 2: bad usage.
 set -u
@@ -12,6 +12,7 @@ minutes=${2:-90}
 jobs=${3:-4}
 limit=${RUN_LIMIT:-3600}
 min_runs=${MIN_RUNS:-2}
+settle=${SETTLE:-30}
 PY=${PYTHON:-python3}
 mkdir -p "$1" || exit 2
 out=$(cd "$1" && pwd)
@@ -40,10 +41,15 @@ while :; do
     elif [ "$rc" -ne 0 ]; then
         echo "FAULT run $n exited $rc (see run$n.log)"; tail -n 5 "run$n.log"; faults=$((faults + 1))
     fi
-    sleep 2
-    procs=$(count_procs)
+    # A worker that is still leaving when the run has ended is not a leak: the count gets SETTLE seconds
+    # (default 30) to fall back to the first count. A process that is still there then is a leak, and is named.
+    procs=$(count_procs); waited=0
+    while [ "$procs" -gt "$base_procs" ] && [ "$waited" -lt "$settle" ]; do
+        sleep 1; waited=$((waited + 1)); procs=$(count_procs)
+    done
     if [ "$procs" -gt "$base_procs" ]; then
-        echo "FAULT leak: $procs dsd-measure processes after run $n, $base_procs before the first"; faults=$((faults + 1))
+        echo "FAULT leak: $procs dsd-measure processes after run $n (waited $waited s), $base_procs before the first"; faults=$((faults + 1))
+        pgrep -af "dsd_measure|dsd-measure" 2>/dev/null | grep -v "^$$ " | cut -c1-200
         pkill -f "dsd_measure|dsd-measure" 2>/dev/null
     fi
     if [ "$n" -gt 1 ] && [ "$rc" -eq 0 ]; then
