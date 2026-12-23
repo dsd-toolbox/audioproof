@@ -9,8 +9,9 @@ Every command of the program. `dsd-measure COMMAND --help` lists the options of 
 | `quick` | measures one converter: the built-in reference, a known tool, or any command with `{input}` and `{output}` |
 | `run` | runs a suite file (TOML) and writes `results.json` for each device |
 | `measure` | measures a class A, B or C device given by a command, with free choice of rates and tests |
-| `modcheck` | judges a PCM-to-DSD modulator at DSD512 and DSD1024 against fixed limits |
-| `null` | compares two WAV or AIFF files after aligning them |
+| `modcheck` | judges a modulator at DSD512 and DSD1024 against fixed limits; with `--source dsd64` a DSD-to-DSD converter |
+| `null` | compares two WAV or AIFF files after aligning them, or one DSD file through two or more [decoders](#the-null-test) |
+| `signals` | writes the test signals a run feeds a converter, with their hashes |
 | `gate` | compares two results and fails when the new one is worse than its repeatability allows |
 | `dr` | dynamic range, loudness, peaks and clipping of a file or a folder (WAV, AIFF, DSF, DSDIFF) |
 | `file` | level, dynamic range and spectrum of a DSF or DSDIFF file |
@@ -19,6 +20,22 @@ Every command of the program. `dsd-measure COMMAND --help` lists the options of 
 | `versions` | prints versions |
 
 A wrong option or value ends with status 2 and a message that starts with `error:`. A file that cannot be read ends with status 1.
+
+## The null test
+
+<!-- docs-run: skip="needs a DSD file and two decoders" -->
+```sh
+dsd-measure null track.dsf reference@176400 "new=mydecoder {input} {output}" -o null-report
+```
+
+Every decoder gets the same file, and each is compared with the first. With only one named, the built-in reference decoder is the first. The result is `null-report/results.json`, and one line per pair on the terminal. A decoder is one of these:
+
+- `reference` or `reference@RATE`: the built-in decoder.
+- `ffmpeg`, `dsd2pcm` or `sox-dsd`: that program. `dsd2pcm:--filter fast` adds arguments.
+- `NAME=COMMAND` with `{input}` and `{output}`. In front of the command, `dsd:` says that it writes DSD, `pcm44100:` (any rate) gives it PCM decoded from the file, and `dff:` gives it a DSDIFF file.
+- The name of a `[[device]]` in the file given with `--suite`.
+
+All outputs are held in memory: about 1.7 GB for five minutes of stereo at 352.8 kHz per decoder.
 
 ## The suite file
 
@@ -40,6 +57,8 @@ name = "reference decoder"
 adapter = "reference"
 class = "A"
 ```
+
+A converter that takes DSD and writes DSD can be measured as class B with `source = "dsd64"`: `{input}` is then a DSD64 file made by the reference modulator, so its figures include that first stage. To measure it alone, use class C.
 
 Each device writes a folder named after it. Every character of the name except letters, digits, `-` and `_` becomes `-`, and two names that would share a folder are refused, also when they differ only in capitals. A suite file is a program: its commands run with your rights.
 

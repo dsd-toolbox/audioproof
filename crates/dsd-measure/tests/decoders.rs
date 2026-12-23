@@ -39,6 +39,8 @@ fn decoders_are_compared_on_one_dsd_file() {
     assert_eq!(copy["pairs"][0]["verdict"]["tier"], "identical", "{copy}");
     assert_eq!(copy["pairs"][0]["b"], "copy");
 
+    assert!(src.is_file(), "the user's file is gone");
+
     // a converter that takes PCM and writes DSD: this program's own modulator, once as it is and once 1 dB down
     let me = env!("CARGO_BIN_EXE_dsd-measure");
     let modulate = format!("pcm88200:dsd:{me} modulate {{input}} {{output}} 11289600");
@@ -53,34 +55,27 @@ fn decoders_are_compared_on_one_dsd_file() {
 
 #[test]
 fn a_known_fault_has_the_depth_it_should() {
-    // decode with the reference, add a tone 80 dB below the signal, and give that as the other decoder's output
+    // twenty tones, and the same with one more tone 80 dB below their sum
     use dsd_measure::nulltest::{compare, ArrayTrack};
-    let tmp = tempfile::tempdir().unwrap();
-    let src = multitone(tmp.path());
-    let d = dsd_measure::device::DsdOut::from_one(dsd_measure::dsd::DsdFile::open(&src).unwrap());
-    let y = d.decode(0, 88200, 20000.0, &NoControl).unwrap();
-    // the file is deleted with the decoder's handle, so everything below works on PCM
-    let mid = &y[44100..y.len() - 44100];
-    let rms = (mid.iter().map(|v| v * v).sum::<f64>() / mid.len() as f64).sqrt();
-    let a = rms * 1e-4 * 2f64.sqrt();
+    use std::f64::consts::PI;
+    let fs = 88200.0;
+    let sine = |f: f64, a: f64, i: usize| a * (2.0 * PI * f * i as f64 / fs + f).sin();
+    let y: Vec<f64> = (0..6 * 88200)
+        .map(|i| (0..20).map(|k| sine(97.3 * 1.29f64.powi(k), 0.02, i)).sum())
+        .collect();
+    let a = 0.02 * 20f64.sqrt() * 1e-4;
     let z: Vec<f64> = y
         .iter()
         .enumerate()
-        .map(|(i, v)| v + a * (2.0 * std::f64::consts::PI * 3456.7 * i as f64 / 88200.0).sin())
+        .map(|(i, v)| v + sine(3456.7, a, i))
         .collect();
-    let (ta, tb) = (
-        ArrayTrack {
-            data: vec![y],
-            rate: 88200,
-        },
-        ArrayTrack {
-            data: vec![z],
-            rate: 88200,
-        },
-    );
-    let r = compare(&ta, &tb, &NullOptions::default(), None).unwrap();
+    let track = |d: Vec<f64>| ArrayTrack {
+        data: vec![d],
+        rate: 88200,
+    };
+    let r = compare(&track(y), &track(z), &NullOptions::default(), None).unwrap();
     let depth = r["verdict"]["depth_db"].as_f64().unwrap();
-    assert!((depth - 80.0).abs() < 0.2, "{depth}");
+    assert!((depth - 80.0).abs() < 0.1, "{depth}");
 }
 
 #[test]
@@ -124,13 +119,13 @@ fn a_dsd_converter_is_measured_like_a_modulator() {
         source_dsd: Some(2_822_400),
     });
     let own = run(&ReferenceDevice::new(2_822_400));
-    for (what, tol) in [("sinad_db", 1.5), ("fundamental_dbfs", 0.001)] {
-        let (a, b) = (
-            copy["tone_0dbsacd"][what].as_f64().unwrap(),
-            own["tone_0dbsacd"][what].as_f64().unwrap(),
-        );
+    let near = |what: &str, a: &Value, b: &Value, tol: f64| {
+        let (a, b) = (a.as_f64().unwrap(), b.as_f64().unwrap());
         assert!((a - b).abs() < tol, "{what}: {a} against {b}");
-    }
+    };
+    let sinad = |m: &Value| m["tone_0dbsacd"]["sinad_db"].clone();
+    near("SINAD", &sinad(&copy), &sinad(&own), 1.5);
+    near("gain", &copy["gain_error_db"], &own["gain_error_db"], 0.001);
 }
 
 /// modcheck with a DSD64 source, on the copy: what the device reads is what the source reads.

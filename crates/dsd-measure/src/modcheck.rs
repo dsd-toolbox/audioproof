@@ -1335,17 +1335,14 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
         let (mut f_map, mut extra) = (Map::new(), Map::new());
         for (tag, x) in &sigs {
             let p = dsd64_source(tag, x, opts.in_rate, &mut work, ctl)?;
-            let s = DsdOut::from_one(DsdFile::open(&p)?);
+            let s = DsdOut::borrow(DsdFile::open(&p)?);
             if tag == "impulse" {
                 source_curves = Some(impulse_curves(&s, opts.in_rate, ctl)?);
             } else {
                 let lat = source_curves.as_ref().map_or(0.0, |c| c.delay_s);
                 analyse_tag(tag, &s, lat, opts.in_rate, &mut f_map, &mut extra, ctl)?;
             }
-            // `s` deletes its file when it goes, so the device gets a copy
-            let keep = work.path(&format!("{tag}-source-copy.dsf"));
-            std::fs::rename(&p, &keep)?;
-            sources.push(keep);
+            sources.push(p);
         }
         derive(&mut f_map);
         source_figures = Some(f_map);

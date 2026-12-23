@@ -52,7 +52,7 @@ It measures THD+N, SINAD, dynamic range, noise, intermodulation, frequency respo
 
 **How it is proven.** On the quick profile at DSD64, every figure for the built-in reference devices of class A, B and C is compared with eight recorded runs of the Python version. The full profile, and the other rates and output formats, are not compared yet. Results below the chain's own floor say more about the tool than about the device; [methodology limits](docs/methodology-limits.md) says what the figures can and cannot show.
 
-**Missing compared with the Python version:** report pages and conclusions, FLAC, a null test that decodes a DSD file by itself, and the commands `signals`, `limits`, `stimuli`, `check`, `compare` and `audio-verify`.
+**Missing compared with the Python version:** report pages and conclusions, FLAC, and the commands `limits`, `stimuli`, `check`, `compare` and `audio-verify`.
 
 ## Documentation
 

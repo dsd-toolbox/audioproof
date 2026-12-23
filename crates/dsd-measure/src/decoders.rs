@@ -171,7 +171,7 @@ impl Decoder {
     ) -> Result<(ArrayTrack, Option<AudioFormat>, Value)> {
         let (data, rate, fmt, info) = match self {
             Decoder::Reference { out_rate, .. } => {
-                let dsd = DsdOut::from_one(DsdFile::open(source)?);
+                let dsd = DsdOut::borrow(DsdFile::open(source)?);
                 let data = (0..dsd.channels())
                     .map(|c| dsd.decode(c, *out_rate, 20000.0, ctl))
                     .collect::<Result<Vec<_>>>()?;
@@ -189,7 +189,7 @@ impl Decoder {
                 let converted = f.kind != *input || pcm_in.is_some();
                 let i = if let Some(fs) = pcm_in {
                     let i = work.path("in.wav");
-                    let dsd = DsdOut::from_one(f);
+                    let dsd = DsdOut::borrow(f);
                     let mut data = vec![];
                     for c in 0..dsd.channels() {
                         data.push(if dsd.rate % fs == 0 {
@@ -207,7 +207,7 @@ impl Decoder {
                     } else {
                         "in.dsf"
                     });
-                    DsdOut::from_one(f).write_to(&i, *input, ctl)?;
+                    DsdOut::borrow(f).write_to(&i, *input, ctl)?;
                     i
                 } else {
                     source.to_path_buf()

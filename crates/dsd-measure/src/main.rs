@@ -846,19 +846,28 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 (first.ends_with(".dsf") || first.ends_with(".dff")).then(|| items.remove(0))
             });
             items.extend(s.get_many::<String>("device").unwrap_or_default());
+            // a wrong command line, like every other missing file or argument: status 2
+            let usage = |text: String| {
+                eprintln!("error: {text}\n\nFor more information, try 'dsd-measure null --help'.");
+                Ok(ExitCode::from(2))
+            };
             if let Some(src) = source {
                 if items.is_empty() {
-                    return Err(Error::Invalid(
-                        "name at least one decoder to compare".into(),
-                    ));
+                    return usage("name at least one decoder to compare".into());
+                }
+                if let Err(e) = existing_path(src) {
+                    return usage(e);
                 }
                 return cmd_null_dsd(s, Path::new(src), &items, &opts);
             }
             let [a, b] = items[..] else {
-                return Err(Error::Invalid(
+                return usage(
                     "null needs two WAV or AIFF files, or a DSF or DFF file and decoders".into(),
-                ));
+                );
             };
+            if let Err(e) = existing_path(a).and_then(|_| existing_path(b)) {
+                return usage(e);
+            }
             let (ta, fa) = nulltest::ArrayTrack::from_wav(Path::new(a))?;
             let (tb, fb) = nulltest::ArrayTrack::from_wav(Path::new(b))?;
             let diff_wav = s.get_one::<String>("diff-wav").map(Path::new);

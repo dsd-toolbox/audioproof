@@ -98,17 +98,23 @@ impl Work {
     }
 }
 
-/// What a class B device wrote: one or more DSD files that together hold every channel.
+/// What a class B device wrote: one or more DSD files that together hold every channel. The files are temporary and are
+/// deleted with the value, unless it was made with [`DsdOut::borrow`].
 pub struct DsdOut {
     files: Vec<DsdFile>,
     /// (file, channel in that file) per output channel
     map: Vec<(usize, usize)>,
     pub rate: u32,
     pub log: Vec<(String, String)>,
+    /// The files are somebody else's and stay when the value goes.
+    borrowed: bool,
 }
 
 impl Drop for DsdOut {
     fn drop(&mut self) {
+        if self.borrowed {
+            return;
+        }
         for f in &self.files {
             let _ = std::fs::remove_file(&f.path);
         }
@@ -116,6 +122,13 @@ impl Drop for DsdOut {
 }
 
 impl DsdOut {
+    /// A file of the user: it is read and never deleted.
+    pub fn borrow(f: DsdFile) -> Self {
+        let mut d = Self::from_one(f);
+        d.borrowed = true;
+        d
+    }
+    /// A temporary file, which is deleted with the value.
     pub fn from_one(f: DsdFile) -> Self {
         let map = (0..f.channels).map(|c| (0, c)).collect();
         let rate = f.rate;
@@ -124,6 +137,7 @@ impl DsdOut {
             map,
             rate,
             log: vec![],
+            borrowed: false,
         }
     }
     pub fn from_mono(files: Vec<DsdFile>) -> Self {
@@ -134,6 +148,7 @@ impl DsdOut {
             map,
             rate,
             log: vec![],
+            borrowed: false,
         }
     }
     pub fn channels(&self) -> usize {
