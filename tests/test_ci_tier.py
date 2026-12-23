@@ -100,7 +100,7 @@ def test_a_red_night_of_the_rust_oracle_names_the_figures(monkeypatch, tmp_path,
     calls, still_open = [], []
     monkeypatch.setattr(issue.ng, "open_issues", lambda *a: still_open)
     monkeypatch.setattr(issue.ng, "add_label", lambda *a: calls.append(("label", a[-1])))
-    monkeypatch.setattr(issue.ng, "call", lambda api, token, method, path, body=None: calls.append((method, path, body)) or {"number": 7})
+    monkeypatch.setattr(issue.ng, "call", lambda api, token, method, path, body=None: calls.append((method, path, body)) or ([] if method == "GET" else {"number": 7}))
     monkeypatch.setenv("TOKEN", "t")
     (tmp_path / "compare.log").write_text(log, encoding="utf-8")
 
