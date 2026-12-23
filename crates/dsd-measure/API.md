@@ -113,9 +113,13 @@ All return `serde_json::Value` (or plain values) and take a `&dyn Control` where
   `nulltest::compare(&a, &b, &NullOptions::default(), diff_wav: Option<&Path>) -> Result<Value>`: aligns delay (fractional, to the sample),
   matches gain and polarity, subtracts block-wise and returns per-channel depth, third-octave residual and the `verdict` tier. `apply_format_limit` caps the
   verdict when the output word length is the limit.
+* `repeat`: repeatability. `repeat::measure_repeated(dev, profile, in_rate, only, runs, ctl) -> Result<Value>` is `measure_device` over `runs` realisations
+  of the test signals (1, or at least `MIN_RUNS` = 8) and adds `metrics.repeatability`: `runs`, `varied`, `interval`, `profile`, `in_rate` and `figures`, per figure
+  `mid_db`, `half_db`, `values`, `floor_db` and `at_floor` (null: floor not known). Only `REPEATED_STEPS` run more than once. `table(&metrics) -> Option<String>` prints it.
+  `check_comparable(&old, &new) -> Vec<String>` (empty means comparable), `compare(&old, &new) -> Vec<Value>` and `format_comparison(&rows, old_name, new_name)` compare two results.
 * `gate`: release gate. `gate::load_metrics(path)`, `check_same_conditions(&old, &new) -> Vec<String>` (empty means comparable),
   `compare(&old, &new, scale) -> Vec<Value>` (one row per figure in `GATE_METRICS`), `passed(&rows) -> bool`, `format_table(&rows, old_name, new_name)`.
-* Command line (binary only, behind the default `cli` feature using `clap` 4.6): `file`, `stimulus`, `measure`, `quick`, `run`, `null`, `modcheck`, `gate`, `dr`, `modulate`, `versions`.
+* Command line (binary only, behind the default `cli` feature using `clap` 4.6): `file`, `stimulus`, `measure`, `quick`, `run`, `null`, `modcheck`, `gate`, `compare`, `dr`, `modulate`, `versions`.
   Library consumers can pass `--no-default-features` to avoid pulling in `clap` or `toml`.
 
 ## Example for an app shell

@@ -13,12 +13,14 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 ### Removed
 
 - **The Python version is gone from the main branch.** dsd-measure is now the Rust library and command line tool in `crates/`. The Python source stays in the history: the tag v0.1.4 has the last release, commit `9bf11baa8789` the last state. It is no longer maintained, and there will be no 0.1.5.
-- With it went what the Rust version does not have yet: report pages and conclusions, FLAC, the null test that decodes a DSD file, and the commands `signals`, `limits`, `stimuli`, `check`, `compare`, `init`, `schema`, `cache` and `audio-verify`.
+- With it went what the Rust version does not have yet: report pages and conclusions, FLAC, the null test that decodes a DSD file, and the commands `signals`, `limits`, `stimuli`, `check`, `init`, `schema`, `cache` and `audio-verify`.
 - Dropped as well: the browser interface (`dsd-measure ui`), the setup programs for Windows and macOS, the prebuilt wheels, the GitHub Action `gate` on the main branch, and the example reports. A workflow that pins the action to a release tag keeps working.
 
 ### Added
 
 - The Rust version: a library crate and one command line program. It measures class A, B and C converters, compares two files (`null`), judges modulators at DSD512 and DSD1024 (`modcheck`), compares two results (`gate`) and reads dynamic range and loudness (`dr`). [Command line options](docs/options.md) has the list.
+- Repeatability intervals: `quick`, `measure` and `run` take `--repeat N` (8 or more; `repeat = 8` in a suite file). The dither seed, tone phase, sub-sample offset and record start change from run to run, and the table gives each figure as `x +- y dB`. Without the option nothing changes.
+- `dsd-measure compare OLD NEW` compares two such results. It marks a difference only when the intervals do not overlap and neither figure is at the floor of the reference chain.
 - The coefficients of the reference modulator are stored in the program, so every machine modulates with the same numbers. Results carry the range the chain itself has at DSD64, DSD128 and DSD256 (`reference_floor.chain_range`) when only the last bits of these coefficients change; at DSD64 its THD moves between -165.7 and -157.8 dB.
 
 ### Fixed

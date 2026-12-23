@@ -26,6 +26,7 @@ pub mod outformat;
 pub mod pcm;
 #[cfg(feature = "plots")]
 pub mod plots;
+pub mod repeat;
 pub mod rng;
 pub mod signals;
 pub mod wav;

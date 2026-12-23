@@ -9,7 +9,7 @@ use dsd_measure::device::{
 };
 use dsd_measure::dsd::Kind;
 use dsd_measure::error::{Error, Result};
-use dsd_measure::{fileanalysis, gate, measure, modcheck, nulltest, pcm, plots};
+use dsd_measure::{fileanalysis, gate, modcheck, nulltest, pcm, plots, repeat};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -39,6 +39,22 @@ fn existing_path(s: &str) -> std::result::Result<String, String> {
         return Err("no such file or folder".into());
     }
     Ok(s.to_string())
+}
+
+/// 1 is a single run; an interval needs at least [`repeat::MIN_RUNS`].
+fn repeat_count(s: &str) -> std::result::Result<usize, String> {
+    match s.parse::<usize>() {
+        Ok(n) if n == 1 || n >= repeat::MIN_RUNS => Ok(n),
+        _ => Err(format!("use 1, or at least {}", repeat::MIN_RUNS)),
+    }
+}
+
+fn repeat_arg() -> Arg {
+    Arg::new("repeat")
+        .long("repeat")
+        .value_name("N")
+        .value_parser(repeat_count)
+        .help("Measure over N realisations of the test signals (8 or more) and report every table figure as x +- y dB")
 }
 
 fn non_empty(s: &str) -> std::result::Result<String, String> {
@@ -122,6 +138,7 @@ fn cli_base() -> Command {
                 .arg(Arg::new("target-rate").long("target-rate").value_parser(clap::value_parser!(u32)).default_value("11289600"))
                 .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]).default_value("quick"))
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
+                .arg(repeat_arg())
                 .arg(Arg::new("only").long("only").help("Comma-separated test names"))
                 .arg(Arg::new("rates").long("rates").help("Comma-separated extra DSD rates for the rate table"))
                 .arg(Arg::new("plots").long("plots").help("Directory to write SVG plots into"))
@@ -138,6 +155,7 @@ fn cli_base() -> Command {
                 .arg(Arg::new("target-rate").long("target-rate").value_parser(clap::value_parser!(u32)).default_value("11289600"))
                 .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]).default_value("quick"))
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
+                .arg(repeat_arg())
                 .arg(Arg::new("out").short('o').long("out").default_value("report")),
         )
         .subcommand(
@@ -146,6 +164,7 @@ fn cli_base() -> Command {
                 .arg(Arg::new("suite").required(true))
                 .arg(Arg::new("out").short('o').long("out"))
                 .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]))
+                .arg(repeat_arg())
                 .arg(Arg::new("only").long("only").help("Comma-separated test names")),
         )
         .subcommand(
@@ -181,6 +200,13 @@ fn cli_base() -> Command {
                 .arg(Arg::new("new").required(true))
                 .arg(Arg::new("scale").long("scale").value_parser(clap::value_parser!(f64)).default_value("1"))
                 .arg(Arg::new("json").long("json")),
+        )
+        .subcommand(
+            Command::new("compare")
+                .about("Compare two results measured with --repeat: a difference is marked only outside their intervals and above the floor")
+                .arg(Arg::new("old").required(true))
+                .arg(Arg::new("new").required(true))
+                .arg(Arg::new("json").long("json").help("Write the rows as JSON to this file")),
         )
         .subcommand(
             Command::new("dr")
@@ -372,6 +398,7 @@ fn cmd_run(
     out_override: Option<&String>,
     prof_override: Option<&String>,
     only_override: Option<&String>,
+    repeat_override: Option<usize>,
 ) -> Result<ExitCode> {
     let text = std::fs::read_to_string(suite_path)?;
     let doc: toml::Table = toml::from_str(&text)
@@ -395,6 +422,19 @@ fn cmd_run(
         .and_then(|s| s.get("in_rate"))
         .and_then(|v| v.as_integer())
         .unwrap_or(88200) as u32;
+    let runs = match (repeat_override, suite.and_then(|s| s.get("repeat"))) {
+        (Some(n), _) => n,
+        (None, None) => 1,
+        (None, Some(v)) => v
+            .as_integer()
+            .and_then(|n| repeat_count(&n.to_string()).ok())
+            .ok_or_else(|| {
+                Error::Format(format!(
+                    "suite key repeat: use 1, or at least {}",
+                    repeat::MIN_RUNS
+                ))
+            })?,
+    };
     let only: Option<Vec<String>> = only_override.map(|s| {
         s.split(',')
             .map(|x| x.trim().to_string())
@@ -466,8 +506,18 @@ fn cmd_run(
                 klass.as_str()
             );
         }
-        let res = measure::measure_device(dev.as_ref(), profile, in_rate, only.as_deref(), &ctl)?;
+        let res = repeat::measure_repeated(
+            dev.as_ref(),
+            profile,
+            in_rate,
+            only.as_deref(),
+            runs,
+            &ctl,
+        )?;
         end_progress();
+        if let Some(t) = repeat::table(&res["metrics"]) {
+            println!("{name}\n{t}\n");
+        }
         if res["errors"].as_array().is_some_and(|e| !e.is_empty()) {
             had_error = true;
         }
@@ -641,8 +691,20 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             };
             let dev = build_device(spec, klass, rate, out_rate, target_rate, 0.0, extra, None)?;
             let ctl = progress_flag();
-            let v = measure::measure_device(dev.as_ref(), profile, in_rate, only.as_deref(), &ctl)?;
+            let runs = s.get_one::<usize>("repeat").copied().unwrap_or(1);
+            let v = repeat::measure_repeated(
+                dev.as_ref(),
+                profile,
+                in_rate,
+                only.as_deref(),
+                runs,
+                &ctl,
+            )?;
             end_progress();
+            // the result itself may go to stdout
+            if let Some(t) = repeat::table(&v["metrics"]) {
+                eprintln!("{t}");
+            }
             write_json(&v, s.get_one::<String>("out"))?;
             if let Some(dir) = s.get_one::<String>("plots") {
                 let written = plots::render_all(&v, Path::new(dir))?;
@@ -666,8 +728,12 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             let out_dir = PathBuf::from(s.get_one::<String>("out").unwrap());
             let dev = build_device(conv, klass, rate, out_rate, target_rate, 0.0, vec![], cmd)?;
             let ctl = progress_flag();
-            let v = measure::measure_device(dev.as_ref(), profile, in_rate, None, &ctl)?;
+            let runs = s.get_one::<usize>("repeat").copied().unwrap_or(1);
+            let v = repeat::measure_repeated(dev.as_ref(), profile, in_rate, None, runs, &ctl)?;
             end_progress();
+            if let Some(t) = repeat::table(&v["metrics"]) {
+                println!("{t}\n");
+            }
             std::fs::create_dir_all(&out_dir)?;
             let res_path = out_dir.join("results.json");
             std::fs::write(&res_path, serde_json::to_string_pretty(&v).unwrap() + "\n")?;
@@ -684,6 +750,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             s.get_one::<String>("out"),
             s.get_one::<String>("profile"),
             s.get_one::<String>("only"),
+            s.get_one::<usize>("repeat").copied(),
         ),
         Some(("null", s)) => {
             let (ta, fa) =
@@ -768,6 +835,25 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             } else {
                 ExitCode::from(1)
             })
+        }
+        Some(("compare", s)) => {
+            let old_p = Path::new(s.get_one::<String>("old").unwrap());
+            let new_p = Path::new(s.get_one::<String>("new").unwrap());
+            let (mo, mn) = (gate::load_metrics(old_p)?, gate::load_metrics(new_p)?);
+            let bad = repeat::check_comparable(&mo, &mn);
+            if !bad.is_empty() {
+                return Err(Error::Invalid(format!(
+                    "these two results cannot be compared: {}",
+                    bad.join("; ")
+                )));
+            }
+            let rows = repeat::compare(&mo, &mn);
+            println!("{}", repeat::format_comparison(&rows, "old", "new"));
+            if let Some(jp) = s.get_one::<String>("json") {
+                let v = json!({"old": old_p.display().to_string(), "new": new_p.display().to_string(), "rows": rows});
+                write_json(&v, Some(jp))?;
+            }
+            Ok(ExitCode::SUCCESS)
         }
         Some(("dr", s)) => {
             let v = cmd_dr(Path::new(s.get_one::<String>("path").unwrap()))?;

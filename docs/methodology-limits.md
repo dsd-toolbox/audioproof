@@ -9,18 +9,18 @@ What dsd-measure can and cannot claim today, in plain words. A hostile methodolo
 ## What a report supports today
 
 - This tool reads this file, at this level, rate and format, on these synthetic signals. The figures are checked against known answers and cross-checked with SoX and ffmpeg by the authors (see [accuracy](accuracy.md)).
-- Release-to-release tracking of the authors' own tools on a fixed suite, on the same host with the same settings, reported as raw figures with the reference floor and the output format stated. This is self-measurement. No repeatability interval has been measured yet, so a change of less than 1 dB is not interpreted.
+- Release-to-release tracking of the authors' own tools on a fixed suite, on the same host with the same settings, reported as raw figures with the reference floor and the output format stated. This is self-measurement. A change of less than 1 dB is not interpreted, unless both results were measured with `--repeat 8` and `compare` marks it.
 
 ## Not claimed yet
 
-1. That any converter is higher quality than, or wins against, any other. The reference chain is ours, one device is not independent of it, and no repeatability interval exists (items 2, 3 and 8).
+1. That any converter is higher quality than, or wins against, any other. The reference chain is ours, and one device is not independent of it (items 2 and 3).
 2. Any ranking of decoders that depends on one output rate, one modulator or one output format. In particular nothing is claimed against a tool that writes 24-bit integer: its file format sets a floor of its own (see [the output format](#output-format)).
 3. Any ranking of PCM to DSD modulators against SoX-DSD from one setting. SoX-DSD is run at `sdm-8` by default and a report names its level mapping; its other documented settings and a matched modulation depth are separate runs.
 4. Audibility of anything. The reports give measured levels and, where a threshold from the literature is cited, name the source and say whether the authors have read it. They make no statement that a difference is or is not heard. The null test gives a depth, not a verdict on hearing.
 5. AES17 measurements or conformance. Only the 20 kHz band edge and the dBFS-re-sine convention follow AES17-2020; see [what follows AES17](#what-follows-aes17).
 6. Independent validation. Every check so far was made by the authors with their own tools. There is no outside analyser, no Audio Precision, REW, Multitone Analyzer or DeltaWave reading, and no outside reviewer yet.
 7. That anyone gets the same numbers on any machine. A run is deterministic on the same package versions. The dependencies are locked (reproduce) and `dsd-measure stimuli --check` compares every test signal with a committed table on each platform CI runs; PCM signals must match, the reference modulator's bitstream is reported. A platform that has not been checked is not claimed.
-8. That a difference smaller than a measured repeatability interval is an improvement or a regression. No such interval exists, so no table marks a better figure.
+8. That a difference smaller than a measured repeatability interval is an improvement or a regression. A result has intervals only when it was measured with `--repeat` ([options](options.md#repeatability-intervals)); `compare` then says which figures differ, not which converter is better.
 9. Anything about idle tones, limit cycles, modulator stability, polarity, filter type or ultrasonic safety. These are measured or listed, and not concluded.
 10. Anything about hardware DACs, native DSD playback or music. The signals are synthetic; the null test reads one recording and says how far apart two decoders are on it, not which is right.
 
@@ -29,7 +29,7 @@ What dsd-measure can and cannot claim today, in plain words. A hostile methodolo
 - **One stimulus family.** Class A devices are fed DSD made by the built-in modulator only. A decoder tuned to that modulator's spectrum, or one that reads differently on another modulator's noise, is not found. Class B devices are judged through the built-in decoder only.
 - **One level and one tone.** The headline is 1 kHz at 0 dB SACD (-6.02 dBFS). Nothing is tested above +3.1 dB SACD for class A. A converter that distorts only at other tones or levels can read well in the headline.
 - **Ultrasonic content** is not scored by SINAD, which integrates 20 Hz to 20 kHz with a brick wall. A decoder that passes all the shaped noise reads well in band.
-- **Repeatability.** Every figure is one deterministic run: one dither seed, tone phase and record. Estimator scatter is documented in [accuracy](accuracy.md); the variance of the stimulus is not measured.
+- **Repeatability.** Without `--repeat` every figure is one deterministic run: one dither seed, tone phase and record. With it, the interval covers these and the sub-sample offset, and nothing else ([accuracy](accuracy.md#intervals-in-a-result)).
 - **Near the tone.** Energy within 13.5 Hz of the tone is not counted (the notch), which hides skirt noise close to the carrier.
 
 ## Null test passbands
@@ -71,7 +71,7 @@ So a figure here is not an AES17 figure and cannot be laid beside an Audio Preci
 
 ## What would close each gap
 
-Repeatability intervals over at least eight realisations; a matrix of third-party modulators and decoders; a pinned container with the competitor builds and kept device outputs; readings from outside analysers; a pre-registered protocol with a maintainer review window of at least 14 days; an outside reader of the method. None is done in 0.1.2.
+A matrix of third-party modulators and decoders; a pinned container with the competitor builds and kept device outputs; readings from outside analysers; a pre-registered protocol with a maintainer review window of at least 14 days; an outside reader of the method. None is done yet.
 
 ## See also
 
