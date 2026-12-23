@@ -1237,6 +1237,78 @@ true
 -146.86,
 -146.16
 ],
+"/reference_floor/chain_range/dr_a_db[0]": [
+148.59
+],
+"/reference_floor/chain_range/dr_a_db[1]": [
+151.67
+],
+"/reference_floor/chain_range/dr_db[0]": [
+146.18
+],
+"/reference_floor/chain_range/dr_db[1]": [
+148.47
+],
+"/reference_floor/chain_range/imd_ccif_db[0]": [
+-136.13
+],
+"/reference_floor/chain_range/imd_ccif_db[1]": [
+-132.44
+],
+"/reference_floor/chain_range/imd_smpte_db[0]": [
+-151.0
+],
+"/reference_floor/chain_range/imd_smpte_db[1]": [
+-139.87
+],
+"/reference_floor/chain_range/lobe_noise_db[0]": [
+-190.5
+],
+"/reference_floor/chain_range/lobe_noise_db[1]": [
+-174.3
+],
+"/reference_floor/chain_range/multitone_dfr_db[0]": [
+150.8
+],
+"/reference_floor/chain_range/multitone_dfr_db[1]": [
+154.7
+],
+"/reference_floor/chain_range/noise_a_dbfs[0]": [
+-162.53
+],
+"/reference_floor/chain_range/noise_a_dbfs[1]": [
+-159.26
+],
+"/reference_floor/chain_range/noise_dbfs[0]": [
+-159.06
+],
+"/reference_floor/chain_range/noise_dbfs[1]": [
+-156.77
+],
+"/reference_floor/chain_range/sinad_db[0]": [
+144.6
+],
+"/reference_floor/chain_range/sinad_db[1]": [
+147.05
+],
+"/reference_floor/chain_range/thd_db[0]": [
+-165.67
+],
+"/reference_floor/chain_range/thd_db[1]": [
+-157.78
+],
+"/reference_floor/chain_range/thdn_a_db[0]": [
+-150.52
+],
+"/reference_floor/chain_range/thdn_a_db[1]": [
+-146.95
+],
+"/reference_floor/chain_range/thdn_db[0]": [
+-147.05
+],
+"/reference_floor/chain_range/thdn_db[1]": [
+-144.6
+],
 "/reference_floor/decoder_alone/alias_rejection_db": [
 -187.7
 ],
@@ -2928,6 +3000,78 @@ true
 -146.85,
 -146.86,
 -146.16
+],
+"/reference_floor/chain_range/dr_a_db[0]": [
+148.59
+],
+"/reference_floor/chain_range/dr_a_db[1]": [
+151.67
+],
+"/reference_floor/chain_range/dr_db[0]": [
+146.18
+],
+"/reference_floor/chain_range/dr_db[1]": [
+148.47
+],
+"/reference_floor/chain_range/imd_ccif_db[0]": [
+-136.13
+],
+"/reference_floor/chain_range/imd_ccif_db[1]": [
+-132.44
+],
+"/reference_floor/chain_range/imd_smpte_db[0]": [
+-151.0
+],
+"/reference_floor/chain_range/imd_smpte_db[1]": [
+-139.87
+],
+"/reference_floor/chain_range/lobe_noise_db[0]": [
+-190.5
+],
+"/reference_floor/chain_range/lobe_noise_db[1]": [
+-174.3
+],
+"/reference_floor/chain_range/multitone_dfr_db[0]": [
+150.8
+],
+"/reference_floor/chain_range/multitone_dfr_db[1]": [
+154.7
+],
+"/reference_floor/chain_range/noise_a_dbfs[0]": [
+-162.53
+],
+"/reference_floor/chain_range/noise_a_dbfs[1]": [
+-159.26
+],
+"/reference_floor/chain_range/noise_dbfs[0]": [
+-159.06
+],
+"/reference_floor/chain_range/noise_dbfs[1]": [
+-156.77
+],
+"/reference_floor/chain_range/sinad_db[0]": [
+144.6
+],
+"/reference_floor/chain_range/sinad_db[1]": [
+147.05
+],
+"/reference_floor/chain_range/thd_db[0]": [
+-165.67
+],
+"/reference_floor/chain_range/thd_db[1]": [
+-157.78
+],
+"/reference_floor/chain_range/thdn_a_db[0]": [
+-150.52
+],
+"/reference_floor/chain_range/thdn_a_db[1]": [
+-146.95
+],
+"/reference_floor/chain_range/thdn_db[0]": [
+-147.05
+],
+"/reference_floor/chain_range/thdn_db[1]": [
+-144.6
 ],
 "/reference_floor/decoder_alone/alias_rejection_db": [
 -187.7
