@@ -70,13 +70,27 @@ def test_the_adapter_records_what_the_tool_wrote(tmp_path):
         assert a.log == []  # the pre-flight call is not part of the measurement's provenance
 
 
-def test_a_16_bit_tool_is_not_judged_a_32_bit_float_tool_is(tmp_path):
-    lines = []
+@pytest.fixture(scope="module")
+def levels_results():
+    """The `levels` measurement of the 16-bit and the 32-bit float stub, made once for the tests that read it."""
+    from dsd_measure import stimcache
+    mp = pytest.MonkeyPatch()
+    mp.setenv("DSD_MEASURE_NO_CACHE", "1")   # what tests/conftest.py sets for a single test
+    mp.setenv("DSD_MEASURE_JOBS", "1")
+    mp.setitem(stimcache._state, "enabled", None)
     res = {}
-    for fmt in ("pcm16", "float32"):
-        a = adapters.Cli(fmt, stub("--format", fmt))
-        res[fmt] = measure.measure_device(a, "quick", only=["levels"], log=lambda m, end="\n": lines.append(m))
-        a.close()
+    try:
+        for fmt in ("pcm16", "float32"):
+            a = adapters.Cli(fmt, stub("--format", fmt))
+            res[fmt] = measure.measure_device(a, "quick", only=["levels"], log=quiet)
+            a.close()
+    finally:
+        mp.undo()
+    return res
+
+
+def test_a_16_bit_tool_is_not_judged_a_32_bit_float_tool_is(levels_results):
+    res = levels_results
     m16, m32 = res["pcm16"]["metrics"], res["float32"]["metrics"]
     # the same decoder: only the word length differs, and the 16-bit figure sits at the rounding limit
     assert abs(m16["tone_0dbsacd"]["sinad_db"] - m16["output_format"]["quantisation_sinad_db"]) < 2
