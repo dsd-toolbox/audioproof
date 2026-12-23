@@ -14,7 +14,7 @@ import math
 import re
 
 from . import outformat as of
-from .floor import MARGIN_DB, flags, limit_for
+from .floor import MARGIN_DB, flags, limit_for, not_apart
 from .levels import REF_DBFS
 
 # ----------------------------------------------------------------------------- thresholds
@@ -313,17 +313,24 @@ def _floor(M):
         return None
     ch, m = f["chain"], f["margin_db"]
     rate = f"DSD{int(f['dsd_rate']) // 44100}"
+    rng = f.get("chain_range")
+    low = min(ch["sinad_db"], rng["sinad_db"][0]) if rng else ch["sinad_db"]
+    spread = (f". With other last bits in its arithmetic the same chain reads SINAD {rng['sinad_db'][0]:.1f} to {rng['sinad_db'][1]:.1f} dB "
+              f"and THD {rng['thd_db'][0]:.1f} to {rng['thd_db'][1]:.1f} dB") if rng else ""
     ev = [_ev("reference_floor.chain.sinad_db", f"SINAD of the reference chain at {rate}", f"{ch['sinad_db']:.1f} dB"),
           _ev("reference_floor.chain.dr_a_db", "dynamic range of the reference chain, A-weighted", f"{ch['dr_a_db']:.1f} dB"),
           _ev("reference_floor.margin_db", "margin", f"{m:.0f} dB")]
     if t:
         ev.append(_ev("tone_0dbsacd.sinad_db", "SINAD of this device", f"{t['sinad_db']:.1f} dB"))
     text = (f"This is the measurement floor, not a result for a product: the built-in reference chain reads SINAD "
-            f"{ch['sinad_db']:.1f} dB and dynamic range {ch['dr_a_db']:.1f} dB (A-weighted) at {rate}. A DSD to PCM "
-            f"converter within {m:.0f} dB of these figures (SINAD above {ch['sinad_db'] - m:.1f} dB) cannot be "
+            f"{ch['sinad_db']:.1f} dB and dynamic range {ch['dr_a_db']:.1f} dB (A-weighted) at {rate}{spread}. A DSD to PCM "
+            f"converter within {m:.0f} dB of these figures (SINAD above {low - m:.1f} dB) cannot be "
             f"ranked by this tool.")
     ev.append(_ev("reference_floor.chain.sinad_db", "SINAD above which a converter cannot be ranked",
-                  f"{ch['sinad_db'] - m:.1f} dB"))
+                  f"{low - m:.1f} dB"))
+    if rng:
+        ev += [_ev("reference_floor.chain_range", f"{n} of the reference chain, range", f"{rng[k][0]:.1f} to {rng[k][1]:.1f} dB")
+               for n, k in (("SINAD", "sinad_db"), ("THD", "thd_db"), ("dynamic range", "dr_a_db"))]
     return _c("floor", "floor", text, ev, ["floor_margin_db"])
 
 
@@ -405,6 +412,14 @@ def _limits(M):
     text = (f"At the reference floor in {n} figure{'s' if n > 1 else ''} ({_join(names)}): "
             f"{'they are' if n > 1 else 'it is'} within {f['margin_db']:.0f} dB of the tool's own limit, so "
             f"{'they show' if n > 1 else 'it shows'} the tool's limit, not the device's. The tool cannot show more.")
+    same = {g: r for g, r in not_apart(k, M).items() if g in fl}
+    if same:
+        label = {flag: (name, unit) for flag, _, name, _, _, unit in rows}
+        text += (f" The reference chain itself reads anything within a range when the last bits of its arithmetic change, and "
+                 f"this device's {_join([label[g][0] for g in same])} {'lie' if len(same) > 1 else 'lies'} within it or beyond: "
+                 "the tool cannot tell the device from the chain there.")
+        ev += [_ev("reference_floor.chain_range", f"{label[g][0]}, range of the reference chain", f"{r[1][0]:.1f} to {r[1][1]:.1f} {label[g][1]}")
+               for g, r in same.items()]
     ev.append(_ev("reference_floor.margin_db", "margin", f"{f['margin_db']:.0f} dB"))
     ev.append(_ev("reference_floor.margin_db", "figures within the margin", str(n)))
     return _c("limits", "at-floor", text, ev, ["floor_margin_db"])

@@ -31,6 +31,8 @@ There is no nightly ARM run. `arm-full` keeps `modcheck.json` and the `results.j
 
 The limits are placeholders until the first release candidate has run both legs; the numbers then go in this table, and the limits are set from them.
 
+`scripts/ci-arm.sh` measures them. The last lines of each call list, per step, the wall time and the peak resident memory of the largest process, then the time of the whole call and, where the system reports it, the peak of the whole container. They are printed when a step fails too; `arm-full` also keeps them as `usage.txt` in its artifact. The time of the packages step is not included. A step that ends with exit status 137 was killed, most often for memory.
+
 ## Signals that may be too big for 7 GiB
 
 The product can need much more memory than the board has on its largest signals. If a step of `arm-full` is killed for memory, it is named here and moved to x86-64 only, with the reason.
