@@ -186,3 +186,85 @@ fn class_b() {
 fn class_c() {
     compare("C", &ReferenceDevice::new_class_c(2822400, 11289600));
 }
+
+/// How the levels of analysis version 2 (Python 0.1.4) read in version 3: a tone in dBFS is 10 lg 2 dB higher (CHANGELOG.md).
+const VERSION_3: [&str; 5] = [
+    "/tone_min_dbfs",
+    "/tone_mean_dbfs",
+    "/residual_max_dbfs",
+    "/residual_mean_dbfs",
+    "/jtest/carrier_dbfs",
+];
+
+/// Figures of the full profile that Python 0.1.4 did not have, or that name the version: (part of the key, reason).
+const NEWER: &[(&str, &str)] = &[
+    ("/analysis_version", "2 in 0.1.4, 3 now"),
+    (
+        "/reference_floor/chain_range/",
+        "a table of recorded ranges, added after 0.1.4",
+    ),
+    ("/dynamic_range/dr_a_windows_db", "added after 0.1.4"),
+    ("/dynamic_range/dr_spread_", "added after 0.1.4"),
+    ("/image_rejection/", "a test added after 0.1.4"),
+];
+
+/// The figure of the quick profile whose spread a figure of the full profile has: itself, or for the rows of the rate
+/// table the same figure of the main measurement.
+fn quick_key(k: &str) -> String {
+    let Some((_, k)) = k
+        .strip_prefix("/rates/")
+        .and_then(|r| r.split_once('/'))
+    else {
+        return k.into();
+    };
+    match k {
+        "dr_a_db" => "/dynamic_range/dr_a_db".into(),
+        "noise_a_dbfs" => "/noise/a_weighted_dbfs".into(),
+        _ if k.contains('/') => format!("/{k}"),
+        _ => format!("/tone_0dbsacd/{k}"),
+    }
+}
+
+/// The full profile against the published full-profile run of Python 0.1.4 (tests/data/full.json: the metrics of
+/// examples/reference-chain at the tag v0.1.4, unchanged). That is one run, so the width comes from the eight recorded
+/// quick runs: the same signals through the same chain, and shorter records, which do not spread less.
+fn compare_full(class: &str, dev: &dyn Device) {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
+    let quick = read(&dir.join("quick.json"))[class].take();
+    let mut want = read(&dir.join("full.json"))[class].take();
+    let want = want.as_object_mut().unwrap();
+    want.retain(|k, _| !NEWER.iter().any(|n| k.contains(n.0)));
+    let mut widths = serde_json::Map::new();
+    for (k, v) in want.iter_mut() {
+        if VERSION_3.iter().any(|e| k.ends_with(e)) {
+            v[0] = json!(v[0].as_f64().unwrap() + 10.0 * 2f64.log10());
+        }
+        widths.insert(k.clone(), quick[quick_key(k)].clone());
+    }
+    let start = std::time::Instant::now();
+    let r = measure_device(dev, "full", 88200, None, &NoControl).unwrap();
+    println!("class {class}: {:.0} s, by test: {}", start.elapsed().as_secs_f64(), r["timing_s"]);
+    #[cfg(target_os = "linux")]
+    for l in std::fs::read_to_string("/proc/self/status").unwrap().lines() {
+        if l.starts_with("VmHWM") {
+            println!("class {class}: peak memory of this process so far: {l}");
+        }
+    }
+    assert_eq!(r["errors"].as_array().unwrap().len(), 0, "{}", r["not_run"]);
+    let mut bad = outside(class, &r["metrics"], &json!(widths), Some(&json!(want)));
+    bad.retain(|b| !NEWER.iter().any(|n| b.contains(n.0)));
+    assert!(bad.is_empty(), "class {class}: {} of {} figures outside:\n{}", bad.len(), want.len(), bad.join("\n"));
+}
+
+#[test]
+#[ignore = "minutes; the nightly job runs it"]
+fn parity_full_class_a() {
+    compare_full("A", &ReferenceDevice::new_class_a(2822400, 44100));
+}
+
+#[test]
+#[ignore = "minutes; the nightly job runs it"]
+fn parity_full_class_b() {
+    let dev = ReferenceDevice::new(2822400).with_rates(vec![5644800, 11289600]);
+    compare_full("B", &dev);
+}
