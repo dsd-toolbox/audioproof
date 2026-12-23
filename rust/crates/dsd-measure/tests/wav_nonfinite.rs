@@ -67,7 +67,7 @@ fn modulate_refuses_it_and_writes_nothing() {
         let r = std::process::Command::new(env!("CARGO_BIN_EXE_dsd-measure"))
             .arg("modulate")
             .args([&p, &out])
-            .args(["--rate", "2822400"])
+            .arg("2822400")
             .output()
             .unwrap();
         let err = String::from_utf8_lossy(&r.stderr);
