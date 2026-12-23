@@ -265,6 +265,8 @@ The ensemble above changes only the input. There is a second cause of spread, an
 
 **Since 0.1.5 the coefficients are stored** in `src/dsd_measure/data/ntf.json` and every machine uses them. They are the numbers that x86-64 computes with the NumPy and SciPy versions of `requirements.lock`, written once by `scripts/make-ntf.py`. They were taken because every published figure was made with them, not for their results. On most rows of the table below they do read better than the middle of the range, so the range is the honest statement. The SHA-256 of the file starts with `dd0de56a75496d0c`, and a test holds it.
 
+**The reference chain version is 3 since then.** Reports name it. Storing the coefficients moves no figure on x86-64. On ARM it does: do not compare a version 2 result made on ARM with a version 3 result by a figure near the reference floor.
+
 **Storing the numbers hides the sensitivity; it does not remove it.** To show it, every coefficient but the leading 1 was moved by -2 to +2 units in the last place, 32 times per rate (`scripts/chain-range.py`; 33 runs with the stored set):
 
 | Figure (dB) | DSD64, stored set | DSD64, range | DSD128, stored set | DSD128, range | DSD256, stored set | DSD256, range |
