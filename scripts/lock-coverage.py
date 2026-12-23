@@ -55,7 +55,7 @@ def wheel_ok(fn, py, plat):
 
 def main():
     bad, rows = 0, []
-    for e in entries(LOCK.read_text()):
+    for e in entries(LOCK.read_text(encoding="utf-8")):
         url = f"https://pypi.org/pypi/{e['name']}/{e['version']}/json"
         with urllib.request.urlopen(url, timeout=60) as r:  # noqa: S310 (fixed https host)
             files = json.load(r)["urls"]

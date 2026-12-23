@@ -45,9 +45,9 @@ def test_peak_row_names_the_design_and_flags_a_figure_at_its_floor(tmp_path):
     assert row["flag"] and "order 8, max gain 1.3" in row["value"] and "floor" in row["value"]
     # every format carries it
     write_device_report(tmp_path, "a", r, {"device": ad.describe(), "profile": "quick", "reference_chain": "1"})
-    assert "order 8, max gain 1.3" in (tmp_path / "index.md").read_text()
-    assert "order 8, max gain 1.3" in (tmp_path / "index.html").read_text()
-    assert "order 8, max gain 1.3" in (tmp_path / "results.csv").read_text() or "tone_peak.design" in (tmp_path / "results.csv").read_text()
+    assert "order 8, max gain 1.3" in (tmp_path / "index.md").read_text(encoding="utf-8")
+    assert "order 8, max gain 1.3" in (tmp_path / "index.html").read_text(encoding="utf-8")
+    assert "order 8, max gain 1.3" in (tmp_path / "results.csv").read_text(encoding="utf-8") or "tone_peak.design" in (tmp_path / "results.csv").read_text(encoding="utf-8")
 
 
 def test_peak_flag_needs_a_floor_and_follows_it():
@@ -73,7 +73,7 @@ def test_class_b_has_no_filter_rows_and_keeps_the_decoder_figures_under_their_ow
     assert any("reference decoder" in n for n in r["notes"])
     write_device_report(tmp_path, "b", r, {"device": ad.describe(), "profile": "quick", "reference_chain": "1"})
     for name in ("index.md", "index.html"):
-        text = (tmp_path / name).read_text()
+        text = (tmp_path / name).read_text(encoding="utf-8")
         assert "Filter type" not in text and "Ringing before" not in text
 
 
@@ -85,7 +85,7 @@ def test_signals_writes_what_a_run_feeds_and_the_import_workflow_completes(tmp_p
     assert m["errors"] == []
     files = {e["tag"] for e in m["files"]}
     assert files == {"polarity", "impulse", "step", "latency"}  # the impulse test also feeds a step; every time-domain test first finds the delay
-    assert json.loads((tmp_path / "sig" / "signals.json").read_text())["files"] == m["files"]
+    assert json.loads((tmp_path / "sig" / "signals.json").read_text(encoding="utf-8"))["files"] == m["files"]
     # play the part of the device: decode each DSF with the reference decoder, save <tag>.wav
     from dsd_measure.dsf import read_dsf
     from dsd_measure.wavio import write_wav
@@ -112,7 +112,7 @@ def _example(name):
     p = EXAMPLES / name / "results.json"
     if not p.exists():
         pytest.skip("examples not generated")
-    d = json.loads(p.read_text())
+    d = json.loads(p.read_text(encoding="utf-8"))
     return d.get("metrics", d)
 
 
@@ -159,13 +159,13 @@ def test_null_command_device_runs_without_a_shell_and_leaves_other_braces_alone(
     script = tmp_path / "t.py"
     script.write_text("import sys, numpy as np\nfrom dsd_measure.wavio import write_wav\n"
                       "open(sys.argv[3], 'w').write(sys.argv[1])\n"
-                      "write_wav(sys.argv[2], np.zeros(4410), 44100, 'float32')\n")
+                      "write_wav(sys.argv[2], np.zeros(4410), 44100, 'float32')\n", encoding="utf-8")
     seen = tmp_path / "seen"
     # ';touch ...' and {braces} are plain words: with a shell the first would run, the second would have crashed .format
     dev = FileDevice("t", f"{sys.executable} {script} ';touch {tmp_path / 'pwned'} {{x}}' {{output}} {seen}")
     assert dev.shell is False
     track, info = dev.prepare(_null_source(tmp_path), tmp_path / "w")
-    assert seen.read_text() == f";touch {tmp_path / 'pwned'} {{x}}"
+    assert seen.read_text(encoding="utf-8") == f";touch {tmp_path / 'pwned'} {{x}}"
     assert not (tmp_path / "pwned").exists() and info["output_sha256"]
     assert track.rate == 44100
 
@@ -209,7 +209,7 @@ def test_noise_results_say_how_many_averages_were_used():
 def test_two_devices_that_share_a_report_folder_are_refused(tmp_path):
     from dsd_measure.run import run_suite
     s = tmp_path / "s.toml"
-    s.write_text('[[device]]\nname = "my dac"\nadapter = "reference"\n[[device]]\nname = "my-dac"\nadapter = "reference"\n')
+    s.write_text('[[device]]\nname = "my dac"\nadapter = "reference"\n[[device]]\nname = "my-dac"\nadapter = "reference"\n', encoding="utf-8")
     with pytest.raises(ValueError, match="report folder"):
         run_suite(s, tmp_path / "o", "quick", log=lambda *a, **k: None)
 
@@ -244,7 +244,7 @@ def test_example_columns_agree():
 def test_example_reports_open_with_conclusions_and_the_release_version():
     from dsd_measure import __version__
     for name in ("reference-decoder", "reference-modulator"):
-        md = (EXAMPLES / name / "index.md").read_text()
+        md = (EXAMPLES / name / "index.md").read_text(encoding="utf-8")
         if "Conclusions" not in md:
             pytest.skip("examples not generated")
         assert md.index("## Conclusions") < md.index("| Metric | Value |")

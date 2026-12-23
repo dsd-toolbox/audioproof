@@ -145,7 +145,7 @@ def _alive(pid):
     except ProcessLookupError:
         return False
     try:
-        return "Z" not in Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+        return "Z" not in Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[0]
     except OSError:
         return False
 
@@ -163,13 +163,13 @@ def test_timeout_kills_the_whole_process_group(tmp_path, shell):
             p = subprocess.Popen(["sleep", "60"])
             open({str(pidfile)!r}, "w").write(str(p.pid))
             p.wait()
-        """))
+        """), encoding="utf-8")
         cmd = [sys.executable, str(script)]
     t0 = time.time()
     with pytest.raises(TimeoutError):
         adapters.run_checked(cmd, shell=shell, timeout=2)
     assert time.time() - t0 < 20
-    pid = int(pidfile.read_text())
+    pid = int(pidfile.read_text(encoding="utf-8"))
     for _ in range(200):  # the kill is immediate; on a loaded machine the child can take seconds to be reaped
         if not _alive(pid):
             break
@@ -208,7 +208,7 @@ def test_named_work_folder_is_kept(tmp_path):
 def test_run_suite_cleans_up_when_interrupted(tmp_path, monkeypatch):
     from dsd_measure import run
     suite = tmp_path / "s.toml"
-    suite.write_text('[[device]]\nname = "d"\nadapter = "cli"\nclass = "B"\ncommand = "cp /dev/null {output}"\n')
+    suite.write_text('[[device]]\nname = "d"\nadapter = "cli"\nclass = "B"\ncommand = "cp /dev/null {output}"\n', encoding="utf-8")
     before = _our_tmp_dirs()
 
     def boom(adapter, *a, **k):
@@ -248,20 +248,20 @@ def test_a_tool_that_writes_nothing_fails_in_the_pre_flight_with_no_report(tmp_p
 
 def _suite(tmp_path, command):
     p = tmp_path / "suite.toml"
-    p.write_text(f'[[device]]\nname = "d"\nadapter = "cli"\nclass = "A"\ncommand = "{command}"\n')
+    p.write_text(f'[[device]]\nname = "d"\nadapter = "cli"\nclass = "A"\ncommand = "{command}"\n', encoding="utf-8")
     return p
 
 
 def test_exit_code_zero_when_all_run(tmp_path):
     p = tmp_path / "suite.toml"
-    p.write_text('[[device]]\nname = "r"\nadapter = "reference"\nclass = "A"\nout_rate = 44100\n')
+    p.write_text('[[device]]\nname = "r"\nadapter = "reference"\nclass = "A"\nout_rate = 44100\n', encoding="utf-8")
     assert cli.main(["run", str(p), "-o", str(tmp_path / "o"), "--only", "polarity"]) == cli.EXIT_OK == 0
 
 
 def test_user_mistakes_are_a_one_line_error_with_code_2(tmp_path, capsys):
     assert cli.main(["run", str(tmp_path / "missing.toml")]) == cli.EXIT_FATAL == 2
     bad = tmp_path / "bad.toml"
-    bad.write_text('[[device]]\nadapter = "nonsense"\n')
+    bad.write_text('[[device]]\nadapter = "nonsense"\n', encoding="utf-8")
     assert cli.main(["run", str(bad), "-o", str(tmp_path / "o")]) == 2
     err = capsys.readouterr().err
     assert err.count("dsd-measure: error:") == 2 and "Traceback" not in err
@@ -280,7 +280,7 @@ _MODULATOR = textwrap.dedent("""
 
 def _class_b_device(tmp_path):
     script = tmp_path / "mod.py"
-    script.write_text(_MODULATOR)
+    script.write_text(_MODULATOR, encoding="utf-8")
     return adapters.Cli("standin", f"{sys.executable} {script} {{input}} {{output}}", klass="B")
 
 
@@ -301,13 +301,13 @@ def test_class_b_measurement_path_end_to_end(tmp_path):
     assert len(ad.log) >= 3 and all(c["output_sha256"] for c in ad.log)
     meta = {"device": ad.describe(), "profile": "quick", "reference_chain": "1"}
     write_device_report(tmp_path / "rep", "standin", r, meta)
-    page = (tmp_path / "rep" / "index.html").read_text()
-    md = (tmp_path / "rep" / "index.md").read_text()
+    page = (tmp_path / "rep" / "index.html").read_text(encoding="utf-8")
+    md = (tmp_path / "rep" / "index.md").read_text(encoding="utf-8")
     assert "reference decoder" in page and "<h2>Notes</h2>" in page
     assert "## Notes" in md and "reference decoder" in md
     write_comparison(tmp_path / "cmp", [("standin", r), ("again", r)], {"profile": "quick"})
-    assert "standin: The impulse, step, filter" in (tmp_path / "cmp" / "index.md").read_text()
-    assert "standin: The impulse, step, filter" in (tmp_path / "cmp" / "index.html").read_text()
+    assert "standin: The impulse, step, filter" in (tmp_path / "cmp" / "index.md").read_text(encoding="utf-8")
+    assert "standin: The impulse, step, filter" in (tmp_path / "cmp" / "index.html").read_text(encoding="utf-8")
 
 
 def test_class_b_reference_modulator_levels_and_stability_run():
@@ -321,7 +321,7 @@ def test_reports_without_notes_have_no_notes_section(tmp_path):
     ad = adapters.Reference("a", klass="A", out_rate=44100)
     r = measure.measure_device(ad, "quick", only=["polarity"], log=lambda *_, **__: None)
     write_device_report(tmp_path, "a", r, {"device": ad.describe(), "profile": "quick", "reference_chain": "1"})
-    assert "Notes" not in (tmp_path / "index.html").read_text()
+    assert "Notes" not in (tmp_path / "index.html").read_text(encoding="utf-8")
 
 
 

@@ -350,7 +350,7 @@ def test_wording_is_plain(monkeypatch):
 
 
 def test_thresholds_are_documented_with_sources():
-    doc = (ROOT / "docs" / "conclusions.md").read_text()
+    doc = (ROOT / "docs" / "conclusions.md").read_text(encoding="utf-8")
     for name, t in cn.THRESHOLDS.items():
         assert f"`{name}`" in doc, name
         if t["value"] is not None:
@@ -372,24 +372,24 @@ def test_reports_lead_with_conclusions(tmp_path):
     ex = ROOT / "examples" / "reference-chain"
     res = {}
     for n in ("reference-decoder", "reference-modulator"):
-        r = json.loads((ex / n / "results.json").read_text())
+        r = json.loads((ex / n / "results.json").read_text(encoding="utf-8"))
         r.pop("conclusions", None)
         res[n] = {**r, "plots": {}}
     meta = {"device": CLI, "profile": "full", "reference_chain": "1"}
     write_device_report(tmp_path / "d", "tool", res["reference-decoder"], meta)
-    page, md = (tmp_path / "d" / "index.html").read_text(), (tmp_path / "d" / "index.md").read_text()
+    page, md = (tmp_path / "d" / "index.html").read_text(encoding="utf-8"), (tmp_path / "d" / "index.md").read_text(encoding="utf-8")
     assert page.index("<h2>Conclusions</h2>") < page.index("Summary") and "Evidence: the figures" in page
     assert md.index("## Conclusions") < md.index("| Metric | Value |")
-    out = json.loads((tmp_path / "d" / "results.json").read_text())
+    out = json.loads((tmp_path / "d" / "results.json").read_text(encoding="utf-8"))
     ids = [c["id"] for c in out["conclusions"]]
     assert ids[0] == "overall" and "limits" in ids and 3 <= len(ids) <= 7
     assert out["conclusions"][0]["text"] in md and out["conclusions"][0]["verdict"] == "margin-120"
     measured = [{"device": {"name": n.replace("-", " "), "class": k, "adapter": "reference"}} for n, k in
                 (("reference-decoder", "A"), ("reference-modulator", "B"))]
     write_comparison(tmp_path / "c", list(res.items()), {"profile": "full"})
-    md = (tmp_path / "c" / "index.md").read_text()
+    md = (tmp_path / "c" / "index.md").read_text(encoding="utf-8")
     assert md.index("## Conclusions") < md.index("| Metric |")
-    cj = json.loads((tmp_path / "c" / "results.json").read_text())
+    cj = json.loads((tmp_path / "c" / "results.json").read_text(encoding="utf-8"))
     assert cj["devices"] == list(res) and cj["conclusions"][0]["id"] == "cmp-classes"
     both = cn.comparison_conclusions([(m["device"]["name"], res[n]["metrics"], m["device"]) for n, m in zip(res, measured, strict=True)])
     assert both[0]["id"] == "floor" and "cannot be ranked" in both[0]["text"]

@@ -50,5 +50,5 @@ def test_server_ignoring_page_fails_closed(capsys):
 
 
 def test_workflow_has_no_inline_loop():
-    wf = (SRC.parents[1] / "workflows" / "published-text.yml").read_text()
+    wf = (SRC.parents[1] / "workflows" / "published-text.yml").read_text(encoding="utf-8")
     assert "page=$((page+1))" not in wf and "fetch_commits.py?ref=$BASE" in wf

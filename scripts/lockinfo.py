@@ -52,11 +52,11 @@ def pins(info):
 
 
 def main(argv):
-    info = parse((Path(__file__).resolve().parents[1] / "requirements.lock").read_text())
+    info = parse((Path(__file__).resolve().parents[1] / "requirements.lock").read_text(encoding="utf-8"))
     if argv[:1] == ["--pins"]:
         print("\n".join(pins(info)))
     elif argv[:1] == ["--write"] and len(argv) == 2:
-        Path(argv[1]).write_text(json.dumps(info, indent=1) + "\n")
+        Path(argv[1]).write_text(json.dumps(info, indent=1) + "\n", encoding="utf-8")
     else:
         print(json.dumps(info, indent=1))
     return 0

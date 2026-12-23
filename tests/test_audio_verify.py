@@ -66,7 +66,7 @@ def _run(tmp_path, mode, **kw):
         ]
         + kw.get("extra", [])
     )
-    return code, json.loads((tmp_path / "r.json").read_text())
+    return code, json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))
 
 
 def test_good_decoder_passes(tmp_path, small_corpus):

@@ -416,8 +416,8 @@ def main():
         md += ["## SoX-DSD conditions of the 2021-10 and 2022-06 posts", "", t1, "", t2, "", t3, ""]
     if NOTE:
         md += ["## Notes", ""] + [f"- {n}" for n in NOTE] + [""]
-    (out / "validation.json").write_text(json.dumps(res, indent=1, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)))
-    (out / "validation.md").write_text("\n".join(md))
+    (out / "validation.json").write_text(json.dumps(res, indent=1, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)), encoding="utf-8")
+    (out / "validation.md").write_text("\n".join(md), encoding="utf-8")
     log(f"written {out}/validation.md")
     failed = bool(res.get("known", {}).get("failures"))
     return 1 if failed else 0
