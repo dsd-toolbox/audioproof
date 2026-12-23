@@ -17,7 +17,7 @@ Which check runs where, and what it proves.
 
 `fast-ok` is green only when `rust-lint`, `rust-test`, `workflows` and `docs` are. A new check goes into that list.
 
-No check runs Python code of this product. The recorded reference results come from the last Python version; the scripts that made them are on the branch `archive/python`.
+No check runs Python code of this product. The recorded reference results come from the last Python version; the scripts that made them are in the history of this repository, at commit `9bf11baa8789`.
 
 ## See also
 

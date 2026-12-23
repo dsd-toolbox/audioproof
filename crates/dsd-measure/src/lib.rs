@@ -2,8 +2,7 @@
 //!
 //! Layout follows the port stages: [`levels`], [`signals`], file I/O ([`dsd`], [`wav`] writer, [`pcm`] streaming WAV and AIFF reader),
 //! the reference delta-sigma modulator ([`modulator`]) and the measurement stages. The numbers are
-//! checked against vectors recorded from the Python original (the scripts are on the branch `archive/python` of the
-//! repository); each module states its tolerance.
+//! checked against vectors recorded from the Python original (the scripts are in the history, at commit `9bf11baa8789`); each module states its tolerance.
 #![forbid(unsafe_code)]
 
 pub mod aiff;

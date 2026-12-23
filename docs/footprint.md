@@ -4,7 +4,7 @@
 
 This page is the shared standard for what dsd-measure measures, how each result is computed and how it is shown. It covers DSD to PCM converters and PCM to DSD modulators, and it is written so that a measurement can be repeated: a run is deterministic on the same package versions, and equality across platforms is not verified.
 
-> The figures, commands and file names on this page belong to the Python version 0.1.x, which was the reference for the Rust version. The Rust version is held against its recorded results ([tests](../crates/dsd-measure/tests/parity_quick.rs)). The Python source is at the tag v0.1.4.
+> The figures, commands and file names on this page belong to the Python version 0.1.x, which was the reference for the Rust version. The Rust version is held against its recorded results ([tests](../crates/dsd-measure/tests/parity_quick.rs)). The files it names are in the history of this repository, at commit `9bf11baa8789`.
 
 ## Contents
 

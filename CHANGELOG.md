@@ -12,7 +12,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Removed
 
-- **The Python version is gone from the main branch.** dsd-measure is now the Rust library and command line tool in `crates/`. The Python source stays at the tag v0.1.4 and on the branch `archive/python`. It is no longer maintained, and there will be no 0.1.5.
+- **The Python version is gone from the main branch.** dsd-measure is now the Rust library and command line tool in `crates/`. The Python source stays in the history: the tag v0.1.4 has the last release, commit `9bf11baa8789` the last state. It is no longer maintained, and there will be no 0.1.5.
 - With it went what the Rust version does not have yet: report pages and conclusions, FLAC, and the commands `limits`, `stimuli`, `check`, `compare`, `init`, `schema` and `cache`.
 - Dropped as well: the browser interface (`dsd-measure ui`), the setup programs for Windows and macOS, the prebuilt wheels, the GitHub Action `gate` on the main branch, and the example reports. A workflow that pins the action to a release tag keeps working.
 

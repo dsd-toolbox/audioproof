@@ -4,7 +4,7 @@
 
 How dsd-measure judges a PCM-to-DSD or DSD-to-DSD modulator at 22.5792 MHz (DSD512) and 45.1584 MHz (DSD1024), and at 24.576 and 49.152 MHz in the 48 kHz family: one command, a fixed set of measurements, a pass limit for each, and a check of the meter itself.
 
-> The figures, commands and file names on this page belong to the Python version 0.1.x, which was the reference for the Rust version. The Rust version is held against its recorded results ([tests](../crates/dsd-measure/tests/parity_quick.rs)). The Python source is at the tag v0.1.4.
+> The figures, commands and file names on this page belong to the Python version 0.1.x, which was the reference for the Rust version. The Rust version is held against its recorded results ([tests](../crates/dsd-measure/tests/parity_quick.rs)). The files it names are in the history of this repository, at commit `9bf11baa8789`.
 
 ## Contents
 
@@ -103,7 +103,7 @@ When the band of a response row is narrower than 20 kHz because the input rate i
 
 ## Where the limits come from
 
-The limits were written into `src/dsd_measure/modcheck.py` and committed before the command had been run once, on any modulator. A limit that the first results show to be wrong is to be changed in the open, with the result that showed it, not quietly. They are choices, stated here so they can be argued with:
+The limits were written down and committed before the command had been run once, on any modulator. A limit that the first results show to be wrong is to be changed in the open, with the result that showed it, not quietly. They are choices, stated here so they can be argued with:
 
 - **20 Hz to 20 kHz: 24-bit transparency.** A 24-bit source with TPDF dither carries -141.9 dBFS of noise in 20 kHz at 44.1 kHz. The noise limit, -140 dBFS, asks the modulator to add no more than about that. The dynamic range limit (134 dB) is the same level read with the -60 dB tone present, and the THD+N limit at 0 dB SACD (-130 dB) leaves 4 dB for distortion on top of that noise.
 - **To 50 and 100 kHz: the reason for these rates.** DSD64 keeps its shaped noise just above the audio band. A DSD512 or DSD1024 stream that still has it there has gained nothing, so the limits ask for 20 bits to 100 kHz (-120 dBFS) and 10 dB less noise to 50 kHz (-130 dBFS).
@@ -123,7 +123,7 @@ Noise 100 kHz-1 MHz with zero input, in dBFS, of the reference modulator's desig
 | Order 5, out-of-band gain 1.3 | | | | -41.5 | -58.7 |
 | Order 5, out-of-band gain 1.5 | | | | -37.2 | -62.6 |
 
-To change a limit, change `LIMITS` and this page together; a test (`tests/test_modcheck.py`) fails when they differ.
+To change a limit, change `LIMITS` in `crates/dsd-measure/src/modcheck.rs` and this page together.
 
 ## Lower rates beside the high ones
 
@@ -278,8 +278,8 @@ Checked for this page, at 22.5792, 45.1584, 24.576 and 49.152 MHz:
 
 | Part | State | Evidence |
 |---|---|---|
-| DSF and DFF readers and writers, DSF to DFF conversion | Worked: the rate is a header number | `tests/test_high_rates.py` |
-| Reference decoder | Worked: whole stages to 352.8 and 44.1 kHz (384 and 48 kHz in the 48 kHz family) | `tests/test_high_rates.py` |
+| DSF and DFF readers and writers, DSF to DFF conversion | Worked: the rate is a header number | tests of the Python version |
+| Reference decoder | Worked: whole stages to 352.8 and 44.1 kHz (384 and 48 kHz in the 48 kHz family) | tests of the Python version |
 | Reference modulator | Runs at these rates with the DSD256 designs (order 7 and below); from a 48 kHz-family input for the 48 kHz family | The slow test at DSD512 |
 | Reading a long file | Worked in ranges (`DsdFile`); the whole-file reader needs one byte of memory per bit | This page, memory |
 | `dsd-measure run` on a class B device at these rates | Not usable as a gate: its profiles are sized for DSD64 (a 60 s hold is 2.7 GiB of bits at DSD1024), it has no limits, no noise figure to 50 or 100 kHz, nothing above 192 kHz, no idle-tone, DC-input or determinism test | `modcheck` is the answer |
