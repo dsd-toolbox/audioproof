@@ -21,6 +21,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - Windows: `dsd-measure null`, `dsd-measure modcheck` and `audio-verify` start a converter named by its full path. Their command was split with the POSIX rules, which drop every backslash; they now use the same rules as `run` and `quick`.
 - Windows: `audio-verify` counts a decoder that ends with a Windows error status (an access violation, for example) as a crash. On damaged input it was counted as a plain refusal, so a crashing decoder could pass.
 - `--plan` shows a command that has other braces than `{input}` and `{output}` (an `awk` program, for example) instead of stopping with an error.
+- Windows: stopping a parallel run (Ctrl-C, or an error) also ends the converters it had started. They ran on until they finished by themselves.
 - The Windows setup program shows both licences, MIT and Apache-2.0.
 
 ## 0.1.4 - 2026-12-18
