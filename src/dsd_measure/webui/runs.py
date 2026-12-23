@@ -84,7 +84,7 @@ class Runs:
     # -- settings (the saved-results limit, whether the first-run text was read) ----------------
     def _load_settings(self):
         try:
-            d = json.loads((self.root / "settings.json").read_text())
+            d = json.loads((self.root / "settings.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}
         return d if isinstance(d, dict) else {}
@@ -99,7 +99,7 @@ class Runs:
             if intro_seen is not None:
                 self.settings["intro_seen"] = bool(intro_seen)
             tmp = self.root / "settings.tmp"
-            tmp.write_text(json.dumps(self.settings))
+            tmp.write_text(json.dumps(self.settings), encoding="utf-8")
             os.replace(tmp, self.root / "settings.json")
         return self.public_settings()
 
@@ -117,7 +117,7 @@ class Runs:
                 self._write_status(rid, st)
                 return True
         try:
-            st = json.loads((self.path(rid) / "status.json").read_text())
+            st = json.loads((self.path(rid) / "status.json").read_text(encoding="utf-8"))
         except (KeyError, OSError, ValueError):
             return False
         st.update(changes)
@@ -145,7 +145,7 @@ class Runs:
         The run's own temporary-files setting (a path in the data folder) is left out.
         """
         try:
-            spec = json.loads((self.path(rid) / "spec.json").read_text())
+            spec = json.loads((self.path(rid) / "spec.json").read_text(encoding="utf-8"))
         except (KeyError, OSError, ValueError):
             return None
         if spec.get("kind") != "converter":
@@ -161,7 +161,7 @@ class Runs:
         """What a run was started with, for Run again: ``(converter id, profile, only)`` or ``None``."""
         r = self.get(rid)
         try:
-            spec = json.loads((self.path(rid) / "spec.json").read_text())
+            spec = json.loads((self.path(rid) / "spec.json").read_text(encoding="utf-8"))
         except (KeyError, OSError, ValueError):
             return None
         if not r or r.get("kind") != "converter" or spec.get("kind") != "converter":
@@ -189,7 +189,7 @@ class Runs:
     def _write_status(self, rid, st):
         p = self.path(rid) / "status.json"
         tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps({k: v for k, v in st.items() if k != "log" and not k.startswith("_")}))
+        tmp.write_text(json.dumps({k: v for k, v in st.items() if k != "log" and not k.startswith("_")}), encoding="utf-8")
         os.replace(tmp, p)
 
     def get(self, rid):
@@ -199,7 +199,7 @@ class Runs:
             if st:
                 return {**{k: v for k, v in st.items() if not k.startswith("_")}, "log": list(st["log"])}
         try:
-            st = json.loads((self.path(rid) / "status.json").read_text())
+            st = json.loads((self.path(rid) / "status.json").read_text(encoding="utf-8"))
         except (KeyError, OSError, ValueError):
             return None
         if st.get("status") in ("queued", "running"):  # left over from a killed server
@@ -251,7 +251,7 @@ class Runs:
             for d in spec.get("devices", []):
                 if d.get("adapter") != "reference":  # a converter program: its temporary files go in the run folder
                     d["workdir"] = str(rd / "work")
-            (rd / "spec.json").write_text(json.dumps(spec))
+            (rd / "spec.json").write_text(json.dumps(spec), encoding="utf-8")
             st = {"id": rid, "status": "running", "version": __version__, "created": time.time(), "steps": 0,
                   "error": None, "device": None, "log": [], "message": "", **extra}
             kw = {"start_new_session": True} if os.name == "posix" else {
@@ -280,7 +280,7 @@ class Runs:
         for d in self.runs_dir.iterdir():
             if valid_id(d.name) and d.name not in self.state_active():
                 try:
-                    st = json.loads((d / "status.json").read_text())
+                    st = json.loads((d / "status.json").read_text(encoding="utf-8"))
                 except (OSError, ValueError):
                     st = {}
                 if not st.get("name"):
@@ -289,7 +289,7 @@ class Runs:
 
     def _summary(self, d):
         try:
-            st = json.loads((d / "status.json").read_text())
+            st = json.loads((d / "status.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             st = {}
         return {"id": d.name, "converter": st.get("converter", ""), "created": st.get("created", 0)}

@@ -88,5 +88,5 @@ def test_package_data_lists_the_multitone_file():
     """The wheel must carry the shared multitone definition (it was once missing from the install)."""
     import tomllib
     from pathlib import Path
-    cfg = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())
+    cfg = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
     assert "data/*.json" in cfg["tool"]["setuptools"]["package-data"]["dsd_measure"]

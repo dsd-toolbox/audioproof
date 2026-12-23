@@ -11,7 +11,7 @@ M = {"tone_0dbsacd": {"sinad_db": 105.0, "thd_db": -110.0}, "gain_error_db": -0.
 
 def _file(tmp_path, body):
     p = tmp_path / "t.toml"
-    p.write_text(body)
+    p.write_text(body, encoding="utf-8")
     return p
 
 
@@ -46,12 +46,12 @@ def test_bad_files(tmp_path, body):
 
 def test_run_end_to_end(tmp_path):
     r = tmp_path / "results.json"
-    r.write_text(json.dumps({"metrics": M}))
+    r.write_text(json.dumps({"metrics": M}), encoding="utf-8")
     p = _file(tmp_path, '[limits."tone_0dbsacd.sinad_db"]\nmin = 100\n')
     out = tmp_path / "o.json"
     lines = []
     assert th.run(r, p, out, lines.append)
-    assert json.loads(out.read_text())["passed"] is True
+    assert json.loads(out.read_text(encoding="utf-8"))["passed"] is True
     assert "PASS" in lines[0]
     p2 = _file(tmp_path, '[limits."tone_0dbsacd.sinad_db"]\nmin = 110\n')
     assert not th.run(r, p2, None, lines.append)

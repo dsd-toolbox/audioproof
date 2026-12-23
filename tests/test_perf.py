@@ -193,7 +193,7 @@ def test_a_run_stops_at_once_when_the_cache_folder_is_not_private(stim_cache, tm
     stim_cache.mkdir()
     os.chmod(stim_cache, 0o755)  # as a CI restore step leaves a folder it created
     s = tmp_path / "s.toml"
-    s.write_text('[[device]]\nname = "r"\nadapter = "reference"\nclass = "A"\n')
+    s.write_text('[[device]]\nname = "r"\nadapter = "reference"\nclass = "A"\n', encoding="utf-8")
     assert cli.main(["run", str(s), "-o", str(tmp_path / "out"), "--only", "polarity"]) == cli.EXIT_FATAL
     assert "accessible to others" in capsys.readouterr().err and not (tmp_path / "out").exists()
     os.chmod(stim_cache, 0o700)
@@ -225,7 +225,7 @@ def test_cache_command_shows_keys_and_clears(stim_cache, capsys):
 
 def _suite(tmp_path, devices, extra=""):
     p = tmp_path / "suite.toml"
-    p.write_text('[suite]\nname = "t"\nprofile = "quick"\n' + extra + "\n" + "\n".join(devices) + "\n")
+    p.write_text('[suite]\nname = "t"\nprofile = "quick"\n' + extra + "\n" + "\n".join(devices) + "\n", encoding="utf-8")
     return p
 
 
@@ -241,7 +241,7 @@ def _stub_dev(name="stub", extra=""):
 def _load(out):
     res = {}
     for f in sorted(Path(out).rglob("*.json")):
-        d = json.loads(f.read_text())
+        d = json.loads(f.read_text(encoding="utf-8"))
         d.pop("timing_s", None)
         d.pop("command", None)
         if "measured" in d:
@@ -293,7 +293,7 @@ def test_a_failing_device_fails_the_same_way_in_parallel(tmp_path, monkeypatch):
     s = _suite(tmp_path, [dev])
     _, failed = run_suite(s, tmp_path / "par", only=["tone_15k", "polarity"], log=quiet, jobs=2, cache=False)
     assert failed == {"bad": ["tone_15k", "polarity"]}
-    nr = json.loads((tmp_path / "par" / "bad" / "results.json").read_text())["not_run"]
+    nr = json.loads((tmp_path / "par" / "bad" / "results.json").read_text(encoding="utf-8"))["not_run"]
     assert all("simulated failure" in nr[t] for t in ("tone_15k", "polarity"))
 
 
@@ -355,14 +355,14 @@ def test_default_jobs_fit_the_available_memory(monkeypatch):
 def _cgroup_tree(tmp_path, limits):
     """A fake cgroup v2 tree a/b/c with (memory.max, memory.current, cpu.max) per level, outermost first."""
     proc = tmp_path / "cgroup"
-    proc.write_text("0::/a/b/c\n")
+    proc.write_text("0::/a/b/c\n", encoding="utf-8")
     folder = tmp_path / "sys"
     for name, (mmax, cur, cpu) in zip(("a", "b", "c"), limits, strict=True):
         folder = folder / name
         folder.mkdir(parents=True)
-        (folder / "memory.max").write_text(f"{mmax}\n")
-        (folder / "memory.current").write_text(f"{cur}\n")
-        (folder / "cpu.max").write_text(f"{cpu}\n")
+        (folder / "memory.max").write_text(f"{mmax}\n", encoding="utf-8")
+        (folder / "memory.current").write_text(f"{cur}\n", encoding="utf-8")
+        (folder / "cpu.max").write_text(f"{cpu}\n", encoding="utf-8")
     return str(tmp_path / "sys"), str(proc)
 
 
@@ -371,9 +371,9 @@ def test_cgroup_limits_are_read_from_every_level(tmp_path):
     root, proc = _cgroup_tree(tmp_path, [("max", 50 * g, "max 100000"), (4 * g, g, "200000 100000"), ("max", g // 2, "max 100000")])
     assert parallel.cgroup_gib(root, proc) == 3.0  # the 4 GiB scope with 1 GiB in use
     assert parallel.cgroup_cpus(root, proc) == 2
-    (tmp_path / "sys/a/memory.max").write_text(f"{60 * g}\n")  # an outer limit with less room wins
-    (tmp_path / "sys/a/memory.current").write_text(f"{58 * g}\n")
-    (tmp_path / "sys/a/cpu.max").write_text("50000 100000\n")  # half a CPU is one job, not none
+    (tmp_path / "sys/a/memory.max").write_text(f"{60 * g}\n", encoding="utf-8")  # an outer limit with less room wins
+    (tmp_path / "sys/a/memory.current").write_text(f"{58 * g}\n", encoding="utf-8")
+    (tmp_path / "sys/a/cpu.max").write_text("50000 100000\n", encoding="utf-8")  # half a CPU is one job, not none
     assert parallel.cgroup_gib(root, proc) == 2.0
     assert parallel.cgroup_cpus(root, proc) == 1
     assert parallel.cgroup_gib(str(tmp_path / "none"), proc) is None  # no cgroup v2 files: no limit known
@@ -424,8 +424,8 @@ def test_gate_profile_figures_are_the_quick_profile_figures(tmp_path, stim_cache
     s = _suite(tmp_path, [REF_A])
     run_suite(s, tmp_path / "gate", profile="gate", log=quiet, jobs=4)
     run_suite(s, tmp_path / "quick", profile="quick", only=list(PROFILE_TESTS["gate"]) + ["imd"], log=quiet, jobs=4)
-    g = json.loads((tmp_path / "gate" / "ref-a" / "results.json").read_text())["metrics"]
-    q = json.loads((tmp_path / "quick" / "ref-a" / "results.json").read_text())["metrics"]
+    g = json.loads((tmp_path / "gate" / "ref-a" / "results.json").read_text(encoding="utf-8"))["metrics"]
+    q = json.loads((tmp_path / "quick" / "ref-a" / "results.json").read_text(encoding="utf-8"))["metrics"]
     assert "imd_smpte" in q and "imd_smpte" not in g
     for k in g:
         assert g[k] == q[k], k
@@ -481,14 +481,14 @@ def test_gate_command_exit_status_and_output(tmp_path, capsys):
     for name, m in (("old", M0), ("same", M0), ("worse", _with(tone_0dbsacd__sinad_db=100.0)),
                     ("better", _with(tone_0dbsacd__thd_db=-160.0)), ("other", _with(dsd_rate=5644800))):
         (tmp_path / name).mkdir()
-        (tmp_path / name / "results.json").write_text(json.dumps({"metrics": m}))
+        (tmp_path / name / "results.json").write_text(json.dumps({"metrics": m}), encoding="utf-8")
     old = str(tmp_path / "old")
     assert cli.main(["gate", old, str(tmp_path / "same")]) == 0
     assert "PASS" in capsys.readouterr().out
     assert cli.main(["gate", old, str(tmp_path / "worse"), "--json", str(tmp_path / "g.json")]) == 1
     out = capsys.readouterr().out
     assert "FAIL: worse beyond repeatability: SINAD, 1 kHz at 0 dB SACD" in out
-    saved = json.loads((tmp_path / "g.json").read_text())
+    saved = json.loads((tmp_path / "g.json").read_text(encoding="utf-8"))
     assert saved["pass"] is False and saved["rows"][0]["verdict"] == "worse"
     assert cli.main(["gate", old, str(tmp_path / "better")]) == 0
     assert "better: THD, 1 kHz at 0 dB SACD" in capsys.readouterr().out
@@ -508,7 +508,7 @@ def test_interrupt_stops_the_workers_and_their_tools(tmp_path, monkeypatch):
     tool.write_text(f"import sys, time, runpy\nfrom pathlib import Path\nst = Path({str(tmp_path / 'n')!r})\n"
                     "n = int(st.read_text()) if st.exists() else 0\nst.write_text(str(n + 1))\n"
                     f"if n:\n    time.sleep(120)  # {marker}\n"
-                    f"sys.argv = [{str(STUB)!r}] + sys.argv[1:3]\nrunpy.run_path({str(STUB)!r}, run_name='__main__')\n")
+                    f"sys.argv = [{str(STUB)!r}] + sys.argv[1:3]\nrunpy.run_path({str(STUB)!r}, run_name='__main__')\n", encoding="utf-8")
     cmd = f"{sys.executable} {tool} {{input}} {{output}} {marker}"
     slow = f'[[device]]\nname = "slow"\nadapter = "cli"\nclass = "A"\ncommand = {json.dumps(cmd)}\n'
     s = _suite(tmp_path, [slow, REF_B])

@@ -11,7 +11,7 @@ import pytest
 from dsd_measure import lockstate
 
 ROOT = Path(__file__).resolve().parents[1]
-LOCK = (ROOT / "requirements.lock").read_text()
+LOCK = (ROOT / "requirements.lock").read_text(encoding="utf-8")
 
 
 def lock_info():
@@ -25,13 +25,13 @@ def lock_info():
 
 def test_pyproject_pins_equal_the_lock():
     info, lockinfo = lock_info()
-    deps = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["dependencies"]
+    deps = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"]
     assert sorted(deps) == sorted(lockinfo.pins(info))
 
 
 def test_shipped_lock_data_equals_the_lock():
     info, _ = lock_info()
-    shipped = json.loads((ROOT / "src/dsd_measure/data/locked.json").read_text())
+    shipped = json.loads((ROOT / "src/dsd_measure/data/locked.json").read_text(encoding="utf-8"))
     assert shipped == info, "run: python3 scripts/lockinfo.py --write src/dsd_measure/data/locked.json"
 
 
@@ -69,14 +69,14 @@ def test_lockinfo_refuses_a_marker_it_does_not_know():
 
 
 def test_install_route_check_is_wired_into_ci():
-    script = (ROOT / "scripts/check-install-routes.sh").read_text()
+    script = (ROOT / "scripts/check-install-routes.sh").read_text(encoding="utf-8")
     assert "--require-hashes" in script and "--no-deps" in script and "stimuli --write" in script and "cmp -s" in script
-    wf = (ROOT / ".github/workflows/gate-selftest.yml").read_text()
+    wf = (ROOT / ".github/workflows/gate-selftest.yml").read_text(encoding="utf-8")
     assert "scripts/check-install-routes.sh" in wf
 
 
 def test_gate_action_still_installs_from_the_lock():
-    a = (ROOT / ".github/actions/gate/action.yml").read_text()
+    a = (ROOT / ".github/actions/gate/action.yml").read_text(encoding="utf-8")
     assert "--require-hashes" in a and "requirements.lock" in a and "--no-deps" in a
 
 
@@ -106,7 +106,7 @@ def _tiny_wheel(dirpath):
 def _pip_install(tmp_path, digest):
     import subprocess
     req = tmp_path / "req.txt"
-    req.write_text(f"tinypkg==1.0 \\\n    --hash=sha256:{digest}\n")
+    req.write_text(f"tinypkg==1.0 \\\n    --hash=sha256:{digest}\n", encoding="utf-8")
     return subprocess.run([sys.executable, "-m", "pip", "install", "--no-index", "--find-links", str(tmp_path),
                            "--require-hashes", "--disable-pip-version-check", "--target", str(tmp_path / "site"),
                            "-r", str(req)], capture_output=True, text=True)
@@ -125,8 +125,8 @@ def test_install_with_a_tampered_hash_fails(tmp_path):
 
 
 def test_every_route_installs_with_require_hashes():
-    action = (ROOT / ".github/actions/gate/action.yml").read_text()
-    script = (ROOT / "scripts/check-install-routes.sh").read_text()
-    install = (ROOT / "docs/install.md").read_text()
+    action = (ROOT / ".github/actions/gate/action.yml").read_text(encoding="utf-8")
+    script = (ROOT / "scripts/check-install-routes.sh").read_text(encoding="utf-8")
+    install = (ROOT / "docs/install.md").read_text(encoding="utf-8")
     for name, text in (("action", action), ("route check", script), ("install page", install)):
         assert "--require-hashes -r" in text and "requirements.lock" in text, name

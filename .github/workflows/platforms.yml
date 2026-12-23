@@ -122,6 +122,7 @@ jobs:
       - name: Test
         shell: bash
         env:
+          PYTHONUTF8: "1"
           EVENT: ${{ github.event_name }}
         run: |
           export CC=gcc

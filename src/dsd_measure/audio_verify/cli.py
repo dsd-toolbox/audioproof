@@ -63,10 +63,10 @@ def main(argv=None):
     result = report.as_dict()
     os.makedirs(args.out, exist_ok=True)
     text = json.dumps(result, indent=2)
-    with open(os.path.join(args.out, "report.json"), "w") as f:
+    with open(os.path.join(args.out, "report.json"), "w", encoding="utf-8") as f:
         f.write(text + "\n")
     if args.json:
-        with open(args.json, "w") as f:
+        with open(args.json, "w", encoding="utf-8") as f:
             f.write(text + "\n")
     for f in result["failures"][:20]:
         print(f"FAIL {f['kind']}: {f['case']}: {f['detail']}")

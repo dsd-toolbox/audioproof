@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-CSS = (Path(__file__).parents[1] / "src/dsd_measure/webui/static/style.css").read_text()
+CSS = (Path(__file__).parents[1] / "src/dsd_measure/webui/static/style.css").read_text(encoding="utf-8")
 
 
 def tokens(block):

@@ -229,10 +229,10 @@ def _main(argv=None):
         from . import stimuli
         table = stimuli.collect(log=print)
         if a.write:
-            Path(a.write).write_text(stimuli.render(table, stimuli.environment()))
+            Path(a.write).write_text(stimuli.render(table, stimuli.environment()), encoding="utf-8")
             print(f"wrote {len(table)} hashes to {a.write}")
             return EXIT_OK
-        want, env = stimuli.parse(Path(a.check).read_text())
+        want, env = stimuli.parse(Path(a.check).read_text(encoding="utf-8"))
         print(f"table made with: {', '.join(f'{k} {v}' for k, v in env.items())}")
         print(f"this machine:    {', '.join(f'{k} {v}' for k, v in stimuli.environment().items())}")
         ok, lines = stimuli.verdict(stimuli.compare(want, table), a.strict_dsd)
@@ -283,10 +283,10 @@ def _main(argv=None):
             res = content.analyse(a.file)
             print(content.format_report(res))
         if a.json_out:
-            Path(a.json_out).write_text(json.dumps(res, indent=1) + "\n")
+            Path(a.json_out).write_text(json.dumps(res, indent=1) + "\n", encoding="utf-8")
     elif a.cmd == "init":
         from .run import EXAMPLE_SUITE
-        Path(a.path).write_text(EXAMPLE_SUITE)
+        Path(a.path).write_text(EXAMPLE_SUITE, encoding="utf-8")
         print(f"wrote {a.path}")
     elif a.cmd == "signals":
         from . import plan as pl

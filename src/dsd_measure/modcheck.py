@@ -739,8 +739,8 @@ def run(command=None, rates=(22579200, 45158400), form="gate", source="pcm", in_
     log("")
     log(txt)
     if outdir:
-        (outdir / "modcheck.json").write_text(json.dumps(_clean(res), indent=1, allow_nan=False) + "\n")
-        (outdir / "modcheck.md").write_text(txt + "\n")
+        (outdir / "modcheck.json").write_text(json.dumps(_clean(res), indent=1, allow_nan=False) + "\n", encoding="utf-8")
+        (outdir / "modcheck.md").write_text(txt + "\n", encoding="utf-8")
     return _clean(res)
 
 
@@ -810,7 +810,7 @@ def table(res):
 
 def floor_from(path):
     """``{rate: figures}`` of a self-check result file, to mark a device's figures that sit at the meter's floor."""
-    d = json.loads(Path(path).read_text())
+    d = json.loads(Path(path).read_text(encoding="utf-8"))
     if not d.get("self_check"):
         raise UserError(f"{path} is not a self-check result (made with --reference)")
     return {str(r["rate"]): r["figures"] for r in d["rates"]}
@@ -821,7 +821,7 @@ def compare_hashes(a_path, b_path, log=print):
 
     None: nothing could be compared, because the inputs differ or no signal is in both.
     """
-    a, b = (json.loads(Path(p).read_text()) for p in (a_path, b_path))
+    a, b = (json.loads(Path(p).read_text(encoding="utf-8")) for p in (a_path, b_path))
     ra, rb = ({r["rate"]: r for r in d["rates"]} for d in (a, b))
     same = diff = skipped = 0
     for rate in sorted(set(ra) & set(rb)):

@@ -42,11 +42,11 @@ def analyse_files(rundir, spec):
             print(f"PROGRESS {int(100 * (i + frac) / len(items))} 100 {text}", flush=True)
 
         res = analyse_file(it["path"], progress=progress, name=it["name"])
-        (rundir / f"file{i}.json").write_text(json.dumps(res))
+        (rundir / f"file{i}.json").write_text(json.dumps(res), encoding="utf-8")
         results.append(res)
     if all("spectrum" in r for r in results):
-        (rundir / "spectrum.svg").write_text(plot_spectra(results))
-    (rundir / "analysis.done").write_text("ok")
+        (rundir / "spectrum.svg").write_text(plot_spectra(results), encoding="utf-8")
+    (rundir / "analysis.done").write_text("ok", encoding="utf-8")
 
 
 def apply_limits(spec):
@@ -123,7 +123,7 @@ def failure_line(exc, what="the measurement stopped"):
 
 def main(argv):
     rundir = Path(argv[0])
-    spec = json.loads((rundir / "spec.json").read_text())
+    spec = json.loads((rundir / "spec.json").read_text(encoding="utf-8"))
     apply_limits(spec)
     watch_parent()
     try:
@@ -142,7 +142,7 @@ def _run(rundir, spec):
         analyse_files(rundir, spec)
         return 0
     suite = rundir / "suite.toml"
-    suite.write_text(suite_text(spec))
+    suite.write_text(suite_text(spec), encoding="utf-8")
     run_suite(suite, rundir / "report", spec["profile"], spec.get("only") or None,
               log=lambda m="", end="\n": print(m, end=end, flush=True))
     return 0
