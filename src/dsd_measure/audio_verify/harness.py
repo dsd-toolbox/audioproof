@@ -15,7 +15,6 @@ Verdicts:
 
 import os
 import random
-import shlex
 import struct
 import subprocess
 import tempfile
@@ -23,6 +22,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from dsd_measure import cmdline
 from dsd_measure.flacio import read_flac
 
 from . import flacgen
@@ -35,7 +35,7 @@ class UsageError(Exception):
 
 
 def split_command(command):
-    argv = shlex.split(command)
+    argv = cmdline.split(command)
     if not argv:
         raise UsageError("the command is empty")
     if not any("{input}" in a for a in argv) or not any("{output}" in a for a in argv):
@@ -153,6 +153,15 @@ class Report:
         }
 
 
+def crash_reason(returncode):
+    """Why an exit status means a crash, or None: a signal (POSIX), or a Windows error status such as 0xC0000005."""
+    if returncode < 0:
+        return f"killed by signal {-returncode}"
+    if returncode >= 0xC0000000:  # an NTSTATUS error; no program returns this by itself, and POSIX statuses end at 255
+        return f"ended by Windows error status 0x{returncode:08X}"
+    return None
+
+
 def _run(argv, buf, tmp, timeout):
     """Run the command on buf. Return (status, detail, ints): status ok / error / crash."""
     src, dst = os.path.join(tmp, "in.flac"), os.path.join(tmp, "out.wav")
@@ -173,8 +182,9 @@ def _run(argv, buf, tmp, timeout):
         return "crash", f"no result within {timeout} s", None
     except OSError as e:
         raise UsageError(f"cannot run the command: {e}") from e
-    if p.returncode < 0:
-        return "crash", f"killed by signal {-p.returncode}", None
+    crash = crash_reason(p.returncode)
+    if crash:
+        return "crash", crash, None
     if p.returncode == 127 or p.returncode == 126:
         tail = p.stdout[-200:].decode("utf-8", "replace").strip()
         raise UsageError(f"the command could not be started (exit status {p.returncode}): {tail}")

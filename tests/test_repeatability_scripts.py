@@ -74,6 +74,7 @@ def test_stats_refuses_an_ensemble_that_was_not_perturbed(tmp_path):
         stats.main(tmp_path)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="sh on Windows prints paths in its own form (/c/...), and the check compares them")
 def test_one_sh_works_from_any_directory_with_relative_paths(tmp_path):
     """A relative script path, OUTDIR and PYTHON still give absolute paths to the member and an absolute cache folder."""
     import subprocess
