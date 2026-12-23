@@ -9,6 +9,7 @@ The documentation index for dsd-measure, the tool that checks the audio quality 
 ## Use
 
 - [Command line options](options.md): every command and the suite file.
+- [audio-verify](audio-verify/README.md): is a FLAC decoder bit-exact? With its [disclosure policy](audio-verify/disclosure-policy.md).
 - [Library API](../crates/dsd-measure/API.md): for programs that use the crate.
 - [DSD512 and DSD1024](high-rates.md): the modulator check for the high DSD rates and its limits.
 

@@ -13,6 +13,8 @@ Every command of the program. `dsd-measure COMMAND --help` lists the options of 
 | `null` | compares two WAV or AIFF files after aligning them, or one DSD file through two or more [decoders](#the-null-test) |
 | `signals` | writes the test signals a run feeds a converter, with their hashes |
 | `gate` | compares two results and fails when the new one is worse than its repeatability allows |
+| `audio-verify` | checks that a [FLAC decoder is bit-exact](audio-verify/README.md) and survives damaged files |
+| `flac-decode` | decodes a FLAC file with the strict reference reader into a WAV file |
 | `dr` | dynamic range, loudness, peaks and clipping of a file or a folder (WAV, AIFF, DSF, DSDIFF) |
 | `file` | level, dynamic range and spectrum of a DSF or DSDIFF file |
 | `modulate` | turns a WAV or AIFF file into DSF with the reference modulator |

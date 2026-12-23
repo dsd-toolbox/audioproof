@@ -8,7 +8,7 @@ What is planned and what has been done.
 
 - The full profile against the recorded reference results.
 - Limits for binary size, memory, dependencies and run time, held in CI.
-- `audio-verify`: a bit-exact check of codecs. It existed only in the Python version.
+- `audio-verify` for lossy codecs and resamplers within measured limits, and a GitHub Action around it.
 
 ## Done: real-music difference test
 

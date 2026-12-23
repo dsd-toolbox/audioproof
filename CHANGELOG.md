@@ -13,13 +13,14 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 ### Removed
 
 - **The Python version is gone from the main branch.** dsd-measure is now the Rust library and command line tool in `crates/`. The Python source stays at the tag v0.1.4 and on the branch `archive/python`. It is no longer maintained, and there will be no 0.1.5.
-- With it went what the Rust version does not have yet: report pages and conclusions, FLAC, and the commands `limits`, `stimuli`, `check`, `compare`, `init`, `schema`, `cache` and `audio-verify`.
+- With it went what the Rust version does not have yet: report pages and conclusions, FLAC, and the commands `limits`, `stimuli`, `check`, `compare`, `init`, `schema` and `cache`.
 - Dropped as well: the browser interface (`dsd-measure ui`), the setup programs for Windows and macOS, the prebuilt wheels, the GitHub Action `gate` on the main branch, and the example reports. A workflow that pins the action to a release tag keeps working.
 
 ### Added
 
 - The Rust version: a library crate and one command line program. It measures class A, B and C converters, compares two files (`null`), judges modulators at DSD512 and DSD1024 (`modcheck`), compares two results (`gate`) and reads dynamic range and loudness (`dr`). [Command line options](docs/options.md) has the list.
 - The coefficients of the reference modulator are stored in the program, so every machine modulates with the same numbers. Results carry the range the chain itself has at DSD64, DSD128 and DSD256 (`reference_floor.chain_range`) when only the last bits of these coefficients change; at DSD64 its THD moves between -165.7 and -157.8 dB.
+- `audio-verify`: is a FLAC decoder bit-exact, and does it survive damaged files? A built-in set of files, flipped bits, cut ends and random damage are compared with a strict reader in the program, which `flac-decode` also offers alone. `flac` 1.5.0 passes it.
 - For release checks: `null` takes one DSD file through two or more decoders, also converters that write DSD; `signals` writes the test signals; `modcheck --source dsd64` and `source = "dsd64"` in a suite judge converters that take DSD and write DSD. `--only` takes names with spaces or commas between them.
 
 ### Fixed

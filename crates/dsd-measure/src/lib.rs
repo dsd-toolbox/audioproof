@@ -17,6 +17,7 @@ pub mod dsd;
 pub mod encodefile;
 pub mod error;
 pub mod fileanalysis;
+pub mod flac;
 pub mod floor;
 pub mod gate;
 pub mod levels;
@@ -30,6 +31,7 @@ pub mod pcm;
 pub mod plots;
 pub mod rng;
 pub mod signals;
+pub mod verify;
 pub mod wav;
 
 pub use error::{Error, Result};

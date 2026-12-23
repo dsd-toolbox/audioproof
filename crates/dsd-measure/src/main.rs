@@ -10,7 +10,7 @@ use dsd_measure::device::{
 };
 use dsd_measure::dsd::Kind;
 use dsd_measure::error::{Error, Result};
-use dsd_measure::{fileanalysis, gate, measure, modcheck, nulltest, pcm, plots};
+use dsd_measure::{fileanalysis, gate, measure, modcheck, nulltest, pcm, plots, verify};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -189,6 +189,25 @@ fn cli_base() -> Command {
                 .arg(Arg::new("form").long("form").value_parser(["gate", "full"]).default_value("gate"))
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
                 .arg(Arg::new("out").short('o').long("out").default_value("modcheck")),
+        )
+        .subcommand(
+            Command::new("audio-verify")
+                .about("Check that a FLAC decoder is bit-exact, and that damaged files do not crash it")
+                .long_about("Runs the decoder on a built-in set of FLAC files, on damaged copies and on random damage, and compares its WAV output with the built-in reference reader.\nStatus 0: pass. 1: a mismatch or a crash. 2: the check could not run.")
+                .arg(Arg::new("command").long("command").required(true).help("The decoder, with {input} and {output}; run without a shell"))
+                .arg(Arg::new("codec").long("codec").value_parser(["flac"]).default_value("flac"))
+                .arg(Arg::new("corpus").long("corpus").help("Folder with more .flac files, all of them valid"))
+                .arg(Arg::new("fuzz").long("fuzz").value_parser(clap::value_parser!(usize)).default_value("200").help("Number of files with random damage"))
+                .arg(Arg::new("seed").long("seed").value_parser(clap::value_parser!(u64)).default_value("1"))
+                .arg(Arg::new("corrupt-per-file").long("corrupt-per-file").value_parser(clap::value_parser!(usize)).default_value("24").help("Flipped bits for each file"))
+                .arg(Arg::new("timeout").long("timeout").value_parser(clap::value_parser!(f64)).default_value("30").help("Longest time for one file, in seconds"))
+                .arg(Arg::new("out").short('o').long("out").default_value("audio-verify").help("Report folder")),
+        )
+        .subcommand(
+            Command::new("flac-decode")
+                .about("Decode a FLAC file with the strict reference reader into a WAV file")
+                .arg(Arg::new("input").required(true).value_parser(existing_path))
+                .arg(Arg::new("output").required(true)),
         )
         .subcommand(
             Command::new("gate")
@@ -907,6 +926,56 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 );
             }
             Ok(ExitCode::SUCCESS)
+        }
+        Some(("flac-decode", s)) => {
+            verify::decode_to_wav(
+                Path::new(s.get_one::<String>("input").unwrap()),
+                Path::new(s.get_one::<String>("output").unwrap()),
+            )?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Some(("audio-verify", s)) => {
+            let secs = *s.get_one::<f64>("timeout").unwrap();
+            let opts = verify::VerifyOptions {
+                command: s.get_one::<String>("command").unwrap().clone(),
+                out: PathBuf::from(s.get_one::<String>("out").unwrap()),
+                corpus: s.get_one::<String>("corpus").map(PathBuf::from),
+                fuzz: *s.get_one::<usize>("fuzz").unwrap(),
+                seed: *s.get_one::<u64>("seed").unwrap(),
+                corrupt_per_file: *s.get_one::<usize>("corrupt-per-file").unwrap(),
+                timeout: std::time::Duration::try_from_secs_f64(secs)
+                    .map_err(|e| Error::Invalid(format!("--timeout {secs}: {e}")))?,
+            };
+            let ctl = progress_flag();
+            let r = match verify::run(&opts, &ctl) {
+                Ok(r) => r,
+                Err(e) => {
+                    end_progress();
+                    eprintln!("error: audio-verify could not run: {e}");
+                    return Ok(ExitCode::from(2));
+                }
+            };
+            end_progress();
+            for f in r["failures"].as_array().unwrap().iter().take(20) {
+                let text = |k: &str| f[k].as_str().unwrap_or("").to_string();
+                println!(
+                    "FAIL {}: {}: {}",
+                    text("kind"),
+                    text("case"),
+                    text("detail")
+                );
+            }
+            if r["every_valid_file_failed"] == true {
+                println!("The command failed on every valid file: check the command line first.");
+            }
+            println!(
+                "audio-verify: {}: {} of {} cases passed; the command accepted {} damaged files that the reference refuses",
+                r["result"].as_str().unwrap(),
+                r["passed"],
+                r["cases"],
+                r["damaged_accepted_by_command_only"]
+            );
+            Ok(ExitCode::from((r["result"] != "pass") as u8))
         }
         Some(("modcheck", s)) => {
             let self_check = s.get_flag("reference");
