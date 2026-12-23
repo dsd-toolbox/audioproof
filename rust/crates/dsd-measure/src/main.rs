@@ -519,9 +519,15 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             let o = s.get_one::<String>("output").unwrap();
             let rate = *s.get_one::<u32>("rate").unwrap();
             let lim = PEAK_LIMIT;
-            let head = pcm::PcmStream::open(&ip)?;
+            let mut head = pcm::PcmStream::open(&ip)?;
             let (fs, n) = (head.rate, head.frames as usize);
             if head.channels == 1 {
+                // `src` cannot report a bad sample, it would only end early: read the file once
+                // before the output is made
+                let mut c = vec![Vec::new()];
+                while head.read_frames(1 << 16, &mut c)? > 0 {
+                    c[0].clear();
+                }
                 let src = move || -> Box<dyn Iterator<Item = Vec<f64>>> {
                     let Ok(mut st) = pcm::PcmStream::open(&ip) else {
                         return Box::new(std::iter::empty());
