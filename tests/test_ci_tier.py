@@ -57,7 +57,7 @@ def test_workflow_filter_matches_the_script():
 def test_a_change_of_the_rust_port_alone_skips_the_python_jobs():
     assert paths.docs_only(["rust/crates/dsd-measure/src/main.rs", "docs/ci.md"])
     assert not paths.docs_only(["rust/Cargo.toml", "src/dsd_measure/cli.py"])
-    assert not paths.docs_only([".forgejo/workflows/ci.yml"])
+    assert not paths.docs_only([f"{LAB_DIR}/workflows/ci.yml"])
 
 
 def _lab_ci():
