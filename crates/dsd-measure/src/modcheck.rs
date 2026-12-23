@@ -762,17 +762,7 @@ struct ImpulseCurves {
 fn impulse_curves(stream: &DsdOut, in_rate: u32, ctl: &dyn Control) -> Result<ImpulseCurves> {
     let fs = analysis_rate(stream.rate);
     let y = pcm_win(stream, 0, 0.0, 2.0 * IMPULSE_AT_S, fs, 0.0, 20000.0, ctl)?;
-    let peak = y
-        .iter()
-        .enumerate()
-        .fold((0usize, -1.0f64), |b, (i, &v)| {
-            if v.abs() > b.1 {
-                (i, v.abs())
-            } else {
-                b
-            }
-        })
-        .0;
+    let (peak, positive) = crate::measure::impulse_peak(&y, fs, 0)?;
     let w = (0.25 * fs as f64) as usize;
     if peak < w || peak + w > y.len() {
         return Err(Error::Format(format!(
@@ -791,7 +781,7 @@ fn impulse_curves(stream: &DsdOut, in_rate: u32, ctl: &dyn Control) -> Result<Im
     let (_, gd) = an::group_delay_us(&h, fs as f64, NFFT);
     Ok(ImpulseCurves {
         delay_s: peak as f64 / fs as f64 - IMPULSE_AT_S,
-        positive: y[peak] > 0.0,
+        positive,
         f,
         mag,
         gd,

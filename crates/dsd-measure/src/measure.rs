@@ -384,6 +384,58 @@ fn ref_encode_dsd(
 /// Below this a noise figure is digital silence: the figures of a chain with a modulator in it stay above -250 dBFS.
 const SILENCE_DBFS: f64 = -250.0;
 
+/// The audio band of a record at 44.1 or 48 kHz, and how many samples of the record one of its samples stands for.
+fn audio_band(y: &[f64], fs: u32) -> Result<(Vec<f64>, usize)> {
+    let base = if fs % 44_100 == 0 { 44_100 } else { 48_000 };
+    if fs <= base || fs % base != 0 {
+        return Ok((y.to_vec(), 1));
+    }
+    Ok((to_rate(y, fs, base, 20_000.0)?, (fs / base) as usize))
+}
+
+/// The sample at which one impulse in a record comes out, looked for from sample `from` on, and whether it points up.
+///
+/// The noise a modulator shapes above the audio band can be louder than the impulse (seen at DSD64), and its highest peak lies
+/// anywhere. So the impulse is found, and its sign read, in the audio band alone. Its place there is good to a fraction of a
+/// sample; of the record itself only the two samples on either side are looked at.
+pub(crate) fn impulse_peak(y: &[f64], fs: u32, from: usize) -> Result<(usize, bool)> {
+    let (audio, m) = audio_band(y, fs)?;
+    let first = from / m;
+    let near = first + argmax_abs(audio.get(first..).unwrap_or(&[]));
+    if m == 1 {
+        return Ok((near, audio.get(near).is_some_and(|v| *v > 0.0)));
+    }
+    // the band-limited curve between the samples of the audio band
+    let at = |i: usize| -> f64 {
+        let t = i as f64 / m as f64;
+        (near.saturating_sub(32)..(near + 33).min(audio.len()))
+            .map(|k| {
+                let d = t - k as f64;
+                let sinc = if d == 0.0 {
+                    1.0
+                } else {
+                    (PI * d).sin() / (PI * d)
+                };
+                audio[k] * sinc * (0.5 + 0.5 * (PI * d / 34.0).cos())
+            })
+            .sum()
+    };
+    let (lo, hi) = (
+        (near.saturating_sub(1) * m).max(from),
+        ((near + 1) * m + 1).min(y.len()),
+    );
+    let (mut best, mut top) = (lo, 0.0f64);
+    for i in lo..hi {
+        let v = at(i);
+        if v.abs() > top.abs() {
+            (best, top) = (i, v);
+        }
+    }
+    let start = best.saturating_sub(2).max(from);
+    let fine = start + argmax_abs(y.get(start..(best + 3).min(y.len())).unwrap_or(&[]));
+    Ok((fine, top > 0.0))
+}
+
 /// A run through a class A, B, or C device.
 pub struct Chain<'a> {
     dev: &'a dyn Device,
@@ -538,17 +590,7 @@ impl<'a> Chain<'a> {
         x[at] += 10f64.powf(ref_dbfs() / 20.0);
         let (y, fs, _) = self.run1(&x, "latency", None, REF_FS as u32)?;
         let k0 = (0.1 * fs as f64) as usize;
-        let mut window = k0..y.len();
-        // The noise a modulator shapes above the audio band can be louder than the impulse (seen at DSD64), and its highest
-        // peak lies anywhere. So the impulse is found in the audio band first, and only its neighbourhood is searched.
-        if fs > 44_100 && fs % 44_100 == 0 {
-            let m = (fs / 44_100) as usize;
-            let audio = to_rate(&y, fs, 44_100, 20_000.0)?;
-            let near = m * (k0 / m + argmax_abs(audio.get(k0 / m..).unwrap_or(&[])));
-            window = near.saturating_sub(2 * m).max(k0)..(near + 2 * m + 1).min(y.len());
-        }
-        let from = window.start;
-        let best = from + argmax_abs(y.get(window).unwrap_or(&[]));
+        let (best, _) = impulse_peak(&y, fs, k0)?;
         let l = best as f64 / fs as f64 - at as f64 / ir as f64;
         *known = Some(l);
         Ok(l)
@@ -1351,8 +1393,11 @@ impl Ctx<'_, '_> {
         let lat = self.latency_s()?;
         let p = sg::polarity_pulse(32768, ref_dbfs());
         let (y, fs, _) = self.ch.run1(&p, "polarity", None, REF_FS as u32)?;
-        let sc = fs as f64 / ir as f64;
-        let c = ((p.len() / 2) as f64 * sc + (lat * fs as f64).round_ties_even()) as isize;
+        // read in the audio band: ultrasonic noise can be louder than the pulse
+        let (y, m) = audio_band(&y, fs)?;
+        let fs = fs as f64 / m as f64;
+        let sc = fs / ir as f64;
+        let c = ((p.len() / 2) as f64 * sc + (lat * fs).round_ties_even()) as isize;
         let seg = slice(&y, c - 200, c + 200 + (20.0 * sc) as isize);
         if c < 200 || seg.is_empty() {
             return Err(Skip::NotRun(format!(
@@ -2228,4 +2273,37 @@ pub fn measure_device_jobs(
     ctl.progress(1.0, "Finished");
     let res = json!({"metrics": m, "plots": plots, "not_run": not_run, "errors": errors, "notes": notes, "timing_s": timing, "reference_chain_ntf": ntf});
     Ok(finish_result(res, dev))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_impulse_is_found_under_louder_ultrasonic_noise() {
+        // a band-limited impulse, and tones from 60 to 150 kHz whose sum is ten times as high
+        for (fs, at) in [(352_800u32, 105_840usize), (384_000, 115_200)] {
+            let y: Vec<f64> = (0..fs as usize)
+                .map(|i| {
+                    let t = i as f64 - at as f64;
+                    let x = PI * t * 40_000.0 / fs as f64;
+                    let pulse = if t == 0.0 { 1.0 } else { x.sin() / x };
+                    let loud: f64 = (0..20)
+                        .map(|k| {
+                            let f = 60_000.0 + 4_700.0 * k as f64;
+                            (2.0 * PI * f * i as f64 / fs as f64 + k as f64).sin()
+                        })
+                        .sum();
+                    0.05 * pulse + 0.05 * loud
+                })
+                .collect();
+            assert!(argmax_abs(&y).abs_diff(at) > 100, "the noise hides it");
+            let (found, up) = impulse_peak(&y, fs, 1000).unwrap();
+            assert!(found.abs_diff(at) <= 2, "{found} for {at} at {fs} Hz");
+            assert!(up);
+            let down: Vec<f64> = y.iter().map(|v| -v).collect();
+            assert!(!impulse_peak(&down, fs, 1000).unwrap().1);
+        }
+        assert_eq!(impulse_peak(&[], 352_800, 0).unwrap(), (0, false));
+    }
 }
