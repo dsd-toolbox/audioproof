@@ -118,3 +118,12 @@ mod faults {
         assert_eq!(r["failures"][0]["kind"], "rejected-valid");
     }
 }
+
+/// Two fuzz inputs that reach places no other seed does; they are here because the bytes read as text to Git.
+#[test]
+fn a_header_with_nothing_behind_it_is_refused() {
+    for tail in [[0x80, 0x01, 0x60, 0x91], [0xad, 0x09, 0x6f, 0x09]] {
+        let file = [b"fLaC".as_slice(), &tail].concat();
+        assert!(dsd_measure::flac::read(&file).is_err(), "{tail:02x?}");
+    }
+}
