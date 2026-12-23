@@ -182,6 +182,6 @@ Copy the table, add the commit, the machine (by CPU model), the date and the res
 - [Contributing](../CONTRIBUTING.md)
 - [Changelog](../CHANGELOG.md)
 
-The class B path (a command device that writes DSD256, read back from a DSF) has its own check, `sh scripts/mem-class-b.sh`: full profile at 44.1 kHz, one job, with the built-in modulator as the device; it fails when the peak resident memory is 20 GB or more (`LIMIT_KB` changes the limit). The candidate gate runs it in its own job `dsd256-class-b`, apart from `dsd256`, so that the two full runs do not share one 300-minute timeout.
+The class B path (a command device that writes DSD256, read back from a DSF) has its own check, `sh scripts/mem-class-b.sh`: full profile at 44.1 kHz, one job, with the built-in modulator as the device; it fails when the peak resident memory is 8 GB or more (`LIMIT_KB` changes the limit). The candidate gate runs it in its own job `dsd256-class-b`, apart from `dsd256`, so that the two full runs do not share one 300-minute timeout.
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
