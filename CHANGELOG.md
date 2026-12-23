@@ -4,17 +4,36 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
+**Read this if you used an earlier version.**
+
+- **0.1.0 to 0.1.4 wrote tone levels 3.01 dB too low** in `results.json` and `results.csv`. They used the wrong reference: a full-scale sine read -3.01 dBFS. Affected are `fundamental_dbfs`, the multitone `tone_*_dbfs` and `residual_*_dbfs`, the J-Test `carrier_dbfs` and the linearity `measured_dbfs`, and any signal-to-noise ratio you worked out from one of them and a noise figure (3.01 dB too small).
+  - Not affected: THD, THD+N, SINAD, dynamic range, noise figures, level errors, the plots, and every figure on the report pages.
+  - To correct an old file, add 3.01 dB to the figures named above. `metrics.analysis_version` tells old from new: 2 or lower needs the correction, 3 does not. To repeat a measurement, run the same command or suite file with this version. The [release gate](docs/options.md#release-gate) does not compare files of different analysis versions.
+- **`audio-verify` on Windows could pass a decoder that crashes.** This is for users of the main branch only, because no release contained the command: a decoder that crashed on a damaged file was counted as having refused it. It is counted as a crash now. No result of `audio-verify` has been published.
+
 ### Changed
 
+- The coefficients of the reference modulator are stored in the package, so every machine modulates with the same numbers. Each machine used to compute them, and on ARM the last bits came out differently: THD of the reference chain read about 2.5 dB higher there. The stored numbers are those of x86-64, behind every published figure, so nothing changes on x86-64.
+- The figures of the reference chain have a range: the last bits of the coefficients alone move its THD at DSD64 between -165.7 and -157.8 dB. Reports give the range, measure the "at the reference floor" mark from its less good end (more figures of very good decoders are marked now), and say when a converter cannot be told apart from the chain ([accuracy](docs/accuracy.md#the-last-bits-of-the-design)).
 - Pull requests run the short checks: ruff, the fast tests on Python 3.11 and 3.14, the docs lint, a build of the C core and a one-minute reader fuzz. The full suite, sanitizers, platform wheels and ClusterFuzzLite run on the public main branch after merge, and nightly. [Continuous integration](docs/ci.md) says which check runs where, and where a new one goes.
 - Tone levels in `results.json` now use the same dBFS reference as noise, the rms of a full-scale sine (AES17): a -6.02 dBFS sine reads -6.02, where it read -9.03 before. This covers `fundamental_dbfs`, the multitone `tone_*_dbfs` and `residual_*_dbfs`, the J-Test `carrier_dbfs` and the linearity `measured_dbfs`; they are 3.01 dB higher than before, and an SNR from a tone level and a noise level now comes out right. Ratios (THD, THD+N, dynamic range, error figures) do not change. `metrics["analysis_version"]` is 3. The example results under `examples/` still show version 2 until they are regenerated (GitHub issue 16).
 
 ### Added
 
+- `dsd-measure dr --plot DIR`: short-term loudness over time for a file or an album, and with `--against` the third-octave spectra of two releases and their difference. A disc image (`.iso`) now gets a message that says how to go on (GitHub issue 9).
 - `audio-verify run`: a bit-exact check of a FLAC decoder against the reference reader in the tree. It runs your command on a built-in corpus (every subframe kind, channel layout and 8/16/24-bit depth, written without an external encoder) and on any `.flac` files in a folder you name, then on a corruption sweep and seeded fuzzing. A mismatch names the file and the first differing sample; a crash or hang on damaged input fails. Exit status 0 pass, 1 finding, 2 could not run. FLAC only for now; refs #458, #456.
 - `dsd-measure limits RESULTS --thresholds FILE`: measured mode, pass/fail on absolute limits for one result, with presets for lossy codecs, resamplers and DSD/PCM converters ([options](docs/options.md#measured-limits)).
 - Web interface: **Add a converter ...** picks any converter program with the computer's own file chooser, without a terminal. The page never sees a path; the program is kept with its size and hash in an owner-only settings file, checked before every run, and a new or changed program asks for confirmation first (issue 2, guided front end G2).
 - `dsd-measure ui`: results you can keep. Name a saved measurement, delete it (after asking), run it again with the same settings, open its report folder, and read the suite file it used (read only). The limit of saved results is a visible choice (10 to 200, default 50); when it is full the page says which results would go and asks before deleting anything, and a named result is never deleted to make room. Plain-language step names, progress with time left in words, error messages that say what to try, and a first-run introduction. Browser tests for each. Part of the guided front end (milestone G5 of the guided front end plan); refs #4, #126.
+
+### Fixed
+
+- `dsd-measure modcheck --source dsd64`: the two rows after a full-scale burst judge the device. The DSD64 burst file stayed saturated after the burst, so the dynamic range row failed for every device; the file now recovers after the burst ([a DSD source](docs/high-rates.md#a-dsd-source)).
+- Windows: `dsd-measure null`, `dsd-measure modcheck` and `audio-verify` start a converter named by its full path. Their command was split with the POSIX rules, which drop every backslash; they now use the same rules as `run` and `quick`.
+- `--plan` shows a command that has other braces than `{input}` and `{output}` (an `awk` program, for example) instead of stopping with an error.
+- Windows: stopping a parallel run (Ctrl-C, or an error) also ends the converters it had started. They ran on until they finished by themselves.
+- The Windows setup program shows both licences, MIT and Apache-2.0.
+- `dsd-measure ui`: a second measurement no longer shows "Measurement finished." from the one before while it starts.
 
 ## 0.1.4 - 2026-12-18
 

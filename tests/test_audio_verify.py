@@ -85,7 +85,22 @@ def test_wrong_sample_is_found_with_position(tmp_path, small_corpus):
 def test_crash_on_damaged_input_is_found(tmp_path, small_corpus):
     code, r = _run(tmp_path, "crash")
     assert code == 1
-    assert any(f["kind"] == "crash" and "signal" in f["detail"] for f in r["failures"])
+    why = "Windows error status" if sys.platform == "win32" else "signal"
+    assert any(f["kind"] == "crash" and why in f["detail"] for f in r["failures"])
+
+
+def test_a_windows_error_status_is_a_crash_and_an_exit_status_is_not():
+    assert "signal 11" in harness.crash_reason(-11)
+    assert "0xC0000005" in harness.crash_reason(3221225477)  # access violation: Windows has no negative statuses
+    assert "0xC0000409" in harness.crash_reason(3221226505)  # abort()
+    assert harness.crash_reason(0) is None and harness.crash_reason(1) is None and harness.crash_reason(255) is None
+
+
+def test_a_windows_path_in_the_command_keeps_its_backslashes(monkeypatch):
+    from dsd_measure import cmdline
+    monkeypatch.setattr(cmdline, "is_windows", lambda windows=None: True)
+    assert harness.split_command(r"C:\Tools\d.exe {input} {output}")[0] == r"C:\Tools\d.exe"
+    assert harness.split_command(r'"C:\Program Files\d.exe" {input} {output}') == [r"C:\Program Files\d.exe", "{input}", "{output}"]
 
 
 def test_damaged_files_rejected_by_both_are_counted(tmp_path, small_corpus):

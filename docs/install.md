@@ -10,7 +10,7 @@ dsd-measure is a Python package with a command line tool. It needs Python 3.11 o
 ```sh
 sudo dnf install -y gcc git python3-pip pipx
 # facts:install kind=pipx-git repo=dsd-toolbox/dsd-measure
-pipx install git+https://github.com/dsd-toolbox/dsd-measure@v0.1.3
+pipx install git+https://github.com/dsd-toolbox/dsd-measure@v0.1.4
 # /facts
 dsd-measure --version
 ```
@@ -33,7 +33,7 @@ A maintainer builds the wheels with `scripts/build-wheel.sh` in a `manylinux_2_2
 
 ### Windows setup program
 
-`packaging/windows/build-installer.sh` builds a per-user Windows setup program (`dsd-measure-VERSION-windows-x64-setup.exe`, no administrator rights) around the Windows wheel. It carries an embedded Python 3.13 and the locked dependencies, so nothing else needs to be installed; it adds a Start menu entry for the browser UI and, if you tick the box, puts `dsd-measure` on your PATH. It is built with Inno Setup 6 by the `installer-windows` workflow. The setup program is not signed until a signing certificate exists; the SHA-256 of each file is published with it (`sha256sum -c` on the `.sha256` file, or `Get-FileHash` in PowerShell).
+`packaging/windows/build-installer.sh` builds a per-user Windows setup program (`dsd-measure-VERSION-windows-x64-setup.exe`, no administrator rights) around the Windows wheel. It carries an embedded Python 3.13 and the locked dependencies, so nothing else needs to be installed; it adds a Start menu entry for the browser UI and, if you tick the box, puts `dsd-measure` on your PATH. It is built with Inno Setup 6 by the `installer-windows` workflow (hosted `windows-latest` runner, by hand and on a release tag). The setup program is not signed until a signing certificate exists; the SHA-256 of each file is published with it (`sha256sum -c` on the `.sha256` file, or `Get-FileHash` in PowerShell).
 
 ## macOS
 
@@ -60,7 +60,7 @@ Close the Terminal window and open a new one. Step 3 installs dsd-measure, runs 
 <!-- docs-run: skip="macOS commands; run on macOS by the release test plan (docs/release-test-plan.md), not in the Linux container" -->
 ```sh
 # facts:install kind=pipx-git repo=dsd-toolbox/dsd-measure
-pipx install git+https://github.com/dsd-toolbox/dsd-measure@v0.1.3
+pipx install git+https://github.com/dsd-toolbox/dsd-measure@v0.1.4
 # /facts
 dsd-measure --version
 dsd-measure quick ffmpeg
@@ -92,7 +92,7 @@ Close the Ubuntu window and open Ubuntu again. Step 3, install dsd-measure, run 
 <!-- docs-run: skip="WSL commands; run in Ubuntu by the release test plan (docs/release-test-plan.md), not in the Fedora container" -->
 ```sh
 # facts:install kind=pipx-git repo=dsd-toolbox/dsd-measure
-pipx install git+https://github.com/dsd-toolbox/dsd-measure@v0.1.3
+pipx install git+https://github.com/dsd-toolbox/dsd-measure@v0.1.4
 # /facts
 dsd-measure --version
 dsd-measure quick ffmpeg

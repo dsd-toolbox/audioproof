@@ -1,6 +1,7 @@
 """0.1.2 usability fixes: word length, presets, pre-flight, the null shortcut, the Result line, progress."""
 
 import json
+import os
 import stat
 import sys
 from pathlib import Path
@@ -14,6 +15,7 @@ from dsd_measure import outformat as of
 from dsd_measure.errors import MissingTool, UserError
 from dsd_measure.run import run_suite
 from dsd_measure.wavio import write_wav
+from platform_tools import needs_scripts_on_path, program
 
 STUB = Path(__file__).with_name("stubtool.py")
 ROOT = Path(__file__).resolve().parents[1]
@@ -153,6 +155,7 @@ def fake_ffmpeg(tmp_path, monkeypatch, dff_only=False):
     return exe
 
 
+@needs_scripts_on_path
 def test_ffmpeg_preset_writes_float(tmp_path, monkeypatch):
     fake_ffmpeg(tmp_path, monkeypatch)
     a = adapters.make_adapter({"adapter": "ffmpeg", "name": "ffmpeg", "class": "A"})
@@ -162,6 +165,7 @@ def test_ffmpeg_preset_writes_float(tmp_path, monkeypatch):
     assert rec["output_format"]["kind"] == "float"
 
 
+@needs_scripts_on_path
 def test_ffmpeg_preset_falls_back_to_dff_when_dsf_is_refused(tmp_path, monkeypatch):
     fake_ffmpeg(tmp_path, monkeypatch, dff_only=True)
     a = adapters.make_adapter({"adapter": "ffmpeg", "name": "ffmpeg"})
@@ -375,7 +379,7 @@ def test_null_fails_fast_on_a_missing_tool_before_reading_the_file(tmp_path, mon
 
 def test_null_parse_device_knows_presets(tmp_path, monkeypatch):
     from dsd_measure.nulltest.devices import parse_device
-    fake_ffmpeg(tmp_path, monkeypatch)
+    fake_tool(tmp_path, monkeypatch, "ffmpeg")  # only looked up here, not started
     d = parse_device("ffmpeg")
     assert d.name == "ffmpeg" and "pcm_f32le" in d.command and d.input_ext_fallback == "dff"
 
@@ -425,12 +429,8 @@ def test_apply_format_limit_only_when_the_difference_sits_at_the_rounding_noise(
 # ----------------------------------------------------------------------------- findings from the dsd2pcm suite work
 
 def fake_tool(tmp_path, monkeypatch, name):
-    bindir = tmp_path / "bin"
-    bindir.mkdir(exist_ok=True)
-    exe = bindir / name
-    exe.write_text(f"#!/bin/sh\nexec {sys.executable} {STUB} \"$@\" --tone\n", encoding="utf-8")
-    exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
-    monkeypatch.setenv("PATH", f"{bindir}:/usr/bin:/bin")
+    exe = program(tmp_path / "bin" / name, f"exec {sys.executable} {STUB} \"$@\" --tone", f'"{sys.executable}" "{STUB}" %* --tone')
+    monkeypatch.setenv("PATH", os.pathsep.join([str(exe.parent), "/usr/bin", "/bin"]))
 
 
 def test_dsd2pcm_preset_takes_in_and_out_without_dash_o():

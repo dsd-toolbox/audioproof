@@ -252,13 +252,14 @@ def _load(out):
             d["measured"].pop("date", None)
         if isinstance(d.get("preflight"), dict):
             d["preflight"].pop("seconds", None)
-        res[str(f.relative_to(out))] = d
+        res[f.relative_to(out).as_posix()] = d
     return res
 
 
 FAST = ["impulse", "tone_15k", "polarity", "overload", "imd", "stability"]
 
 
+@pytest.mark.serial
 def test_parallel_run_equals_serial_run(tmp_path, stim_cache, monkeypatch):
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join(sys.path))
     s = _suite(tmp_path, [REF_A, REF_B, _stub_dev()])
@@ -280,6 +281,7 @@ def test_parallel_run_equals_serial_run(tmp_path, stim_cache, monkeypatch):
     assert any("3 jobs" in m for m in lines)
 
 
+@pytest.mark.serial
 def test_parallel_run_without_the_cache_equals_serial_too(tmp_path, monkeypatch):
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join(sys.path))
     s = _suite(tmp_path, [REF_A])
@@ -301,6 +303,7 @@ def test_a_failing_device_fails_the_same_way_in_parallel(tmp_path, monkeypatch):
     assert all("simulated failure" in nr[t] for t in ("tone_15k", "polarity"))
 
 
+@pytest.mark.serial
 def test_a_named_work_folder_keeps_its_device_in_one_worker(tmp_path, monkeypatch):
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join(sys.path))
     work = tmp_path / "work"
@@ -501,6 +504,27 @@ def test_gate_command_exit_status_and_output(tmp_path, capsys):
     assert cli.main(["gate", old, str(tmp_path / "nowhere")]) == 2
 
 
+def test_stopping_the_workers_on_windows_ends_their_whole_process_tree(monkeypatch):
+    """TerminateProcess ends the worker alone; its converter ran on after Ctrl-C (seen on the Windows runner)."""
+    from types import SimpleNamespace
+
+    from dsd_measure import cmdline
+    calls, state = [], {"alive": True}
+
+    def run(cmd, **_):
+        calls.append(cmd)
+        state["alive"] = False
+
+    worker = SimpleNamespace(pid=4711, is_alive=lambda: state["alive"], join=lambda t: None,
+                             terminate=lambda: pytest.fail("ends the worker only"), kill=lambda: pytest.fail("not needed"))
+    ex = SimpleNamespace(_processes={4711: worker}, shutdown=lambda **k: None)
+    monkeypatch.setattr(cmdline, "is_windows", lambda windows=None: True)
+    monkeypatch.setattr(parallel.subprocess, "run", run)
+    parallel._stop(ex)
+    assert calls == [["taskkill", "/F", "/T", "/PID", "4711"]]
+
+
+@pytest.mark.serial
 def test_interrupt_stops_the_workers_and_their_tools(tmp_path, monkeypatch):
     """Ctrl-C (or any error) in a parallel run: the tool a worker is running is killed and nothing is left."""
     import subprocess
@@ -522,12 +546,16 @@ def test_interrupt_stops_the_workers_and_their_tools(tmp_path, monkeypatch):
             time.sleep(1.0)
             raise KeyboardInterrupt
 
+    find = ["pgrep", "-f", marker]
+    if sys.platform == "win32":
+        find = ["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | Where-Object "
+                f"{{ $_.CommandLine -like '*{marker}*' -and $_.ProcessId -ne $PID }} | ForEach-Object ProcessId"]
     t0 = time.time()
     with pytest.raises(KeyboardInterrupt):
         run_suite(s, tmp_path / "out", only=["polarity", "tone_15k"], log=log, jobs=3, cache=False)
     assert time.time() - t0 < 60
     for _ in range(50):
-        left = subprocess.run(["pgrep", "-f", marker], capture_output=True, text=True).stdout.split()
+        left = subprocess.run(find, capture_output=True, text=True).stdout.split()
         if not left:
             break
         time.sleep(0.2)

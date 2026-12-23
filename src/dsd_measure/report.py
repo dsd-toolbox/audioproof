@@ -579,9 +579,12 @@ def summary_rows(M):
     f = M.get("reference_floor")
     if f:
         lim = f["chain"] if M.get("device_class", "A") in ("A", "C") else f["decoder_alone"]
+        rng = f.get("chain_range") if M.get("device_class", "A") in ("A", "C") else None
         who = "reference modulator + decoder" if M.get("device_class", "A") in ("A", "C") else "reference decoder alone"
         r.append(_row("Reference floor", f"Reference floor ({who}, {rate_label(f['dsd_rate'])})",
-                      f"THD+N {lim['thdn_db']:.1f} dB, DR(A) {lim['dr_a_db']:.1f} dB",
+                      f"THD+N {lim['thdn_db']:.1f} dB, DR(A) {lim['dr_a_db']:.1f} dB" + (
+                          f" (the chain's range: THD+N {rng['thdn_db'][0]:.1f} to {rng['thdn_db'][1]:.1f} dB, "
+                          f"THD {rng['thd_db'][0]:.1f} to {rng['thd_db'][1]:.1f} dB)" if rng else ""),
                       None, None, False,
                       f"modulator: {f['ntf']}. A device figure within {f['margin_db']:.0f} dB of this is marked and is limited by the measurement, not the device."))
     return r
