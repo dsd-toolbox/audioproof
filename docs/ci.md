@@ -20,8 +20,13 @@ The short set is meant to finish in about 10 minutes. A later push to the same p
 | Fast tests | pytest, not the tests marked `slow`, on Python 3.11 and 3.14, two shards each |
 | Reader fuzz | `scripts/fuzz_readers.py` for 60 seconds |
 | Rust port | only when `rust/` changes: format, clippy, documentation, licences and advisories; the tests in a release build |
+| Rust reader fuzz | only when a file reader of the port, its manifest or `rust/fuzz/` changes: the AIFF, PCM and DSD targets for 60 seconds each. It is not part of the required check |
+
+The Rust tests compare with recorded results of the Python tool. A nightly job (`rust-oracle`) measures the quick profile again with the Python tool as it is that day, four runs per class (eight for a release), and holds the port against those. A figure that moved opens an issue that names it. The job also runs on a pull request that changes its own files.
 
 Python 3.11 is the oldest version the package claims and 3.14 is the newest the pull-request image carries. The two run at the same time. The fast tests are about 11 of the full suite's 17 minutes on a quiet machine, so each shard is about half of that.
+
+The Rust reader fuzz does not hold a merge. It searches at random, so it can find an old fault that the pull request did not cause. Read a red run before the merge: fix a fault the change caused, and open an issue for an older one.
 
 Inside a shard, `scripts/pytest_shard.py` runs the tests in two passes. The first runs every test not marked `serial` or `slow` on pytest-xdist workers, as many as the job has CPUs (its cgroup limit and affinity mask, at most 4; one CPU or no pytest-xdist means one process; `DSD_TEST_WORKERS` overrides). The second runs the tests marked `serial` (the parallel-equals-serial and interrupt tests, which time and fork) and the `slow` ones alone in one process, as before, so nothing is loosened. The same tests are collected and run; `tests/test_ci_tier.py` checks the split. Files are packed into shards by the seconds in `tests/durations.json`; `python3 scripts/pytest_shard.py --record LOG` rewrites it from a `pytest --durations=0` log, and a file with no entry counts by its size.
 
@@ -42,7 +47,7 @@ GitHub Actions runs these on the public main branch and on a nightly schedule. T
 
 The nightly run uses the full test suite on ARM, macOS and Windows, and ClusterFuzzLite runs for an hour. The corpus is kept in the action cache and uploaded as an artifact. A crash fails the job. The workflow does not upload a code-scanning report, so it does not request `security-events`.
 
-Valgrind stays on the release candidate gate. So do the soak, the extra release checks and the installers that are built for a tag. The macOS wheel artifacts for a release tag stay on the `wheels-macos` workflow. The `stimuli` workflow (same test signals on Linux and macOS) stays on a tag, nightly and by hand.
+Valgrind stays on the release candidate gate. So do the soak, the extra release checks and the installers that are built for a tag. The macOS installer is also built, installed and run on main when a file that makes it changes (`installer-macos`, a path filter). The macOS wheel artifacts for a release tag stay on the `wheels-macos` workflow. The `stimuli` workflow (same test signals on Linux and macOS) stays on a tag, nightly and by hand.
 
 CodeQL (the `codeql` workflow) scans the code and the workflows on a GitHub pull request, on a release tag, nightly and by hand. It does not run on a push of main: a pull request is compared with the last result of main, and the nightly run keeps that at most about a day old.
 

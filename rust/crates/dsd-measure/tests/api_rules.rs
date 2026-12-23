@@ -3,7 +3,7 @@
 //! thread count, and `--json` progress (one JSON object per line) on the command line.
 use dsd_measure::content;
 use dsd_measure::control::{Control, Flag, NoControl};
-use dsd_measure::dsd::Kind;
+use dsd_measure::dsd::{write_file, Kind};
 use dsd_measure::encodefile::encode_to_file;
 use dsd_measure::error::Error;
 use dsd_measure::fileanalysis::analyse_file;
@@ -216,6 +216,38 @@ fn a_cancel_stops_the_work_at_the_next_question() {
         Err(Error::Cancelled)
     ));
     assert_eq!(c.progress_after.load(Ordering::SeqCst), 0);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A DSD file analysis stops in each of its phases: decoding (one question per channel of a chunk), hashing (one per
+/// 4 MiB) and the spectrum (one per segment). The file is one chunk of two channels and one piece to hash.
+#[test]
+fn a_cancel_stops_a_dsd_file_analysis_in_every_phase() {
+    let dir = tmp("cancel-dsd");
+    let path = dir.join("stereo.dsf");
+    let idle: Vec<i8> = (0..1 << 21)
+        .map(|k| if k % 2 == 0 { 1 } else { -1 })
+        .collect();
+    write_file(&path, Kind::Dsf, &[idle.clone(), idle], 2_822_400).unwrap();
+    let questions = |with_spectrum: bool| {
+        let c = StopAt::new(usize::MAX);
+        analyse_file(&path, &c, with_spectrum, None).unwrap();
+        c.asked.load(Ordering::SeqCst)
+    };
+    assert_eq!(
+        questions(false),
+        3,
+        "two channels decoded, one piece hashed"
+    );
+    let all = questions(true);
+    assert!(all > 5, "only {all} questions with the spectrum");
+    for at in [1, 2, 3, 4, all / 2, all] {
+        let c = StopAt::new(at);
+        let r = analyse_file(&path, &c, true, None);
+        assert!(matches!(r, Err(Error::Cancelled)), "stop at {at} of {all}");
+        assert_eq!(c.asked.load(Ordering::SeqCst), at, "went on after {at}");
+        assert_eq!(c.progress_after.load(Ordering::SeqCst), 0);
+    }
     std::fs::remove_dir_all(&dir).ok();
 }
 

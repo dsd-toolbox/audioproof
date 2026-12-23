@@ -1,10 +1,20 @@
 # macOS installer package (arm64 and x86-64): wheel + Python 3.13 + locked dependencies, unsigned (packaging/macos).
-# By hand and on a release tag, on the hosted runners; installs the package, runs it, and keeps it as an artifact.
+# On a release tag, by hand, and on main when a file listed below changes, on the hosted runners; installs the package, runs it, and keeps it as an artifact.
 name: installer-macos
 
 on:
   push:
     tags: ["v*"]
+    branches: [main]
+    # A tag push ignores this list. On main: only what makes or checks the package, so a broken package shows
+    # before the tag and nobody has to start the run by hand (issue 393).
+    paths:
+      - ".github/workflows/installer-macos.yml"
+      - "packaging/macos/**"
+      - "scripts/build-wheel.sh"
+      - "scripts/packaged-quickstart.sh"
+      - "requirements.lock"
+      - "requirements-build.lock"
   workflow_dispatch:
 
 permissions:
@@ -12,7 +22,8 @@ permissions:
 
 concurrency:
   group: installer-macos-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A started run of main is finished: it is the proof for its own commit.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   pkg:

@@ -31,6 +31,16 @@ After a change of the Python tool that moves a figure, run the script for that f
 DSDM_PY_SRC=../src python3 oracle/gen_quick.py crates/dsd-measure/tests/data/quick.json AB
 ```
 
+Every night a job does this with four runs and compares the port with them, so a change that was not carried over shows the next day. To do the same here, record each class to `quick_A.json` and `quick_B.json` in one folder and name it (4 runs, 4 processes). The test runs in `crates/dsd-measure`, so the folder is named from there:
+
+<!-- docs-run: skip="takes many minutes and needs a Rust toolchain" -->
+```sh
+mkdir -p fresh
+DSDM_PY_SRC=../src python3 oracle/gen_quick.py fresh/quick_A.json A 4 4
+DSDM_PY_SRC=../src python3 oracle/gen_quick.py fresh/quick_B.json B 4 4
+DSDM_QUICK_FRESH=../../fresh cargo test --release --locked -p dsd-measure --test parity_quick
+```
+
 ## Part of
 
 [dsd-measure](../README.md) in the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox). Licence: MIT OR Apache-2.0, as the whole repository.

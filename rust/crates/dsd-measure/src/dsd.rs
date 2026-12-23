@@ -2,6 +2,7 @@
 //! DSF and DSDIFF (DFF) files: ranged reads that never hold more than the range asked for, and
 //! streaming writers. Bits are `i8` +1 / -1 on the way out; nothing here unpacks a whole file.
 
+use crate::control::{Control, NoControl};
 use crate::error::{Error, Result};
 use sha2::{Digest, Sha256};
 use std::cell::RefCell;
@@ -261,6 +262,11 @@ impl DsdFile {
 }
 
 pub fn sha256_path(path: &Path) -> Result<String> {
+    sha256_path_with(path, &NoControl)
+}
+
+/// [`sha256_path`] that asks `ctl` for a cancel before every 4 MiB piece: a long file takes seconds.
+pub fn sha256_path_with(path: &Path, ctl: &dyn Control) -> Result<String> {
     let mut f = File::open(path)?;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 1 << 22];
@@ -268,6 +274,9 @@ pub fn sha256_path(path: &Path) -> Result<String> {
         let n = f.read(&mut buf)?;
         if n == 0 {
             break;
+        }
+        if ctl.cancelled() {
+            return Err(Error::Cancelled);
         }
         h.update(&buf[..n]);
     }
