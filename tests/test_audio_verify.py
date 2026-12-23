@@ -1,111 +1,131 @@
-"""audio-verify: the corpus is valid, a correct decoder passes, wrong or crashing ones fail."""
+"""audio-verify harness: a good stand-in decoder passes; a wrong one and a crashing one are caught."""
 
 import json
-import subprocess
 import sys
+from pathlib import Path
 
+import numpy as np
 import pytest
 
-from dsd_measure.audio_verify import corpus
-from dsd_measure.audio_verify.cli import main
-from dsd_measure.audio_verify.verify import (
-    CouldNotRun,
-    check_bit_exact,
-    check_measured,
-    run_command,
-)
+from dsd_measure.audio_verify import cli, flacgen, harness
 from dsd_measure.flacio import read_flac
 
-GOOD = """
-import sys
-import numpy as np
-from dsd_measure.flacio import read_flac
-from dsd_measure.wavio import write_wav
-try:
-    data, fs = read_flac(sys.argv[1])
-except ValueError:
-    sys.exit(1)
-write_wav(sys.argv[2], data, fs, "pcm%s")
-"""
+DECODER = str(Path(__file__).with_name("audio_verify_decoder.py"))
+
+
+def _cmd(mode):
+    return f"{sys.executable} {DECODER} {mode} {{input}} {{output}}"
+
+
+def test_builtin_corpus_is_read_by_the_reference(tmp_path):
+    corpus = flacgen.builtin_corpus()
+    assert len(corpus) > 40
+    for name, buf in corpus:
+        p = tmp_path / "a.flac"
+        p.write_bytes(buf)
+        data, _ = read_flac(p)  # raises on a CRC or MD5 problem
+        assert data.size, name
+
+
+def test_wav_reader_round_trips_depths(tmp_path):
+    from audio_verify_decoder import write_wav
+
+    for bits in (8, 16, 24, 32):
+        pcm = np.array(
+            [[0, 1, -1, 2 ** (bits - 1) - 1, -(2 ** (bits - 1))], [5, -5, 7, -7, 0]], np.int64
+        )
+        write_wav(tmp_path / "a.wav", pcm, 44100, bits)
+        assert np.array_equal(harness.read_wav_ints(tmp_path / "a.wav"), pcm)
 
 
 @pytest.fixture
-def decoder(tmp_path):
-    def make(body, bits=16):
-        p = tmp_path / "dec.py"
-        p.write_text(body % bits if "%s" in body else body)
-        return f"{sys.executable} {p} {{input}} {{output}}"
-
-    return make
-
-
-def _items(*names):
-    return [(n, d, b) for n, d, _, b in corpus.builtin(set(names))]
+def small_corpus(monkeypatch):
+    """Every case starts a decoder process (about 0.5 s each), so the runs here use a slice of the corpus
+    (the first file and every 9th); test_builtin_corpus_is_read_by_the_reference covers the whole of it."""
+    full = flacgen.builtin_corpus()
+    small = full[::9]
+    monkeypatch.setattr(flacgen, "builtin_corpus", lambda: list(small))
 
 
-def test_builtin_corpus_is_valid(tmp_path):
-    cases = list(corpus.builtin())
-    assert len(cases) >= 20
-    for name, data, _, _bps in cases:
-        p = tmp_path / "a.flac"
-        p.write_bytes(data)
-        pcm, _ = read_flac(p)  # CRCs and the STREAMINFO MD5 are checked here
-        assert pcm.size, name
-
-
-def test_correct_decoder_passes(decoder):
-    res = check_bit_exact(decoder(GOOD), _items("mono16-fixed2"), "in-tree", sweep=3, fuzz=3)
-    assert res["result"] == "pass", res
-    assert res["mutations"] >= 6
-
-
-def test_wrong_sample_fails_with_position(decoder):
-    body = GOOD.replace("write_wav(", "data[0, 100] += 1 / 32768\nwrite_wav(")
-    res = check_bit_exact(decoder(body), _items("mono16-fixed2"), "in-tree", sweep=0, fuzz=0)
-    assert res["result"] == "fail"
-    assert "sample 100" in res["failures"][0]["detail"]
-
-
-def test_crash_on_damaged_input_fails(decoder):
-    body = GOOD.replace("except ValueError:\n    sys.exit(1)", "except ValueError:\n    import os, signal\n    os.kill(os.getpid(), signal.SIGSEGV)")
-    res = check_bit_exact(decoder(body), _items("mono16-fixed2"), "in-tree", sweep=6, fuzz=0)
-    assert res["result"] == "fail"
-    assert any("signal" in f["detail"] for f in res["failures"])
-
-
-def test_lenient_decoder_is_counted_not_failed(decoder):
-    body = GOOD.replace("except ValueError:\n    sys.exit(1)", "except ValueError:\n    write_wav(sys.argv[2], np.zeros((1, 10)), 44100, 'pcm16')\n    sys.exit(0)")
-    res = check_bit_exact(decoder(body), _items("mono16-fixed2"), "in-tree", sweep=6, fuzz=0)
-    assert res["result"] == "pass"
-    assert res["lenient"] > 0
-
-
-def test_measured_mode(decoder):
-    copy = "import sys, shutil\nshutil.copyfile(sys.argv[1], sys.argv[2])\n"
-    assert check_measured(decoder(copy))["result"] == "pass"
-    noisy = (
-        "import sys\nimport numpy as np\nfrom dsd_measure.wavio import read_wav, write_wav\n"
-        "x, fs = read_wav(sys.argv[1])\nwrite_wav(sys.argv[2], x + 0.01, fs)\n"
+def _run(tmp_path, mode, **kw):
+    assert len(flacgen.builtin_corpus()) < 12  # the small_corpus fixture is in use
+    out = tmp_path / "out"
+    code = cli.main(
+        [
+            "run",
+            "--command",
+            _cmd(mode),
+            "-o",
+            str(out),
+            "--json",
+            str(tmp_path / "r.json"),
+            "--fuzz",
+            "4",
+            "--corrupt-per-file",
+            "4",
+        ]
+        + kw.get("extra", [])
     )
-    assert check_measured(decoder(noisy))["result"] == "fail"
+    return code, json.loads((tmp_path / "r.json").read_text())
 
 
-def test_missing_command_is_could_not_run(tmp_path):
-    with pytest.raises(CouldNotRun):
-        run_command(str(tmp_path / "nothing-here") + " {input} {output}", "a", "b")
+def test_good_decoder_passes(tmp_path, small_corpus):
+    code, r = _run(tmp_path, "good")
+    assert code == 0 and r["result"] == "pass" and r["failed"] == 0 and r["cases"] > 30
 
 
-def test_cli_exit_status_and_json(decoder, tmp_path, capsys):
-    out = tmp_path / "rep"
-    js = tmp_path / "r.json"
-    copy = decoder("import sys, shutil\nshutil.copyfile(sys.argv[1], sys.argv[2])\n")
-    assert main(["run", "--mode", "measured", "--command", copy, "-o", str(out), "--json", str(js)]) == 0
-    assert json.loads(js.read_text())["result"] == "pass"
-    assert (out / "report.txt").exists()
-    assert main(["run", "--command", "/nonexistent/x {input} {output}", "-o", str(out), "--sweep", "0", "--fuzz", "0"]) == 2
-    assert "could not run" in capsys.readouterr().err
+def test_wrong_sample_is_found_with_position(tmp_path, small_corpus):
+    code, r = _run(tmp_path, "off-by-one")
+    assert code == 1 and r["result"] == "fail"
+    f = r["failures"][0]
+    assert f["kind"] == "mismatch" and "channel 0, sample 100" in f["detail"]
+    assert list((tmp_path / "out" / "failures").glob("*.flac"))
 
 
-def test_entry_point_module_runs():
-    r = subprocess.run([sys.executable, "-m", "dsd_measure.audio_verify.cli", "--help"], capture_output=True, check=False)
-    assert r.returncode == 0
+def test_crash_on_damaged_input_is_found(tmp_path, small_corpus):
+    code, r = _run(tmp_path, "crash")
+    assert code == 1
+    assert any(f["kind"] == "crash" and "signal" in f["detail"] for f in r["failures"])
+
+
+def test_damaged_files_rejected_by_both_are_counted(tmp_path, small_corpus):
+    code, r = _run(tmp_path, "good")
+    assert r["damaged_rejected_by_both"] > 0
+
+
+def test_setup_errors_exit_2(tmp_path, capsys):
+    assert cli.main(["run", "--command", "x {input}", "-o", str(tmp_path)]) == 2
+    assert (
+        cli.main(
+            [
+                "run",
+                "--command",
+                "/nonexistent/decoder {input} {output}",
+                "-o",
+                str(tmp_path),
+                "--fuzz",
+                "0",
+            ]
+        )
+        == 2
+    )
+    assert (
+        cli.main(["run", "--codec", "opus", "--command", "x {input} {output}", "-o", str(tmp_path)])
+        == 2
+    )
+    assert (
+        cli.main(
+            ["run", "--mode", "measured", "--command", "x {input} {output}", "-o", str(tmp_path)]
+        )
+        == 2
+    )
+    assert "not supported" in capsys.readouterr().err
+
+
+def test_extra_corpus_folder(tmp_path):
+    folder = tmp_path / "c"
+    folder.mkdir()
+    (folder / "x.flac").write_bytes(flacgen.builtin_corpus()[0][1])
+    assert len(harness.load_corpus(str(folder))) == len(flacgen.builtin_corpus()) + 1
+    with pytest.raises(harness.UsageError):
+        harness.load_corpus(str(tmp_path / "missing"))

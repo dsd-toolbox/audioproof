@@ -1,4 +1,4 @@
-"""audio-verify: prove a codec bit-exact against a reference (FLAC first), or within measured limits.
+"""audio-verify: check a codec against a reference implementation (FLAC first).
 
-See docs/audio-verify/README.md. Entry point: ``audio-verify run`` (``cli.main``).
+See docs/audio-verify/README.md. Entry point: `audio-verify run ...` (cli.main).
 """

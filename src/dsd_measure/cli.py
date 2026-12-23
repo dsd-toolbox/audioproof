@@ -101,6 +101,14 @@ def _main(argv=None):
     g.add_argument("--scale", type=float, default=1.0, help="multiply every repeatability by this (default 1)")
     g.add_argument("--json", dest="json_out", help="also write the comparison to this file")
 
+    ck = sub.add_parser("limits", help="measured mode: fail when a figure of one result is outside absolute limits",
+                        description="Judges one device report folder (or results.json) against a thresholds file (TOML: a preset "
+                                    "and/or [limits] with min, max or abs_max per figure). For codecs, resamplers and DSD/PCM "
+                                    "converters. Exit status 0: every limit holds; 1: a figure is outside its limit or not measured.")
+    ck.add_argument("results", help="device report folder (or results.json)")
+    ck.add_argument("--thresholds", required=True, help="thresholds file (TOML)")
+    ck.add_argument("--json", dest="json_out", help="also write the verdict to this file")
+
     st = sub.add_parser("stimuli", help="write or check the table of SHA-256 hashes of every test signal",
                         description="--write FILE makes every test signal of the quick profile and records the SHA-256 of each file and the "
                                     "versions it was made with. --check FILE makes them again and compares: PCM signals must be identical, "
@@ -297,6 +305,13 @@ def _main(argv=None):
         if a.scale <= 0:
             raise UserError("--scale must be above 0")
         return EXIT_OK if gate.run(a.old, a.new, a.scale, a.json_out) else EXIT_TESTS_FAILED
+    elif a.cmd == "limits":
+        from . import thresholds
+        try:
+            ok = thresholds.run(a.results, a.thresholds, a.json_out)
+        except (FileNotFoundError, ValueError) as e:
+            raise UserError(str(e)) from None
+        return EXIT_OK if ok else EXIT_TESTS_FAILED
     elif a.cmd == "modcheck":
         from . import modcheck as mc
         if a.compare:
