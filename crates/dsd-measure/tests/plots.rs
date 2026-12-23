@@ -241,9 +241,11 @@ fn golden_fr_svg_hash() {
     let res = sample_result();
     let svg1 = plots::render_plot("fr", &res).unwrap().unwrap();
     let svg2 = plots::render_plot("fr", &res).unwrap().unwrap();
-    let h1 = sha256_hex(&svg1);
-    let h2 = sha256_hex(&svg2);
-    assert_eq!(h1, h2, "SVG rendering must be deterministic");
+    assert_eq!(svg1, svg2, "SVG rendering must be deterministic");
+    // the picture names the version of the program; a new version is no new picture
+    let version = concat!("dsd-measure ", env!("CARGO_PKG_VERSION"));
+    assert!(svg1.contains(version));
+    let h1 = sha256_hex(&svg1.replace(version, "dsd-measure 0.1.0"));
     assert_eq!(
         h1, "82e4819c1bc8eb0ab21f4a99a4b916e8cdbe5e857aae5c1ec391562aaff8cc2d",
         "golden fr.svg SHA-256 changed (computed {h1})"

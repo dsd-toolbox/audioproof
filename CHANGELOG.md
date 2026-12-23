@@ -28,7 +28,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 - The device delay is found in the audio band. For a modulator at DSD64 whose shaped noise is louder than the test impulse, it was read from the noise: 0.8 s for dsd-upsample 0.2.0, whose true delay is under a tenth of a millisecond. The impulse, step, overload and polarity figures of such a device were wrong, also in the Python versions; at DSD128 and DSD256 none is known.
 - A delay outside the test signal gives "not run" with the reason; the polarity test ended in a crash.
-- The stability test marks each level `stable` or not. A loop that clipping keeps bounded but broken has no run of 28 equal bits; it is now caught by its THD+N.
+- The stability test marks each level stable or not (`is_stable`). A loop that clipping keeps bounded but broken has no run of 28 equal bits; it is now caught by its THD+N.
 - The ultrasonic noise has the density at 50, 100 and 200 kHz itself (`density_narrow_dbfs_hz`). `density_dbfs_hz` is the mean of the third octave around it, 5.6 dB higher at 50 kHz in DSD64.
 - `--only` refuses a test name that does not exist and lists the names. Such a name was ignored: a run could measure nothing and still end with status 0.
 - `modcheck` finds the test impulse, and reads its sign, in the audio band as well. The response rows of a modulator at DSD64 were "not measured", or could show the sign of a noise peak.

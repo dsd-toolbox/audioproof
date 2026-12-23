@@ -57,6 +57,16 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
         "only the port gives the range of its eight runs",
     ),
     ("ABC", "/design_floor/runs", "as above"),
+    (
+        "BC",
+        "/density_narrow_dbfs_hz/",
+        "newer than the recorded runs; tests/analyse.rs holds it against the calculated density",
+    ),
+    (
+        "B",
+        "/is_stable",
+        "newer than the recorded runs; made of figures that are compared here",
+    ),
     ("ABC", "/design_floor/text", "as above"),
 ];
 

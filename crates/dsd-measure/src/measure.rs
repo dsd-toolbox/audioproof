@@ -384,7 +384,7 @@ fn ref_encode_dsd(
 /// Below this a noise figure is digital silence: the figures of a chain with a modulator in it stay above -250 dBFS.
 const SILENCE_DBFS: f64 = -250.0;
 
-/// Mark every level of a hold as stable or not (`stable`). A loop that clipping keeps bounded can be broken without ever giving
+/// Mark every level of a hold as stable or not (`is_stable`). A loop that clipping keeps bounded can be broken without ever giving
 /// 28 equal bits, so its sound counts as well: THD+N at the start or the end that is above -40 dB, or more than 20 dB worse
 /// than at the level `base`, is not stable. A figure that is missing is not stable either.
 fn judge_stability(levels: &mut Map<String, Value>, base: &str) {
@@ -399,7 +399,7 @@ fn judge_stability(levels: &mut Map<String, Value>, base: &str) {
         .map_or(-40.0, |s| (worst(s) + 20.0).min(-40.0));
     for s in levels.values_mut() {
         let stable = s["saturated"].as_bool() == Some(false) && worst(s) <= limit;
-        s["stable"] = json!(stable);
+        s["is_stable"] = json!(stable);
     }
 }
 
@@ -2320,8 +2320,8 @@ mod tests {
             m.insert("ref".into(), level(false, -120.0, -119.0));
             m.insert("peak".into(), peak);
             judge_stability(&mut m, "ref");
-            assert_eq!(m["ref"]["stable"], true);
-            m["peak"]["stable"].as_bool().unwrap()
+            assert_eq!(m["ref"]["is_stable"], true);
+            m["peak"]["is_stable"].as_bool().unwrap()
         };
         assert!(judge(level(false, -118.0, -105.0)));
         // SINAD of 6 to 11 dB, and no run of 28 equal bits
@@ -2335,7 +2335,7 @@ mod tests {
         let mut m = Map::new();
         m.insert("ref".into(), level(false, -30.0, -30.0));
         judge_stability(&mut m, "ref");
-        assert_eq!(m["ref"]["stable"], false);
+        assert_eq!(m["ref"]["is_stable"], false);
     }
 
     #[test]
