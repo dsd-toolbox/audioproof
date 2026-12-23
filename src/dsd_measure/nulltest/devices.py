@@ -7,13 +7,13 @@ the device wants, and converted bit-exactly otherwise.
 """
 
 import re
-import shlex
 import shutil
 from math import ceil
 from pathlib import Path
 
 import numpy as np
 
+from .. import cmdline
 from .. import decode as _decode
 from ..adapters import (  # noqa: E402  (one list of presets for run, quick and null)
     PRESET_OPTS,
@@ -95,7 +95,7 @@ class FileDevice:
     """A command template run once on the source file; ``{input}`` and ``{output}`` are file paths.
 
     As for the ``cli`` adapter, the template is split into words and run without a shell; set
-    ``shell = true`` (suite file) to run it with ``/bin/sh -c``.
+    ``shell = true`` (suite file) to run it through the system shell (``/bin/sh -c``, or ``cmd`` on Windows).
     """
 
     kind = "cli"
@@ -127,9 +127,9 @@ class FileDevice:
                 inp = work / f"{safe}-input.{ext}"
                 convert(source.path, inp, ext)
             if self.shell:
-                cmd = substitute(self.command, input=shlex.quote(str(inp)), output=shlex.quote(str(out)))
+                cmd = substitute(self.command, input=cmdline.quote(str(inp)), output=cmdline.quote(str(out)))
             else:
-                cmd = [substitute(w, input=str(inp), output=str(out)) for w in shlex.split(self.command)]
+                cmd = [substitute(w, input=str(inp), output=str(out)) for w in cmdline.split(self.command)]
             try:
                 run_checked(cmd, shell=self.shell, timeout=self.timeout)
                 break
@@ -172,8 +172,8 @@ def from_suite_spec(spec):
         cmd = with_args(spec.pop("command", PRESETS[kind]), spec.pop("args", ""))
         if "input_ext" not in spec:
             spec = {**PRESET_OPTS.get(kind, {}), **spec}
-        exe = shlex.split(cmd)[0]
-        if "/" not in exe and shutil.which(exe) is None:
+        exe = cmdline.split(cmd)[0]
+        if not cmdline.has_dir(exe) and shutil.which(exe) is None:
             raise MissingTool(f"{exe} is not on PATH (needed by {name!r}). Install it, or set command = ... to its full path")
         return FileDevice(name, cmd, **spec)
     raise ValueError(f"device {name}: the null test runs the reference decoder and command-line tools "

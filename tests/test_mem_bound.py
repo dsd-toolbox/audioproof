@@ -58,7 +58,10 @@ def test_packed_bits_equal_unpacked(tmp_path):
 @pytest.mark.slow
 def test_dsd2048_five_seconds_decode_from_packed_bits_is_bounded():
     """5 s of DSD2048 held packed and decoded: the peak is the packed bits plus small blocks, not a float copy (about 3.6 GB)."""
-    import resource
+    import sys
+
+    resource = pytest.importorskip("resource", reason="Windows has no getrusage; the bound is checked on Linux and macOS")
+    kib = 1024 if sys.platform == "darwin" else 1  # ru_maxrss is in bytes on macOS, in KiB on Linux
 
     from dsd_measure import decode as dec
     from dsd_measure.dsf import PackedBits
@@ -69,8 +72,8 @@ def test_dsd2048_five_seconds_decode_from_packed_bits_is_bounded():
     pk = np.empty((1, n // 8), np.uint8)
     for k in range(0, n // 8, 1 << 22):
         pk[0, k : k + (1 << 22)] = rng.integers(0, 256, min(1 << 22, n // 8 - k), dtype=np.uint8)
-    base = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss  # kB
+    base = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // kib
     y = dec.decode(PackedBits(pk, n)[0], rate, 44100)
-    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // kib
     assert len(y) == 5 * 44100
     assert (peak - base) < 1_500_000  # kB: well under what a float64 or int8 copy of the 450 M bits would take
