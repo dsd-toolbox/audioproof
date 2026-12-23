@@ -11,6 +11,7 @@ pub mod analyse;
 pub mod content;
 pub mod control;
 pub mod decode;
+pub mod decoders;
 pub mod device;
 pub mod dsd;
 pub mod encodefile;

@@ -535,6 +535,30 @@ pub struct CliDevice {
     pub command: String,
     pub dsd_rate: u32,
     pub gain_db: f64,
+    /// Feed DSD at this rate instead of PCM: the reference modulator turns every test signal into a DSF file first. For a
+    /// converter that takes DSD and writes DSD, measured like a modulator; the figures include that first stage.
+    pub source_dsd: Option<u32>,
+}
+
+/// Every channel of `x` through the reference modulator, one mono file each.
+fn reference_modulate(
+    x: &[Vec<f64>],
+    fs: u32,
+    rate: u32,
+    tag: &str,
+    work: &mut Work,
+    ctl: &dyn Control,
+) -> Result<Vec<DsdFile>> {
+    let mut files = Vec::with_capacity(x.len());
+    for (c, y) in x.iter().enumerate() {
+        let path = work.path(&format!("{tag}-source-{c}.dsf"));
+        let src = || -> Box<dyn Iterator<Item = Vec<f64>> + '_> {
+            Box::new(y.chunks(1 << 16).map(<[f64]>::to_vec))
+        };
+        encode_to_file(&src, y.len(), fs, rate, Kind::Dsf, &path, ctl)?;
+        files.push(DsdFile::open(&path)?);
+    }
+    Ok(files)
 }
 
 /// Split a command line into words: spaces separate, single and double quotes group, backslash escapes
@@ -626,46 +650,22 @@ impl Device for CliDevice {
         work: &mut Work,
         ctl: &dyn Control,
     ) -> Result<DsdOut> {
+        let kind = if self.source_dsd.is_some() {
+            "source.dsf"
+        } else {
+            "wav"
+        };
         let (i, o) = (
-            work.path(&format!("{tag}.wav")),
+            work.path(&format!("{tag}.{kind}")),
             work.path(&format!("{tag}.dsf")),
         );
-        write_wav(&i, x, fs, Subtype::Pcm32)?;
-        let words = split_command(&self.command)?;
-        let words: Vec<String> = words
-            .iter()
-            .map(|w| {
-                w.replace("{input}", &i.to_string_lossy())
-                    .replace("{output}", &o.to_string_lossy())
-            })
-            .collect();
-        let (prog, args) = words
-            .split_first()
-            .ok_or_else(|| Error::Invalid("empty device command".into()))?;
-        let errp = work.path("stderr");
-        let mut child = Command::new(prog)
-            .args(args)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::from(std::fs::File::create(&errp)?))
-            .spawn()?;
-        let st = loop {
-            if ctl.cancelled() {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(Error::Cancelled);
-            }
-            if let Some(s) = child.try_wait()? {
-                break s;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        };
-        if !st.success() {
-            let e = std::fs::read_to_string(&errp).unwrap_or_default();
-            return Err(Error::Format(format!(
-                "the device command failed ({st}): {}",
-                e.trim().chars().take(400).collect::<String>()
-            )));
+        if let Some(rate) = self.source_dsd {
+            let files = reference_modulate(x, fs, rate, tag, work, ctl)?;
+            DsdOut::from_mono(files).write_to(&i, Kind::Dsf, ctl)?;
+        } else {
+            write_wav(&i, x, fs, Subtype::Pcm32)?;
         }
+        run_template(&self.command, &i, &o, Some(self.dsd_rate), work, ctl)?;
         let _ = std::fs::remove_file(&i);
         let f = DsdFile::open(&o)?;
         f.validate()?;
@@ -673,7 +673,7 @@ impl Device for CliDevice {
     }
 }
 
-fn run_template(
+pub(crate) fn run_template(
     command: &str,
     i: &Path,
     o: &Path,
