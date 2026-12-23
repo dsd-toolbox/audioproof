@@ -4,10 +4,12 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
-### Wrong results in earlier versions
+**Read this if you used an earlier version.**
 
-- **Tone levels in 0.1.0 to 0.1.4 are 3.01 dB too low** in `results.json` and `results.csv`: `fundamental_dbfs`, the multitone `tone_*_dbfs` and `residual_*_dbfs`, the J-Test `carrier_dbfs` and the linearity `measured_dbfs`. Add 3.01 dB to compare them with this version. A signal-to-noise ratio computed from one of these and a noise figure came out 3.01 dB too small. THD, THD+N, SINAD, dynamic range, noise figures, level errors, the plots and the report pages are not affected.
-- **`audio-verify` on Windows could pass a decoder that crashes.** In development versions before this release, a decoder that crashed on a damaged file (an access violation, for example) was counted as having refused it. It is counted as a crash now. No release contained `audio-verify`, and no result of it has been published.
+- **0.1.0 to 0.1.4 wrote tone levels 3.01 dB too low** in `results.json` and `results.csv`. They used the wrong reference: a full-scale sine read -3.01 dBFS. Affected are `fundamental_dbfs`, the multitone `tone_*_dbfs` and `residual_*_dbfs`, the J-Test `carrier_dbfs` and the linearity `measured_dbfs`, and any signal-to-noise ratio you worked out from one of them and a noise figure (3.01 dB too small).
+  - Not affected: THD, THD+N, SINAD, dynamic range, noise figures, level errors, the plots, and every figure on the report pages.
+  - To correct an old file, add 3.01 dB to the figures named above. `metrics.analysis_version` tells old from new: 2 or lower needs the correction, 3 does not. To repeat a measurement, run the same command or suite file with this version. The [release gate](docs/options.md#release-gate) does not compare files of different analysis versions.
+- **`audio-verify` on Windows could pass a decoder that crashes.** This is for users of the main branch only, because no release contained the command: a decoder that crashed on a damaged file was counted as having refused it. It is counted as a crash now. No result of `audio-verify` has been published.
 
 ### Changed
 
