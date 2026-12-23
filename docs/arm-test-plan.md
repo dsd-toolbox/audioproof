@@ -6,17 +6,19 @@ The product is tested on real aarch64 hardware only. Emulation is not a test sig
 
 ## Where the legs run
 
-| Leg | Workflow | Runs | Command |
-|---|---|---|---|
-| `arm-pr` | `candidate-gate.yml` (part of the verdict) and `arm64.yml` | on a release-candidate tag, and by hand | `sh scripts/ci-arm.sh pr`, then `sh scripts/ci-arm.sh simd` |
-| `arm-full` | `candidate-gate.yml` (part of the verdict) | after `arm-pr`, one job at a time | `sh scripts/ci-arm.sh full` |
-| `arm-wide` | `arm64.yml` | by hand only | other userlands, on the first the full profile |
+All three legs are in the `arm64.yml` workflow and run only for a release-candidate tag. They are not part of the candidate gate's verdict: a red leg opens an issue and does not block a release.
 
-There is no nightly ARM run. Pull requests on the public repository get a per-push ARM check on GitHub-hosted ARM runners. The aarch64 wheel is built by `wheels.yml`.
+| Leg | Starts | Command |
+|---|---|---|
+| `arm-pr` | on a release-candidate tag, or by hand on one | `sh scripts/ci-arm.sh pr`, then `sh scripts/ci-arm.sh simd` |
+| `arm-full` | after `arm-pr` is green | `sh scripts/ci-arm.sh full` |
+| `arm-wide` | by hand on a release-candidate tag | other userlands; on the first, the full profile |
+
+There is no nightly ARM run. `arm-full` keeps `modcheck.json` and the `results.json` of the two reference reports as an artifact, for the comparison with x86-64 ([High rates](high-rates.md)).
 
 ## The board
 
-6 cores, 7 GiB of usable memory, a job limit of 150 minutes, and heat limits that call for one job at a time. The legs of this product therefore run in sequence (`needs:`), never as a wide matrix inside the gate.
+6 cores, 7 GiB of usable memory, a job limit of 150 minutes, and heat limits that call for one job at a time. The legs therefore run in sequence.
 
 ## Leg times and memory
 
@@ -25,14 +27,15 @@ There is no nightly ARM run. Pull requests on the public repository get a per-pu
 | `arm-pr` | 55 min | not yet measured | not yet measured |
 | `arm-full` | 140 min | not yet measured | not yet measured |
 
-The limits are placeholders until the first candidate-gate run on the board gives real numbers; the numbers go in this table, and the limits are then set from them.
+The limits are placeholders until the first release candidate has run both legs; the numbers then go in this table, and the limits are set from them.
 
 ## Signals that may be too big for 7 GiB
 
-The product can need much more memory than the board has on its largest signals (one measured x86-64 run peaked near 36 GiB, see [memory gate](memory-gate.md)). `arm-full` runs the full profile and the DSD512 and DSD1024 modulator check. If the first run is killed for memory, the step that was killed is named here and is not hidden: it is moved to the x86-64 gate only, with the reason written in this section.
+The product can need much more memory than the board has on its largest signals. If a step of `arm-full` is killed for memory, it is named here and moved to x86-64 only, with the reason.
 
 ## See also
 
+- [High rates](high-rates.md)
 - [Memory gate](memory-gate.md)
 - [Release test plan](release-test-plan.md)
 

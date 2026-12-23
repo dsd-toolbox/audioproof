@@ -764,7 +764,7 @@ def write_signal_set(outdir, klass="A", profile="quick", in_rate=88200, dsd_rate
                "a suite with class = \"C\", adapter = \"import\", target_rate = the rate the device writes and directory = that folder.")
     manifest = {"dsd_measure": __version__, "class": klass, "profile": profile, "pcm_input_rate": in_rate,
                 "dsd_rate": dsd_rate, "files": rec.entries, "how": how}
-    (Path(outdir) / "signals.json").write_text(json.dumps(manifest, indent=1) + "\n")
+    (Path(outdir) / "signals.json").write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
     manifest["errors"] = res["errors"]
     return manifest
 

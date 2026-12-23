@@ -2,6 +2,8 @@
 
 import http.client
 import json
+import os
+import sys
 import threading
 import time
 
@@ -76,7 +78,7 @@ def test_cli_refuses_non_local_bind(capsys):
 
 
 def test_no_cookie_is_refused(srv):
-    for path in ("/", "/api/session", "/api/runs", "/api/converters", "/app.js"):
+    for path in ("/", "/api/session", "/api/runs", "/api/converters", "/api/tools", "/app.js"):
         assert Client(srv, cookie=False).req("GET", path)[0] == 403
 
 
@@ -204,7 +206,7 @@ def test_dsdinfo_rejects_garbage(tmp_path):
 # ---- converters and suite text ----------------------------------------------------------
 def test_converters_only_from_detected_list():
     from dsd_measure.adapters import PRESETS
-    got = converters.detect(which=lambda exe: None)
+    got = converters.detect(which=lambda exe: None, isfile=lambda p: False)
     assert [c["id"] for c in got] == ["reference-decoder", "reference-modulator"]
     got = converters.detect(which=lambda exe: f"/usr/bin/{exe}")
     assert [c["id"] for c in got][2:] == list(PRESETS)  # exactly the engine's presets, in its order
@@ -213,6 +215,101 @@ def test_converters_only_from_detected_list():
     for c in got[2:]:
         spec = converters.device_spec(c)
         assert spec == {"name": c["label"], "adapter": c["id"], "class": "A"}  # a preset by name; no command from the UI
+
+
+# ---- finding the user's converters (injected which, listings and runners; no system under test is touched) ----
+def _fs(files, dirs=()):
+    """Fake ``isfile`` and ``listdir`` over a set of file paths (and extra empty folders)."""
+    files = set(files)
+
+    def listdir(d):
+        d = d.rstrip("/\\")
+        names = set()
+        for f in files | set(dirs):
+            for sep in ("/", "\\"):
+                if f.startswith(d + sep):
+                    names.add(f[len(d) + 1:].replace("\\", "/").split("/")[0])
+        if not names:
+            raise OSError(d)
+        return sorted(names)
+    return (lambda p: p in files), listdir
+
+
+def test_find_tool_path_first_then_macos_places():
+    isfile, listdir = _fs(["/opt/homebrew/bin/ffmpeg", "/opt/local/bin/sox"])
+    none = lambda exe: None  # noqa: E731
+    assert converters.find_tool("ffmpeg", none, "Darwin", {}, listdir, isfile) == "/opt/homebrew/bin/ffmpeg"
+    assert converters.find_tool("sox", none, "Darwin", {}, listdir, isfile) == "/opt/local/bin/sox"
+    assert converters.find_tool("dsd2pcm", none, "Darwin", {}, listdir, isfile) is None
+    assert converters.find_tool("ffmpeg", lambda e: "/usr/bin/ffmpeg", "Darwin", {}, listdir, isfile) == "/usr/bin/ffmpeg"
+
+
+def test_find_tool_windows_places():
+    env = {"LOCALAPPDATA": "C:\\U\\AppData\\Local", "USERPROFILE": "C:\\U", "ProgramFiles": "C:\\PF",
+           "ChocolateyInstall": "C:\\choco"}
+    files = ["C:\\U\\scoop\\shims\\sox.exe", "C:\\choco\\bin\\dsd2pcm.exe",
+             "C:\\U\\AppData\\Local\\Microsoft\\WinGet\\Packages\\Gyan.FFmpeg_x\\ffmpeg-7\\bin\\ffmpeg.exe"]
+    isfile, listdir = _fs(files)
+    none = lambda exe: None  # noqa: E731
+    assert converters.find_tool("sox", none, "Windows", env, listdir, isfile) == files[0]
+    assert converters.find_tool("dsd2pcm", none, "Windows", env, listdir, isfile) == files[1]
+    assert converters.find_tool("ffmpeg", none, "Windows", env, listdir, isfile) == files[2]
+    isfile, listdir = _fs(["C:\\PF\\SoX-14\\sox.exe"])
+    assert converters.find_tool("sox", none, "Windows", env, listdir, isfile) == "C:\\PF\\SoX-14\\sox.exe"
+    assert converters.find_tool("sox", none, "Windows", {}, listdir, lambda p: False) is None
+
+
+def test_inventory_states_help_version_and_probe():
+    isfile, listdir = _fs(["/opt/homebrew/bin/ffmpeg"])
+    got = converters.inventory("Darwin", {}, lambda e: None, listdir, isfile,
+                               version=lambda cid, p: f"{cid} 1.2", probe=lambda cid, p: "cannot-read")
+    by = {t["id"]: t for t in got}
+    assert by["ffmpeg"]["state"] == "found" and by["ffmpeg"]["version"] == "ffmpeg 1.2"
+    assert by["ffmpeg"]["dsf"] == "cannot-read" and by["ffmpeg"]["help"] is None
+    assert by["dsd2pcm"]["state"] == "not-found" and by["dsd2pcm"]["path"] is None and "dsd2pcm" in by["dsd2pcm"]["help"]
+    assert "brew" in by["sox-dsd"]["help"]
+    win = converters.inventory("Windows", {}, lambda e: None, listdir, lambda p: False)
+    assert "winget" in {t["id"]: t for t in win}["ffmpeg"]["help"]
+
+
+def test_tool_version_takes_a_dotted_line_only():
+    ok = lambda argv, t: (0, "ffmpeg version 7.1 Copyright\nmore")  # noqa: E731
+    assert converters.tool_version("/x/ffmpeg", ok) == "ffmpeg version 7.1 Copyright"
+    usage = lambda argv, t: (1, "Usage: dsd2pcm in out\n")  # noqa: E731
+    assert converters.tool_version("/x/dsd2pcm", usage) is None
+    assert converters.tool_version("/x/none", lambda argv, t: None) is None
+    seen = []
+    converters.tool_version("/x/sox", lambda argv, t: seen.append((argv, t)) or None)
+    assert seen == [(["/x/sox", "-version"], 3), (["/x/sox", "--version"], 3)]  # argument vectors, a short timeout
+
+
+def test_probe_dsf_outcomes():
+    def writes(argv, t):
+        open(argv[-1], "wb").write(b"\0" * 100)
+        return 0, ""
+    assert converters.probe_dsf("dsd2pcm", "/x/dsd2pcm", writes) == "ok"
+    assert converters.probe_dsf("dsd2pcm", "/x/dsd2pcm", lambda argv, t: (1, "bad")) == "cannot-read"
+    assert converters.probe_dsf("dsd2pcm", "/x/dsd2pcm", lambda argv, t: None) == "unknown"
+    calls = []
+
+    def dff_only(argv, t):
+        calls.append(argv)
+        if argv[argv.index("-i") + 1].endswith(".dff"):  # ffmpeg: ... -i IN -c:a pcm_f32le OUT
+            return writes(argv, t)
+        return 1, ""
+    assert converters.probe_dsf("ffmpeg", "/x/ffmpeg", dff_only) == "ok"  # the preset's DFF fallback, as a run does
+    assert calls[0][0] == "/x/ffmpeg" and len(calls) == 2
+
+
+def test_extra_path_only_for_a_tool_outside_path(tmp_path):
+    exe = tmp_path / "bin" / "ffmpeg"
+    exe.parent.mkdir()
+    exe.write_text("#!/bin/sh\n", encoding="utf-8")
+    exe.chmod(0o755)
+    conv = {"id": "ffmpeg", "path": str(exe)}
+    assert converters.extra_path(conv, {"PATH": "/nonexistent"}).split(os.pathsep)[0] == str(exe.parent)
+    assert converters.extra_path(conv, {"PATH": str(exe.parent)}) is None
+    assert converters.extra_path({"id": "reference-decoder", "path": None}, {}) is None
 
 
 def test_suite_text_round_trips_through_toml():
@@ -227,15 +324,17 @@ def test_suite_text_round_trips_through_toml():
 
 def test_converter_command_has_no_shell_and_keeps_paths_whole(tmp_path):
     """The engine splits the string into words and runs them without a shell: ``;`` and spaces in a path stay inside one word."""
-    import shlex
-
+    from dsd_measure import cmdline
     from dsd_measure.adapters import Cli
+
+    def join(words):  # the quoting of the running system, which the engine's split reads back
+        return " ".join(cmdline.quote(w) for w in words)
     marker = tmp_path / "pwned"
     out = tmp_path / "o.wav"
     prog = "/opt/my tools/python3"
-    cmd = shlex.join([prog, "-c", "import sys; open(sys.argv[1], 'w').write('x')", "{output}"])
-    assert shlex.split(cmd)[0] == prog  # a space in the program path is one word
-    a = Cli("t", shlex.join(["python3", "-c", "import sys; open(sys.argv[1], 'w').write('x')", "{output}"]))
+    cmd = join([prog, "-c", "import sys; open(sys.argv[1], 'w').write('x')", "{output}"])
+    assert cmdline.split(cmd)[0] == prog  # a space in the program path is one word
+    a = Cli("t", join([sys.executable, "-c", "import sys; open(sys.argv[1], 'w').write('x')", "{output}"]))
     a._run(tmp_path / f"in; touch {marker}", out)
     assert out.exists() and not marker.exists()
 
@@ -318,7 +417,7 @@ def test_analysis_of_one_short_file_via_api(srv, tmp_path):
     assert st == 202
     rid = json.loads(raw)["id"]
     r = wait(c, rid)
-    assert r["status"] == "done" and r["kind"] == "files"
+    assert r["status"] == "done" and r["kind"] == "files", r  # the run record names the cause if it failed
     a = json.loads(c.req("GET", f"/api/runs/{rid}/analysis")[1])
     assert a["files"][0]["name"] == "short.dsf" and a["files"][0]["dr"] is None
     assert any("not measured" in x["value"] for x in a["files"][0]["rows"])
@@ -366,11 +465,12 @@ def test_the_cookie_is_named_by_port_and_data_is_private(srv):
     assert srv.cookie_name == f"dsdm_{srv.server_address[1]}"
     import stat
     for d in (srv.data_dir, srv.uploads, srv.runs.runs_dir):
-        assert stat.S_IMODE(d.stat().st_mode) == 0o700
+        if sys.platform != "win32":  # Windows has no POSIX mode bits
+            assert stat.S_IMODE(d.stat().st_mode) == 0o700
 
 
 def test_stale_uploads_of_dead_servers_are_deleted_and_own_uploads_at_close(tmp_path):
-    (tmp_path / ".dsd-measure-ui").write_text("x")
+    (tmp_path / ".dsd-measure-ui").write_text("x", encoding="utf-8")
     (tmp_path / "uploads-99999999-abc").mkdir()
     (tmp_path / "uploads-99999999-abc" / "left-over.dsf").write_bytes(b"x" * 10)
     s = UiServer(tmp_path)
@@ -461,8 +561,9 @@ def test_session_expires_on_the_server_side(srv):
 def test_launch_page_holds_the_link_privately_and_goes_after_use(srv):
     import stat
     p = srv.launch_file
-    assert stat.S_IMODE(p.stat().st_mode) == 0o600
-    assert srv.launch_url in p.read_text()
+    if sys.platform != "win32":  # Windows has no POSIX mode bits
+        assert stat.S_IMODE(p.stat().st_mode) == 0o600
+    assert srv.launch_url in p.read_text(encoding="utf-8")
     assert Client(srv, cookie=False).req("GET", f"/?t={srv.token}")[0] == 303
     assert not p.exists()
 
@@ -478,9 +579,11 @@ def test_a_folder_with_other_files_is_not_taken_over(tmp_path):
     empty = tmp_path / "empty"
     empty.mkdir()
     s = UiServer(empty)  # an empty folder is fine, and is made private
-    assert (empty / ".dsd-measure-ui").exists() and oct(empty.stat().st_mode & 0o777) == "0o700"
+    assert (empty / ".dsd-measure-ui").exists()
+    if sys.platform != "win32":  # Windows has no POSIX mode bits
+        assert oct(empty.stat().st_mode & 0o777) == "0o700"
     s.close()
-    (tmp_path / "file").write_text("x")
+    (tmp_path / "file").write_text("x", encoding="utf-8")
     with pytest.raises(ValueError, match="not a folder"):
         UiServer(tmp_path / "file")
 
@@ -556,10 +659,10 @@ def _spawn_leader_with_stubborn_child(tmp_path):
     proc = subprocess.Popen([sys.executable, "-c", leader], start_new_session=True)
     import time
     for _ in range(100):
-        if pidfile.exists() and pidfile.read_text():
+        if pidfile.exists() and pidfile.read_text(encoding="utf-8"):
             break
         time.sleep(0.1)
-    return proc, int(pidfile.read_text())
+    return proc, int(pidfile.read_text(encoding="utf-8"))
 
 
 def _process_ended(pid):
@@ -575,7 +678,7 @@ def _process_ended(pid):
     except ProcessLookupError:
         return True
     try:
-        with open(f"/proc/{pid}/stat") as f:
+        with open(f"/proc/{pid}/stat", encoding="utf-8") as f:
             return f.read().rsplit(")", 1)[1].split()[0] == "Z"
     except FileNotFoundError:  # no /proc (macOS), or the process ended in between
         return _pid_missing(pid)
@@ -622,6 +725,7 @@ def test_worker_ends_its_group_when_the_server_is_gone():
     assert killed == [1] and t2.is_alive()  # a parent that stays does not trigger it
 
 
+@pytest.mark.skipif(sys.platform in ("darwin", "win32"), reason="RLIMIT_AS is not enforced on macOS and absent on Windows")
 def test_worker_applies_the_address_space_limit():
     import subprocess
     import sys
@@ -633,6 +737,11 @@ def test_worker_applies_the_address_space_limit():
 
 def test_default_memory_limit_is_a_share_of_the_physical_memory():
     import os
+
+    if not hasattr(os, "sysconf"):  # Windows: the limit is not known there
+        from dsd_measure.webui.runs import default_memory_limit
+        assert default_memory_limit() is None
+        return
 
     from dsd_measure.webui.runs import default_memory_limit
     got = default_memory_limit()
@@ -662,7 +771,7 @@ def test_old_runs_are_pruned(tmp_path):
         rid = f"{i:032x}"
         d = r.runs_dir / rid
         d.mkdir()
-        (d / "status.json").write_text(json.dumps({"id": rid, "status": "done", "created": 1000 + i}))
+        (d / "status.json").write_text(json.dumps({"id": rid, "status": "done", "created": 1000 + i}), encoding="utf-8")
         ids.append(rid)
     with r.lock:
         r._prune()
@@ -686,12 +795,13 @@ def test_plot_data_round_trip_draws_the_same_plots(tmp_path):
     from dsd_measure.report import device_plots, load_plot_data, plot_data
     from dsd_measure.run import run_suite
     suite = tmp_path / "s.toml"
-    suite.write_text('[suite]\nname = "t"\n[[device]]\nname = "d"\nadapter = "reference"\nclass = "A"\nout_rate = 44100\n')
+    suite.write_text('[suite]\nname = "t"\n[[device]]\nname = "d"\nadapter = "reference"\nclass = "A"\nout_rate = 44100\n', encoding="utf-8")
     run_suite(suite, tmp_path / "o", only=["frequency_response"], log=lambda *a, **k: None, jobs=1, cache=False)
     written = list((tmp_path / "o").glob("*/plot-data.json"))
     assert len(written) == 1  # the engine wrote it next to results.json
     ad = make_adapter({"name": "t", "adapter": "reference", "class": "A", "out_rate": 44100})
     res = measure_device(ad, "quick", 88200, log=lambda *a, **k: None, only=["frequency_response"])
+    assert not res["not_run"], res["not_run"]  # a test that failed is swallowed by the engine: name why
     back = load_plot_data(written[0])
     assert back["plots"].keys() == plot_data(res)["plots"].keys()
     live = device_plots([("A", res), ("B", res)])
@@ -751,8 +861,10 @@ def test_pid_alive_never_signals_a_process_on_windows(monkeypatch):
     monkeypatch.setattr(os, "kill", boom)
     monkeypatch.setattr(os, "name", "nt")
     assert srvmod.pid_alive(os.getpid()) is True
-    # no ctypes.windll on this system: the answer is "alive" (unknown), and nothing is signalled
-    assert srvmod.pid_alive(2**22 + 1) is True
+    # no ctypes.windll on this system: the answer is "alive" (unknown), and nothing is signalled. (On a real
+    # Windows the process is opened and an unknown id is not alive, so this half only holds off Windows.)
+    if not hasattr(__import__("ctypes"), "windll"):
+        assert srvmod.pid_alive(2**22 + 1) is True
 
 
 def test_pid_alive_on_posix(monkeypatch):
@@ -769,3 +881,141 @@ def test_pid_alive_on_posix(monkeypatch):
         p.wait()
     assert srvmod.pid_alive(p.pid) is False  # reaped: no such process
     assert srvmod.pid_alive(os.getpid()) is True
+
+
+# ---- G5: results you can keep -------------------------------------------------------------
+def _fake_run(r, i, name="", status="done", converter="Reference decoder (DSD to PCM)"):
+    rid = f"{i:032x}"
+    d = r.runs_dir / rid
+    d.mkdir()
+    (d / "status.json").write_text(json.dumps({"id": rid, "status": status, "created": 1000 + i, "name": name,
+                                               "converter": converter, "kind": "converter"}), encoding="utf-8")
+    return rid
+
+
+def test_clean_name():
+    from dsd_measure.webui.runs import clean_name
+    assert clean_name("  my\nrun\x00 ") == "myrun"
+    assert len(clean_name("x" * 500)) == 80
+    with pytest.raises(ValueError):
+        clean_name(7)
+
+
+def test_named_runs_are_never_chosen_for_deletion(tmp_path):
+    from dsd_measure.webui.runs import Runs
+    r = Runs(tmp_path, keep_runs=3)
+    ids = [_fake_run(r, i, name="keeper" if i == 0 else "") for i in range(5)]
+    doomed = [d.name for _c, d in r._doomed()]
+    assert ids[0] not in doomed
+    assert doomed == ids[1:3]          # four unnamed runs, room for one more: the two oldest go
+    r._prune()
+    assert sorted(p.name for p in r.runs_dir.iterdir()) == [ids[0], ids[3], ids[4]]
+
+
+def test_full_saved_results_ask_before_deleting(srv):
+    r = srv.runs
+    srv.runs.set_settings(keep_runs=10)
+    ids = [_fake_run(r, i) for i in range(10)]
+    c = Client(srv)
+    st, raw, _ = c.req("POST", "/api/runs", {"profile": "quick", "converter": "reference-decoder"})
+    body = json.loads(raw)
+    assert st == 409 and body["needs_room"]["limit"] == 10 and [d["id"] for d in body["needs_room"]["delete"]] == [ids[0]]
+    assert all((r.runs_dir / i).exists() for i in ids)          # nothing was deleted by the refusal
+    st, raw, _ = c.req("POST", "/api/runs", {"profile": "quick", "converter": "reference-decoder", "confirm_delete": True})
+    assert st == 202
+    assert not (r.runs_dir / ids[0]).exists() and (r.runs_dir / ids[1]).exists()
+    wait(c, json.loads(raw)["id"])
+
+
+def test_keep_limit_is_a_choice_and_is_remembered(srv, tmp_path):
+    from dsd_measure.webui.runs import Runs
+    c = Client(srv)
+    st, raw, _ = c.req("POST", "/api/settings", {"keep_runs": 25})
+    assert st == 200 and json.loads(raw)["keep_runs"] == 25
+    assert c.req("POST", "/api/settings", {"keep_runs": 7})[0] == 400
+    assert c.req("POST", "/api/settings", {"keep_runs": True})[0] == 400
+    assert c.req("POST", "/api/settings", {"intro_seen": "yes"})[0] == 400
+    assert json.loads(c.req("GET", "/api/session")[1])["keep_runs"] == 25
+    assert Runs(srv.data_dir).keep_runs == 25                      # read back after a restart
+    assert json.loads(c.req("POST", "/api/settings", {"intro_seen": True})[1])["intro_seen"] is True
+
+
+def test_name_delete_suite_and_folder(srv):
+    c = Client(srv)
+    st, raw, _ = c.req("POST", "/api/runs", {"profile": "quick", "converter": "reference-decoder"})
+    rid = json.loads(raw)["id"]
+    assert c.req("POST", f"/api/runs/{rid}/delete")[0] == 409       # still running
+    r = wait(c, rid)
+    assert r["status"] == "done"
+    st, raw, _ = c.req("POST", f"/api/runs/{rid}/name", {"name": "before the firmware update\n"})
+    assert st == 200 and json.loads(raw)["name"] == "before the firmware update"
+    assert [x["name"] for x in json.loads(c.req("GET", "/api/runs")[1])] == ["before the firmware update"]
+    assert c.req("POST", f"/api/runs/{rid}/name", {"name": 5})[0] == 400
+    # the suite file used, read only, without the run's own folder path
+    st, text, resp = c.req("GET", f"/api/runs/{rid}/suite")
+    text = text.decode()
+    assert st == 200 and text.startswith("[suite]") and 'adapter = "reference"' in text
+    assert "workdir" not in text and str(srv.data_dir) not in text and "limited run: only polarity" in text
+    assert c.req("POST", f"/api/runs/{rid}/suite")[0] == 404        # no way to write it
+    # open the folder: by id, through the opener, never a path from the page
+    seen = []
+    srv.opener = seen.append
+    assert c.req("POST", f"/api/runs/{rid}/open-folder")[0] == 200
+    assert seen == [srv.runs.path(rid) / "report"]
+    srv.opener = lambda p: (_ for _ in ()).throw(OSError("none"))
+    st, raw, _ = c.req("POST", f"/api/runs/{rid}/open-folder")
+    assert st == 501 and "Save report" in json.loads(raw)["error"]
+    assert c.req("POST", "/api/runs/..%2f..%2f/open-folder")[0] == 404
+    assert c.req("POST", f"/api/runs/{'0' * 32}/delete")[0] == 404
+    assert c.req("POST", f"/api/runs/{rid}/delete", csrf=False)[0] == 403
+    assert c.req("POST", f"/api/runs/{rid}/delete")[0] == 200
+    assert not srv.runs.path(rid).exists() and c.req("GET", f"/api/runs/{rid}")[0] == 404
+
+
+def test_run_again_uses_the_same_settings(srv):
+    c = Client(srv)
+    rid = json.loads(c.req("POST", "/api/runs", {"profile": "quick", "converter": "reference-modulator"})[1])["id"]
+    assert wait(c, rid)["status"] == "done"
+    st, raw, _ = c.req("POST", f"/api/runs/{rid}/rerun")
+    assert st == 202
+    rid2 = json.loads(raw)["id"]
+    assert rid2 != rid
+    r2 = wait(c, rid2)
+    assert (r2["converter_id"], r2["profile"], r2["status"]) == ("reference-modulator", "quick", "done")
+    assert srv.runs.suite_file(rid) == srv.runs.suite_file(rid2)
+
+
+def test_run_again_refuses_what_cannot_be_repeated(srv):
+    r = srv.runs
+    c = Client(srv)
+    rid = _fake_run(r, 1, converter="gone")
+    (r.runs_dir / rid / "spec.json").write_text(json.dumps({"kind": "converter", "profile": "quick", "devices": [], "only": []}), encoding="utf-8")
+    st = json.loads((r.runs_dir / rid / "status.json").read_text(encoding="utf-8"))
+    st["converter_id"] = "no-such-tool"
+    (r.runs_dir / rid / "status.json").write_text(json.dumps(st), encoding="utf-8")
+    st, raw, _ = c.req("POST", f"/api/runs/{rid}/rerun")
+    assert st == 400 and "no longer available" in json.loads(raw)["error"]
+    fid = _fake_run(r, 2)
+    (r.runs_dir / fid / "spec.json").write_text(json.dumps({"kind": "files", "files": []}), encoding="utf-8")
+    assert c.req("POST", f"/api/runs/{fid}/rerun")[0] == 400
+
+
+def test_plain_language():
+    from dsd_measure.webui import plain
+    assert plain.step_name("  -> x: tone_15k (a, b) ...") == plain.STEP_NAMES["tone_15k"]
+    assert plain.step_name("nothing here") == ""
+    assert "cut short" in plain.plain_error("interrupted")
+    assert "time limit" in plain.plain_error("stopped: it ran longer than the time limit (12 h)")
+    assert "exit code" not in plain.plain_error("measurement stopped (exit code 3)")
+    assert "not found" in plain.plain_error("ffmpeg: not found").lower()
+    assert plain.plain_error(None) == ""
+    for words in plain.STEP_NAMES.values():          # no engine ids or jargon abbreviations left in the step names
+        assert "_" not in words and words[0].isupper()
+
+
+def test_run_status_carries_plain_text(srv):
+    c = Client(srv)
+    rid = _fake_run(srv.runs, 3, status="running")
+    st, raw, _ = c.req("GET", f"/api/runs/{rid}")
+    r = json.loads(raw)
+    assert r["status"] == "failed" and "cut short" in r["error_plain"]      # a run left over from a killed server

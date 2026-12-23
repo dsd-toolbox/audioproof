@@ -15,9 +15,9 @@ def make_tree(tmp_path, rel, files, name="cg"):
         d = root / sub if sub else root
         d.mkdir(parents=True, exist_ok=True)
         for name, text in names.items():
-            (d / name).write_text(text)
+            (d / name).write_text(text, encoding="utf-8")
     proc = tmp_path / (name + "_proc")
-    proc.write_text(rel)
+    proc.write_text(rel, encoding="utf-8")
     return str(root), str(proc)
 
 
@@ -89,8 +89,8 @@ def test_available_gib_reads_meminfo_or_none(monkeypatch, tmp_path):
     import builtins
     real = builtins.open
     f = tmp_path / "meminfo"
-    f.write_text("MemTotal: 100 kB\nMemAvailable: 2097152 kB\n")
+    f.write_text("MemTotal: 100 kB\nMemAvailable: 2097152 kB\n", encoding="utf-8")
     monkeypatch.setattr(builtins, "open", lambda p, *a, **k: real(f if p == "/proc/meminfo" else p, *a, **k))
     assert parallel.available_gib() == pytest.approx(2.0)
-    f.write_text("MemTotal: 100 kB\n")
+    f.write_text("MemTotal: 100 kB\n", encoding="utf-8")
     assert parallel.available_gib() is None

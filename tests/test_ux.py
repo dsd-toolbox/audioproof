@@ -28,7 +28,7 @@ out_rate = 44100
 
 def test_plan_prints_devices_signals_and_report_and_runs_nothing(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "suite.toml").write_text(SUITE)
+    (tmp_path / "suite.toml").write_text(SUITE, encoding="utf-8")
     assert cli.main(["run", "suite.toml", "--plan"]) == 0
     out = capsys.readouterr().out
     assert "nothing has been run" in out
@@ -46,7 +46,7 @@ def test_plan_prints_devices_signals_and_report_and_runs_nothing(tmp_path, monke
 def test_plan_for_class_b_and_missing_preset_tool(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("PATH", "")
-    (tmp_path / "s.toml").write_text('[[device]]\nname = "m"\nadapter = "dsd2pcm"\nclass = "B"\n')
+    (tmp_path / "s.toml").write_text('[[device]]\nname = "m"\nadapter = "dsd2pcm"\nclass = "B"\n', encoding="utf-8")
     assert cli.main(["run", "s.toml", "--plan", "--profile", "full"]) == 0
     out = capsys.readouterr().out
     assert "class B: PCM to DSD modulator" in out and "warning:" in out
@@ -92,8 +92,8 @@ def test_report_header_what_was_measured(tmp_path):
     m = plan.measured(a, "quick", 88200, None, "suite")
     meta = {"device": a.describe(), "profile": "quick", "reference_chain": "1", "measured": m}
     write_device_report(tmp_path / "d", "tool", r, meta)
-    html = (tmp_path / "d" / "index.html").read_text()
-    md = (tmp_path / "d" / "index.md").read_text()
+    html = (tmp_path / "d" / "index.html").read_text(encoding="utf-8")
+    md = (tmp_path / "d" / "index.md").read_text(encoding="utf-8")
     assert html.index("What was measured") < html.index("Summary")
     for needle in ("mytool /tmp/dsd-measure-example/in1.dsf", "gain applied to its output: +6.0206 dB", "Synthetic and deterministic",
                    f"dsd-measure {__import__('dsd_measure').__version__}", "tone_1k_0dbsacd.wav"):
@@ -104,10 +104,10 @@ def test_report_header_what_was_measured(tmp_path):
 
 
 def test_run_suite_end_to_end_log_and_header(tmp_path):
-    (tmp_path / "s.toml").write_text('[suite]\nname = "tiny"\n[[device]]\nname = "ref"\nadapter = "reference"\nclass = "A"\nout_rate = 44100\n')
+    (tmp_path / "s.toml").write_text('[suite]\nname = "tiny"\n[[device]]\nname = "ref"\nadapter = "reference"\nclass = "A"\nout_rate = 44100\n', encoding="utf-8")
     lines = []
     run_suite(tmp_path / "s.toml", tmp_path / "rep", only=["polarity", "impulse"], log=lambda m="", end="\n": lines.append(m + end))
     text = "".join(lines)
     assert "Device 1 of 1: ref" in text and "Report:" in text and "ref: SINAD not measured" in text
-    meta = json.loads((tmp_path / "rep" / "ref" / "provenance.json").read_text())
+    meta = json.loads((tmp_path / "rep" / "ref" / "provenance.json").read_text(encoding="utf-8"))
     assert meta["measured"]["generator"].startswith("dsd-measure")

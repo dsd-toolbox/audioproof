@@ -3,6 +3,7 @@
 #   sh scripts/ci-arm.sh MODE      MODE is one of: pr, full, simd
 # pr    installs from the lock, checks the PCM test signals, runs the fast tests.
 # full  pr, then the slow tests, then the full reference-chain report compared with the committed x86-64 one by `dsd-measure gate`.
+#       With CI_ARM_OUT=DIR the two results.json and modcheck.json are kept in DIR.
 # simd  the C modulator against the pure-Python one, and the fast analysis tests with NumPy's optional CPU features switched off.
 set -eu
 mode=${1:?usage: ci-arm.sh pr|full|simd}
@@ -40,13 +41,18 @@ case $mode in
       $py -m pytest -q -m slow tests
       out=$(mktemp -d)
       "$venv/bin/dsd-measure" run examples/suites/ref.toml --profile full -o "$out"
+      failed=""
       for d in reference-decoder reference-modulator; do
-        "$venv/bin/dsd-measure" gate "examples/reference-chain/$d" "$out/$d"
+        if [ -n "${CI_ARM_OUT:-}" ]; then mkdir -p "$CI_ARM_OUT/$d"; cp "$out/$d/results.json" "$CI_ARM_OUT/$d/"; fi
+        # A figure that is worse makes the leg red at its end; the other device and the modulator check still run.
+        "$venv/bin/dsd-measure" gate "examples/reference-chain/$d" "$out/$d" || failed="$failed $d"
       done
-      # DSD512 and DSD1024 on the reference modulator (docs/high-rates.md); the folder is not kept, only the sha256 of modcheck.json is printed.
+      # DSD512 and DSD1024 on the reference modulator (docs/high-rates.md); only modcheck.json is kept (CI_ARM_OUT), and its sha256 is printed.
       mc=$(mktemp -d)
-      "$venv/bin/dsd-measure" modcheck --reference --form gate --rates 64 128 256 512 1024 -o "$mc"
+      "$venv/bin/dsd-measure" modcheck --reference --form gate --rates 64 128 256 512 1024 -o "$mc" || failed="$failed modcheck"
       echo "modcheck.json sha256 (bit hashes of every stream are inside):"; sha256sum "$mc/modcheck.json"
+      if [ -n "${CI_ARM_OUT:-}" ]; then cp "$mc/modcheck.json" "$CI_ARM_OUT/"; fi
+      [ -z "$failed" ] || { echo "::error::arm leg full: failed:$failed (the output is above)"; exit 1; }
     fi ;;
   simd)
     # Scalar against vector: the modulator in C (compiled -O2, vectorised by the compiler) against the pure-Python loop, bit for bit.

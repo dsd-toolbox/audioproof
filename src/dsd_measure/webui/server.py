@@ -27,12 +27,13 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .. import __version__
-from . import converters, custom, dsdinfo
-from .runs import Busy, NoSpace, Runs, valid_id
+from . import converters, custom, dsdinfo, plain
+from .runs import KEEP_CHOICES, Busy, NeedsRoom, NoSpace, Runs, valid_id
 
 STATIC = Path(__file__).parent / "static"
 STATIC_FILES = {"/": "index.html", "/app.js": "app.js", "/style.css": "style.css"}
 PROFILES = ("quick", "full")
+RUN_ACTIONS = ("name", "delete", "rerun", "open-folder")
 MAX_JSON = 16 * 1024
 MAX_UPLOADS = 16          # uploads kept at once; the oldest is deleted to make room
 MIN_FREE = 1 << 30        # an upload needs its own size plus this much free disk
@@ -75,6 +76,7 @@ class UiServer(ThreadingHTTPServer):
         self.runs = Runs(self.data_dir)
         self.custom = custom.Store(self.data_dir, chooser)
         self.only = list(only or [])
+        self.opener = None  # tests put a fake here; None means the system's file manager
         self.max_upload = max_upload
         self.upload_info = {}
         self.plot_lock = threading.Lock()
@@ -257,19 +259,37 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, (STATIC / name).read_bytes(), mimetypes.guess_type(name)[0] + "; charset=utf-8")
         if u.path == "/api/session":
             return self._json(200, {"csrf": self.server.derive("csrf"), "version": __version__,
-                                    "only": self.server.only, "profiles": list(PROFILES)})
+                                    "only": self.server.only, "profiles": list(PROFILES),
+                                    "time_words": plain.TIME_WORDS, "step_names": plain.STEP_NAMES,
+                                    **self.server.runs.public_settings()})
+        if u.path == "/api/settings":
+            return self._json(200, self.server.runs.public_settings())
         if u.path == "/api/converters":
             return self._json(200, [{"id": c["id"], "label": c["label"], "class": c["class"], "added": c["kind"] == "custom"}
                                     for c in self._detect()])
         if u.path == "/api/custom/kinds":
             return self._json(200, {"kinds": [{"id": k, "text": v[0]} for k, v in custom.TEMPLATES.items()],
                                     "warning": custom.WARNING})
+        if u.path == "/api/tools":
+            return self._json(200, {"system": converters.system_name(), "tools": [
+                {k: t[k] for k in ("id", "label", "state", "version", "dsf", "help")}
+                for t in converters.inventory_cached()]})
         if u.path == "/api/runs":
             return self._json(200, self.server.runs.list())
         parts = u.path.strip("/").split("/")
         if parts[:2] == ["api", "runs"] and len(parts) == 3:
             r = self.server.runs.get(parts[2])
-            return self._json(200, r) if r else self._err(404, "no such run")
+            if not r:
+                return self._err(404, plain.API_ERRORS["no such run"])
+            r["error_plain"] = plain.plain_error(r.get("error"))
+            r["step_name"] = next((n for n in (plain.step_name(ln) for ln in reversed(r["log"][-5:])) if n),
+                                  plain.step_name(r.get("message")))
+            return self._json(200, r)
+        if parts[:2] == ["api", "runs"] and len(parts) == 4 and parts[3] == "suite":
+            text = self.server.runs.suite_file(parts[2]) if valid_id(parts[2]) else None
+            if text is None:
+                return self._err(404, "This result did not use a suite file.")
+            return self._send(200, text.encode(), "text/plain; charset=utf-8")
         if parts[:2] == ["api", "runs"] and len(parts) == 4 and parts[3] == "export":
             return self._export(parts[2])
         if parts[:2] == ["api", "runs"] and len(parts) == 4 and parts[3] == "analysis":
@@ -299,8 +319,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, f.read_bytes(), "image/svg+xml") if f.exists() else self._err(404, "no plot")
         from .. import fileanalysis
         files = []
-        for i in range(len(json.loads((rd / "spec.json").read_text())["files"])):
-            res = json.loads((rd / f"file{i}.json").read_text())
+        for i in range(len(json.loads((rd / "spec.json").read_text(encoding="utf-8"))["files"])):
+            res = json.loads((rd / f"file{i}.json").read_text(encoding="utf-8"))
             files.append({"name": res["name"], "sha256": res["sha256"], "rows": fileanalysis.summary_rows(res),
                           "dr": res["dr"] and res["dr"]["dr"]})
         self._json(200, {"id": rid, "version": r["version"], "files": files,
@@ -350,7 +370,7 @@ class Handler(BaseHTTPRequestHandler):
             base, r = self._report_dir(rid)
             if not base:
                 return self._err(404, "no such run")
-            m = json.loads((base / r["device"] / "results.json").read_text())["metrics"]
+            m = json.loads((base / r["device"] / "results.json").read_text(encoding="utf-8"))["metrics"]
             out.append({"id": rid, "converter": r["converter"], "profile": r["profile"], "version": r["version"],
                         "rows": [{k: x[k] for k in ("section", "label", "value", "num", "better", "flag")}
                                  for x in summary_rows(m)]})
@@ -420,12 +440,75 @@ class Handler(BaseHTTPRequestHandler):
                                     custom.refuse(404, "no such converter"), 200)
             if u.path == "/api/analyses":
                 return self._start_files(self._read_json())
+            if u.path == "/api/settings":
+                return self._settings(self._read_json())
+            if parts[:2] == ["api", "runs"] and len(parts) == 4 and parts[3] in RUN_ACTIONS:
+                return self._run_action(parts[2], parts[3])
             if parts[:2] == ["api", "runs"] and len(parts) == 4 and parts[3] == "cancel":
                 ok = valid_id(parts[2]) and self.server.runs.cancel(parts[2])
                 return self._json(200, {"cancelled": ok}) if ok else self._err(409, "not running")
         except (ValueError, json.JSONDecodeError):
             return self._err(400, "bad request")
         self._err(404, "not found")
+
+    def _settings(self, body):
+        keep, seen = body.get("keep_runs"), body.get("intro_seen")
+        if keep is not None and (type(keep) is not int or keep not in KEEP_CHOICES):
+            return self._err(400, "bad request")
+        if seen is not None and not isinstance(seen, bool):
+            return self._err(400, "bad request")
+        self._json(200, self.server.runs.set_settings(keep, seen))
+
+    def _run_action(self, rid, action):
+        """Name, delete, run again, open the folder of one saved run. The page names the run by id only."""
+        if not valid_id(rid) or self.server.runs.get(rid) is None:
+            return self._err(404, plain.API_ERRORS["no such run"])
+        if action == "name":
+            name = self._read_json().get("name")
+            if not isinstance(name, str):
+                return self._err(400, "bad request")
+            self.server.runs.rename(rid, name)
+            return self._json(200, {"name": self.server.runs.get(rid)["name"]})
+        if action == "delete":
+            if not self.server.runs.delete(rid):
+                return self._err(409, "A measurement that is still running cannot be deleted. Cancel it first.")
+            return self._json(200, {"deleted": True})
+        if action == "open-folder":
+            try:
+                folder = self.server.runs.open_folder(rid, self.server.opener)
+            except OSError:
+                return self._err(501, "This computer has no file manager that dsd-measure can open. "
+                                      "Use Save report (zip) instead.")
+            if folder is None:
+                return self._err(404, "This result has no report folder.")
+            return self._json(200, {"opened": True})
+        # rerun
+        st = self.server.runs.settings_of(rid)
+        if st is None:
+            return self._err(400, "Only a converter measurement can be run again. Choose the files again for a file analysis.")
+        cid, profile, only = st
+        conv = next((c for c in self._detect() if c["id"] == cid), None)
+        if conv is not None and conv["kind"] == "custom":
+            try:
+                self.server.custom.verify(cid, confirm=self._read_json().get("confirm") is True if self._body else False)
+            except custom.Refused as e:
+                return self._json(e.code, {"error": str(e), **e.extra})
+        if conv is None:
+            return self._err(400, "That converter is no longer available on this computer, so it cannot be run again.")
+        body = self._read_json() if self._body else {}
+        return self._launch(lambda: self.server.runs.start(conv, profile, only, None, body.get("confirm_delete") is True))
+
+    def _launch(self, go):
+        try:
+            rid = go()
+        except Busy:
+            return self._err(409, plain.API_ERRORS["a measurement is already running"])
+        except NoSpace:
+            return self._err(507, plain.API_ERRORS["not enough free disk space"])
+        except NeedsRoom as e:
+            return self._json(409, {"error": "Your saved results are full.", "needs_room": {
+                "limit": e.limit, "delete": e.doomed}})
+        self._json(202, {"id": rid})
 
     def _custom(self, fn, ok):
         try:
@@ -445,13 +528,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(e.code, {"error": str(e), **e.extra})
         if up is not None and (not isinstance(up, str) or up not in self.server.upload_info):
             return self._err(400, "unknown upload")
-        try:
-            rid = self.server.runs.start(conv, profile, self.server.only, self.server.upload_info.get(up))
-        except Busy:
-            return self._err(409, "a measurement is already running")
-        except NoSpace:
-            return self._err(507, "not enough free disk space")
-        self._json(202, {"id": rid})
+        self._launch(lambda: self.server.runs.start(conv, profile, self.server.only, self.server.upload_info.get(up),
+                                                    body.get("confirm_delete") is True))
 
     def _start_files(self, body):
         ids = body.get("uploads")
@@ -463,13 +541,7 @@ class Handler(BaseHTTPRequestHandler):
             if not info:
                 return self._err(400, "unknown upload")
             items.append({"path": str(self.server.uploads / f"{uid}.{info['format'].lower()}"), "name": info["name"]})
-        try:
-            rid = self.server.runs.start_files(items)
-        except Busy:
-            return self._err(409, "a measurement is already running")
-        except NoSpace:
-            return self._err(507, "not enough free disk space")
-        self._json(202, {"id": rid})
+        self._launch(lambda: self.server.runs.start_files(items, body.get("confirm_delete") is True))
 
     def _upload(self):
         n = self.headers.get("Content-Length", "")
@@ -557,7 +629,7 @@ def prepare_data_dir(d):
         d.mkdir(mode=0o700, parents=True)
     if not (d / MARKER).exists():
         os.chmod(d, 0o700)  # only a folder created here or empty gets private permissions
-        (d / MARKER).write_text("dsd-measure ui data folder\n")
+        (d / MARKER).write_text("dsd-measure ui data folder\n", encoding="utf-8")
     for old in d.glob("uploads-*"):  # left by a server that is gone (killed), not by a live one
         try:
             pid = int(old.name.split("-")[1])

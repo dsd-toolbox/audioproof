@@ -20,7 +20,6 @@ so memory does not grow with the DSD rate beyond one decoded window.
 import hashlib
 import json
 import platform
-import resource
 import shlex
 import tempfile
 import time
@@ -28,6 +27,11 @@ from pathlib import Path
 
 import numpy as np
 from scipy import ndimage, signal
+
+try:
+    import resource  # POSIX only; absent on Windows
+except ImportError:
+    resource = None
 
 from . import REFERENCE_CHAIN_VERSION, __version__
 from . import analyse as an
@@ -388,7 +392,7 @@ def analyse(tag, stream, lat, in_rate, F, extra):
     if tag == "tone_0":
         m, y, fs = _tone_fig(stream, lat)
         F["thdn_0_db"], F["thd_0_db"] = m["thdn_db"], m["thd_db"]
-        F["gain_db"] = m["fundamental_dbfs"] - (REF_DBFS - 3.0103)
+        F["gain_db"] = m["fundamental_dbfs"] - REF_DBFS
         extra["largest_harmonic"] = m["largest_harmonic"]
         if stream.channels > 1:
             cm = an.channel_match(y, _win(stream, lat, ch=1)[0], fs, F1K, NFFT)
@@ -425,7 +429,7 @@ def analyse(tag, stream, lat, in_rate, F, extra):
             r = stream.rate
             extra["limit_cycle_period_bits"] = limit_cycle_period(stream.bits(0, int(1.0 * r), int(1.0 * r) + 2**18))
         else:
-            F["_level_m100"] = float(an.db(an.lobe_power(p, k1)))
+            F["_level_m100"] = float(an.db(an.lobe_power(p, k1)) + an.SINE_REF_DB)
             extra["tiny_dc_out"] = float(np.mean(y))
         pre = "idle" if tag == "silence" else "tiny"
         for name, lo, hi in (("20k", 20.0, 20000.0), ("100k", 20000.0, 100000.0)):
@@ -476,7 +480,7 @@ def analyse(tag, stream, lat, in_rate, F, extra):
 
 def derive(F):
     """The figures that need two signals; the helper values (keys starting with ``_``) are removed."""
-    lv0 = REF_DBFS - 3.0103 + F["gain_db"] if "gain_db" in F else None
+    lv0 = REF_DBFS + F["gain_db"] if "gain_db" in F else None
     errs = []
     for k in [k for k in F if k.startswith("_level_m")]:
         step = int(k[8:])
@@ -724,16 +728,19 @@ def run(command=None, rates=(22579200, 45158400), form="gate", source="pcm", in_
     judged = [r for r in res["rates"] if r["judged"]]
     res["pass"] = bool(judged) and all(r["pass"] for r in judged)
     res["seconds"] = round(time.time() - t_start, 1)
-    rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss  # kilobytes on Linux, bytes on macOS
-    res["peak_rss_mib"] = round(rss / (2**20 if platform.system() == "Darwin" else 1024), 0)
+    if resource is not None:
+        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss  # kilobytes on Linux, bytes on macOS
+        res["peak_rss_mib"] = round(rss / (2**20 if platform.system() == "Darwin" else 1024), 0)
+    else:
+        res["peak_rss_mib"] = None
     res["platform"] = {"machine": platform.machine(), "system": platform.system(), "python": platform.python_version(),
                        "numpy": np.__version__}
     txt = table(res)
     log("")
     log(txt)
     if outdir:
-        (outdir / "modcheck.json").write_text(json.dumps(_clean(res), indent=1, allow_nan=False) + "\n")
-        (outdir / "modcheck.md").write_text(txt + "\n")
+        (outdir / "modcheck.json").write_text(json.dumps(_clean(res), indent=1, allow_nan=False) + "\n", encoding="utf-8")
+        (outdir / "modcheck.md").write_text(txt + "\n", encoding="utf-8")
     return _clean(res)
 
 
@@ -794,7 +801,8 @@ def table(res):
     if res.get("rows_not_measured"):
         lines.append("Not measured on the reference modulator, which has no overload protection: the two rows after a full-scale burst.")
     if "seconds" in res:
-        lines.append(f"Whole run: {res['seconds']:g} s, peak memory {res['peak_rss_mib']:g} MiB.")
+        mem = f", peak memory {res['peak_rss_mib']:g} MiB" if res.get("peak_rss_mib") is not None else ""
+        lines.append(f"Whole run: {res['seconds']:g} s{mem}.")
     lines.append(("PASS" if res.get("pass") else "FAIL") + f": form {res['form']}, "
                  + (", ".join(f"{r['name']} {'pass' if r['pass'] else 'fail'}" for r in rates if r["judged"]) or "no judged rate (DSD512 or above) was measured"))
     return "\n".join(lines)
@@ -802,7 +810,7 @@ def table(res):
 
 def floor_from(path):
     """``{rate: figures}`` of a self-check result file, to mark a device's figures that sit at the meter's floor."""
-    d = json.loads(Path(path).read_text())
+    d = json.loads(Path(path).read_text(encoding="utf-8"))
     if not d.get("self_check"):
         raise UserError(f"{path} is not a self-check result (made with --reference)")
     return {str(r["rate"]): r["figures"] for r in d["rates"]}
@@ -813,7 +821,7 @@ def compare_hashes(a_path, b_path, log=print):
 
     None: nothing could be compared, because the inputs differ or no signal is in both.
     """
-    a, b = (json.loads(Path(p).read_text()) for p in (a_path, b_path))
+    a, b = (json.loads(Path(p).read_text(encoding="utf-8")) for p in (a_path, b_path))
     ra, rb = ({r["rate"]: r for r in d["rates"]} for d in (a, b))
     same = diff = skipped = 0
     for rate in sorted(set(ra) & set(rb)):

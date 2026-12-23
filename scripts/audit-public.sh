@@ -15,7 +15,7 @@ patterns=${PRIVATE_NAMES:-}
 if [ -z "$patterns" ]; then
     file=${DSDM_PRIVATE_NAMES_FILE:-${HOME:-/nonexistent}/.config/dsd-measure/private-names.regex}
     [ -f "$file" ] || fail "no private-names list (set PRIVATE_NAMES or DSDM_PRIVATE_NAMES_FILE)"
-    mode=$(stat -c %a -- "$file") || fail "cannot stat the private-names file"
+    mode=$(stat -c %a -- "$file" 2>/dev/null || stat -f %Lp -- "$file" 2>/dev/null) || fail "cannot stat the private-names file"
     case $mode in
         *00) ;;
         *) fail "the private-names file must be mode 0600 (it is $mode)" ;;

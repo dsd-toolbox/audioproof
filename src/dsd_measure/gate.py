@@ -40,7 +40,7 @@ def load_metrics(path):
         p = p / "results.json"
     if not p.is_file():
         raise FileNotFoundError(f"{p}: no results.json here (give a device report folder, for example report/NAME)")
-    data = json.loads(p.read_text())
+    data = json.loads(p.read_text(encoding="utf-8"))
     if "metrics" not in data:
         raise ValueError(f"{p} is not a device results file (a comparison folder has no single device: give report/NAME)")
     return data["metrics"]
@@ -130,7 +130,7 @@ def check_same_conditions(old, new):
 def _provenance(path):
     p = Path(path)
     p = p / "provenance.json" if p.is_dir() else None
-    return json.loads(p.read_text()) if p and p.is_file() else None
+    return json.loads(p.read_text(encoding="utf-8")) if p and p.is_file() else None
 
 
 def check_same_run(old, new, mo, mn):
@@ -170,5 +170,5 @@ def run(old, new, scale=1.0, json_out=None, log=print):
         raise ValueError("could not compare: no gate figure was measured in both results")
     ok = passed(rows)
     if json_out:
-        Path(json_out).write_text(json.dumps({"pass": ok, "old": str(old), "new": str(new), "rows": rows}, indent=1) + "\n")
+        Path(json_out).write_text(json.dumps({"pass": ok, "old": str(old), "new": str(new), "rows": rows}, indent=1) + "\n", encoding="utf-8")
     return ok

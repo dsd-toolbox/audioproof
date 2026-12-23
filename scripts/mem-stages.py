@@ -11,14 +11,14 @@ from dsd_measure import adapters, measure
 
 
 def hwm_kb():
-    with open("/proc/self/status") as f:
+    with open("/proc/self/status", encoding="utf-8") as f:
         for line in f:
             if line.startswith("VmHWM:"):
                 return int(line.split()[1])
 
 
 def reset_hwm():
-    with open("/proc/self/clear_refs", "w") as f:
+    with open("/proc/self/clear_refs", "w", encoding="utf-8") as f:
         f.write("5")
 
 

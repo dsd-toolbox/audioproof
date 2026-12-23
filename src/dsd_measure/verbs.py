@@ -342,7 +342,7 @@ def run_suite_text(text, out, profile, plan=False, verbose=False, source=None, j
     from .run import run_suite
     with tempfile.TemporaryDirectory() as d:
         p = Path(d) / "suite.toml"
-        p.write_text(text)
+        p.write_text(text, encoding="utf-8")
         return run_suite(p, out, profile, log=log, plan=plan, verbose=verbose, source=source, jobs=jobs, cache=cache)
 
 
@@ -383,7 +383,7 @@ def execute(job, log=print):
     if s["out"]:
         outdir = Path(s["out"])
         outdir.mkdir(parents=True, exist_ok=True)
-        (outdir / "content.json").write_text(json.dumps({"dsd_measure": __version__, "files": results}, indent=1) + "\n")
+        (outdir / "content.json").write_text(json.dumps({"dsd_measure": __version__, "files": results}, indent=1) + "\n", encoding="utf-8")
         log(f"figures written to {outdir / 'content.json'}")
     return EXIT_OK
 

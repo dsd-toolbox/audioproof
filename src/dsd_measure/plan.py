@@ -280,7 +280,7 @@ def build_adapters(spec_cfg):
 
 def plan_text(suite_path, out=None, profile=None, only=None, source=None):
     """The ``--plan`` text for a suite file. Runs nothing."""
-    cfg = tomllib.loads(Path(suite_path).read_text())
+    cfg = tomllib.loads(Path(suite_path).read_text(encoding="utf-8"))
     suite = cfg.get("suite", {})
     profile = profile or suite.get("profile", "quick")
     if only is None and profile in PROFILE_TESTS:

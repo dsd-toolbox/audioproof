@@ -94,7 +94,7 @@ def test_json_report_carries_bounds_runs_and_failures(rg, monkeypatch, tmp_path)
     feed(monkeypatch, rg, [100 * MIB, 100 * MIB, 200 * MIB], [0, 0, 0])
     out = tmp_path / "g.json"
     assert rg.main(["--runs", "3", "--json", str(out), "--rss-mib", "10"]) == 1
-    data = json.loads(out.read_text())
+    data = json.loads(out.read_text(encoding="utf-8"))
     assert data["bounds"] == {"rss_mib": 10.0, "heap_kib": 512.0}
     assert [r["run"] for r in data["runs"]] == [1, 2, 3]
     assert data["runs"][2]["rss_growth"] == 100 * MIB
