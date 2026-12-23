@@ -11,10 +11,9 @@ use dsd_measure::wav::{write_wav, Subtype};
 use serde_json::Value;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 fn data(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -362,6 +361,8 @@ fn exe() -> Command {
     Command::new(env!("CARGO_BIN_EXE_dsd-measure"))
 }
 
+/// Read from /proc, so on Linux only.
+#[cfg(target_os = "linux")]
 fn threads_of(pid: u32) -> Option<usize> {
     std::fs::read_dir(format!("/proc/{pid}/task"))
         .ok()
@@ -369,10 +370,14 @@ fn threads_of(pid: u32) -> Option<usize> {
 }
 
 /// The library runs on the caller's thread and starts no workers; the command line is one thread.
+#[cfg(target_os = "linux")]
 const THREAD_CAP: usize = 1;
 
+#[cfg(target_os = "linux")]
 #[test]
 fn thread_count_stays_at_the_cap() {
+    use std::process::Stdio;
+    use std::time::Duration;
     let dir = tmp("threads");
     let out = dir.join("s.dsf");
     let child = exe()

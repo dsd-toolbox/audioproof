@@ -1,0 +1,3 @@
+# Git on Windows changes line ends in what it takes for text: the recorded test data stays as it is.
+crates/*/tests/data/** -text
+fuzz/corpus/** -text
