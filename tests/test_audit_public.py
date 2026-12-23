@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from platform_tools import needs_file_modes
+
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "audit-public.sh"
 DUMMY = "zzplantedzz"
 
@@ -44,6 +46,7 @@ def run(repo, tmp_path, names=None, mode=0o600, env_names=None, file_path=None):
                           capture_output=True, text=True)
 
 
+@needs_file_modes
 def test_clean_tree_passes(repo, tmp_path):
     r = run(repo, tmp_path, names=DUMMY)
     assert r.returncode == 0 and "passed" in r.stdout
@@ -56,6 +59,7 @@ def test_env_list_used_in_ci(repo, tmp_path):
     assert run(repo, tmp_path, env_names=DUMMY).returncode != 0
 
 
+@needs_file_modes
 def test_planted_name_in_tracked_file_fails(repo, tmp_path):
     (repo / "notes.txt").write_text(f"see {DUMMY.upper()}\n", encoding="utf-8")
     git(repo, "add", "notes.txt")
@@ -63,6 +67,7 @@ def test_planted_name_in_tracked_file_fails(repo, tmp_path):
     assert r.returncode == 1
 
 
+@needs_file_modes
 def test_script_is_not_excluded_from_the_scan(repo, tmp_path):
     with open(repo / "scripts" / "audit-public.sh", "a", encoding="utf-8") as f:
         f.write(f"# {DUMMY}\n")
@@ -70,6 +75,7 @@ def test_script_is_not_excluded_from_the_scan(repo, tmp_path):
     assert run(repo, tmp_path, names=DUMMY).returncode == 1
 
 
+@needs_file_modes
 def test_planted_name_in_commit_identity_fails(repo, tmp_path):
     git(repo, "config", "user.name", DUMMY)
     git(repo, "commit", "-q", "--allow-empty", "-m", "x")
@@ -100,5 +106,6 @@ def test_list_with_group_or_other_access_refused(repo, tmp_path, mode):
     assert r.returncode == 2 and "mode" in r.stderr
 
 
+@needs_file_modes
 def test_mode_0400_accepted(repo, tmp_path):
     assert run(repo, tmp_path, names=DUMMY, mode=0o400).returncode == 0

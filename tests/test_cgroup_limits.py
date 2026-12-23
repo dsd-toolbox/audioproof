@@ -1,5 +1,7 @@
 """Control-group limits read by the parallel runner (``cgroup_gib``, ``cgroup_cpus``) and the jobs they bound."""
 
+import os
+
 import pytest
 
 from dsd_measure import parallel
@@ -24,12 +26,12 @@ def make_tree(tmp_path, rel, files, name="cg"):
 def test_cgroup_dirs_lists_innermost_first(tmp_path):
     root, proc = make_tree(tmp_path, "0::/a/b\n", {})
     got = parallel._cgroup_dirs(root, proc)
-    assert got == [f"{root}/a/b", f"{root}/a", root]
+    assert got == [os.path.join(root, "a", "b"), os.path.join(root, "a"), root]
 
 
 def test_cgroup_dirs_ignores_dotdot_and_v1_lines(tmp_path):
     root, proc = make_tree(tmp_path, "4:memory:/old\n0::/a/../b\n", {})
-    assert parallel._cgroup_dirs(root, proc) == [f"{root}/a/b", f"{root}/a", root]
+    assert parallel._cgroup_dirs(root, proc) == [os.path.join(root, "a", "b"), os.path.join(root, "a"), root]
 
 
 def test_cgroup_dirs_unknown_when_unreadable_or_v1_only(tmp_path):
