@@ -10,7 +10,9 @@ Two numbers are measured and shown in every report:
   and the analyser's own distortion and noise.
 """
 
+import json
 from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 
@@ -26,6 +28,43 @@ NFFT = 2**18
 TARGET_DB = -140.0
 #: A device figure this close to the floor (dB) is flagged as limited by the reference.
 MARGIN_DB = 6.0
+#: How far the chain's own figures move when only the last bits of the modulator's coefficients change: the lowest and
+#: highest of many runs per DSD rate (scripts/chain-range.py, docs/accuracy.md). The chain's own figure is one of them.
+RANGE_FILE = Path(__file__).with_name("data") / "chain_range.json"
+
+
+@lru_cache(maxsize=1)
+def _ranges():
+    return json.loads(RANGE_FILE.read_text(encoding="utf-8"))
+
+
+def chain_range(dsd_rate):
+    """``{figure: [lowest, highest]}`` of the reference chain at ``dsd_rate``, or None where it was not measured."""
+    return _ranges()["rates"].get(str(int(dsd_rate)))
+
+
+def _worst(own, name, ranges):
+    """The least good value of the chain for ``name``: of this run, and of the measured range where there is one."""
+    if name not in ranges:
+        return own
+    return min(own, ranges[name][0]) if name in ("sinad_db", "dr_db", "dr_a_db", "multitone_dfr_db") else max(own, ranges[name][1])
+
+
+def not_apart(klass, M):
+    """Headline figures of a class A or C device that are as good as the chain's own: ``{flag: (value, [low, high])}``.
+
+    The chain with other last bits reads anything in the range, so these figures cannot tell the device from it.
+    """
+    f = M.get("reference_floor")
+    if klass not in ("A", "C") or not f or not f.get("chain_range"):
+        return {}
+    out = {}
+    for flag, group, key, name, up in (("sinad", "tone_0dbsacd", "sinad_db", "sinad_db", True), ("thd", "tone_0dbsacd", "thd_db", "thd_db", False),
+                                       ("dr", "dynamic_range", "dr_a_db", "dr_a_db", True), ("noise", "noise", "a_weighted_dbfs", "noise_a_dbfs", False)):
+        v, rng = (M.get(group) or {}).get(key), f["chain_range"].get(name)
+        if v is not None and rng and (v >= rng[0] if up else v <= rng[1]):
+            out[flag] = (v, rng)
+    return out
 
 
 def _tone_row(y, f0):
@@ -148,6 +187,7 @@ def reference_floor(dsd_rate=2822400, in_rate=88200):
     alone["metric_floors"] = amf
     out["decoder_alone"] = alone
     out["meets_target"] = bool(ch["thdn_db"] <= TARGET_DB)
+    out["chain_range"] = chain_range(dsd_rate)
     return out
 
 
@@ -156,12 +196,23 @@ def limit_for(klass, floor):
     return floor["chain"] if klass in ("A", "C") else floor["decoder_alone"]
 
 
+def _flag_limits(klass, floor):
+    """The floor the flags are held to: for a device fed by the reference modulator, the least good end of the chain's range."""
+    lim, rng = limit_for(klass, floor), floor.get("chain_range")
+    if klass not in ("A", "C") or not rng:
+        return lim
+    out = {k: _worst(v, k, rng) for k, v in lim.items() if k != "metric_floors"}
+    if lim.get("metric_floors"):
+        out["metric_floors"] = {k: _worst(v, k, rng) for k, v in lim["metric_floors"].items()}
+    return out
+
+
 def flags(klass, M):
     """Names of device figures within MARGIN_DB of the reference floor."""
     f = M.get("reference_floor")
     if not f:
         return set()
-    lim = limit_for(klass, f)
+    lim = _flag_limits(klass, f)
     out = set()
     t = M.get("tone_0dbsacd")
     if t:
