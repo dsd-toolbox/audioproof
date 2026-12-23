@@ -1,8 +1,9 @@
 //! Tests for step 2: outformat, gate, nulltest, modcheck, class A/C devices, finish_result,
 //! rate_table, and plot data arrays.
 
-use dsd_measure::control::NoControl;
-use dsd_measure::device::{Device, DeviceClass, ReferenceDevice};
+use dsd_measure::control::{Control, NoControl};
+use dsd_measure::device::{Device, DeviceClass, DsdOut, ReferenceDevice, Work};
+use dsd_measure::error::Result;
 use dsd_measure::gate;
 use dsd_measure::measure::{finish_result, measure_device};
 use dsd_measure::modcheck;
@@ -11,6 +12,7 @@ use dsd_measure::outformat::{self, AudioFormat};
 use dsd_measure::signals;
 use dsd_measure::wav::{write_wav, Subtype};
 use serde_json::{json, Map};
+use std::sync::Mutex;
 
 #[test]
 fn outformat_sinad_bounds_and_wav() {
@@ -261,4 +263,136 @@ fn class_a_step_response_finds_all_edges() {
         "{}",
         r["metrics"]["noise"]["bands"]
     );
+}
+
+/// Notes which way each signal went, and can bend what a rate converter writes.
+struct Watched {
+    inner: ReferenceDevice,
+    bend: f64,
+    calls: Mutex<Vec<(&'static str, String)>>,
+}
+
+impl Watched {
+    fn new(inner: ReferenceDevice, bend: f64) -> Self {
+        Watched {
+            inner,
+            bend,
+            calls: Mutex::new(vec![]),
+        }
+    }
+    fn note(&self, way: &'static str, tag: &str) {
+        self.calls.lock().unwrap().push((way, tag.to_string()));
+    }
+}
+
+impl Device for Watched {
+    fn name(&self) -> &str {
+        "watched"
+    }
+    fn dsd_rate(&self) -> u32 {
+        self.inner.dsd_rate()
+    }
+    fn klass(&self) -> DeviceClass {
+        self.inner.klass()
+    }
+    fn target_rate(&self) -> Option<u32> {
+        self.inner.target_rate()
+    }
+    fn output_format(&self) -> Option<AudioFormat> {
+        self.inner.output_format()
+    }
+    fn pcm_to_dsd(
+        &self,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        self.note("pcm_to_dsd", tag);
+        self.inner.pcm_to_dsd(x, fs, tag, work, ctl)
+    }
+    fn dsd_to_pcm(
+        &self,
+        dsd: &DsdOut,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<(Vec<Vec<f64>>, u32)> {
+        self.note("dsd_to_pcm", tag);
+        self.inner.dsd_to_pcm(dsd, tag, work, ctl)
+    }
+    fn dsd_to_dsd(
+        &self,
+        dsd: &DsdOut,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        self.note("dsd_to_dsd", tag);
+        if self.bend == 0.0 {
+            return self.inner.dsd_to_dsd(dsd, tag, work, ctl);
+        }
+        let bent: Vec<f64> = dsd
+            .decode(0, 352_800, 20000.0, ctl)?
+            .iter()
+            .map(|v| v + self.bend * v * v * v)
+            .collect();
+        ReferenceDevice::new(self.inner.target_rate().unwrap()).pcm_to_dsd(
+            &[bent],
+            352_800,
+            tag,
+            work,
+            ctl,
+        )
+    }
+}
+
+/// The null of a rate converter is against its input. It was once against its own output, which hides its faults.
+#[test]
+fn the_rate_null_shows_a_converter_that_bends_the_signal() {
+    let null = |bend: f64| {
+        let dev = Watched::new(ReferenceDevice::new_class_c(2822400, 5644800), bend);
+        let only = ["rate_null".to_string()];
+        let r = measure_device(&dev, "quick", 88200, Some(&only), &NoControl).unwrap();
+        assert!(
+            r["errors"].as_array().unwrap().is_empty(),
+            "{}",
+            r["not_run"]
+        );
+        r["metrics"]["rate_null"]["null_db"].as_f64().unwrap()
+    };
+    let (good, bent, less) = (null(0.0), null(0.01), null(0.001));
+    println!("null {good} dB, bent {bent} dB, less {less} dB");
+    // the reference converter against itself: no difference at all
+    assert!(good < -290.0, "{good}");
+    // the Python tool on the same two converters (y + bend * y^3 between decoder and modulator, DSD64 to DSD128)
+    assert!((bent - -70.3235).abs() < 0.2, "{bent}");
+    assert!((less - -90.3195).abs() < 0.2, "{less}");
+}
+
+/// Every signal of every test goes through the device by the way of its class, the idle pattern included.
+#[test]
+fn no_test_passes_the_device_by() {
+    for (inner, way) in [
+        (ReferenceDevice::new_class_a(2822400, 44100), "dsd_to_pcm"),
+        (ReferenceDevice::new(2822400), "pcm_to_dsd"),
+        (ReferenceDevice::new_class_c(2822400, 5644800), "dsd_to_dsd"),
+    ] {
+        let (class, dev) = (inner.klass(), Watched::new(inner, 0.0));
+        let r = measure_device(&dev, "tiny", 44100, None, &NoControl).unwrap();
+        assert!(
+            r["errors"].as_array().unwrap().is_empty(),
+            "{}",
+            r["not_run"]
+        );
+        let calls = dev.calls.lock().unwrap();
+        let wrong: Vec<_> = calls.iter().filter(|c| c.0 != way).collect();
+        assert!(wrong.is_empty(), "{class:?}: {wrong:?}");
+        let idle = calls.iter().any(|c| c.1 == "noise_idle");
+        assert_eq!(idle, class != DeviceClass::B, "{class:?}");
+        // an exactly silent answer is said to be one; with a modulator behind it there is always noise
+        let silent = r["notes"].to_string().contains("digital silence");
+        assert_eq!(silent, class == DeviceClass::A, "{class:?}: {}", r["notes"]);
+    }
 }

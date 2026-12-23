@@ -30,15 +30,16 @@ fn flat(o: &Value, k: String, out: &mut BTreeMap<String, Value>) {
 /// are compared at once; twice the range is where a figure from the same noise fails about once in many whole runs.
 fn allowed(key: &str, lo: f64, hi: f64) -> f64 {
     let db = ["_db", "dbfs", "/at_hz/", "/error_at/", "noise_"];
-    let step = if lo.max(hi) < -290.0 {
-        1.0 // below any signal: the rounding noise of the arithmetic itself, in another order of additions
-    } else if db.iter().any(|d| key.contains(d)) {
+    let step = if db.iter().any(|d| key.contains(d)) {
         0.01
     } else {
         1e-6 * lo.abs().max(hi.abs()) + 1e-9
     };
     2.0 * (hi - lo) + step
 }
+
+/// A figure in dB below this is no signal at all in 64-bit arithmetic.
+const NOTHING_DB: f64 = -290.0;
 
 /// Figures with a written reason why the rule above does not fit: (class, part of the key, reason).
 const EXCEPTIONS: &[(&str, &str, &str)] = &[
@@ -88,7 +89,14 @@ fn compare(class: &str, dev: &dyn Device) {
                 let lo = nums.iter().copied().fold(f64::INFINITY, f64::min);
                 let hi = nums.iter().copied().fold(f64::NEG_INFINITY, f64::max);
                 let (mid, tol) = ((lo + hi) / 2.0, allowed(k, lo, hi));
-                if (x - mid).abs() > tol {
+                // Below any signal there is only the rounding noise of the arithmetic, or exact zero: the figure says "no
+                // difference", so the port has to say the same, and its value there means nothing.
+                let outside = if hi < NOTHING_DB {
+                    x >= NOTHING_DB
+                } else {
+                    (x - mid).abs() > tol
+                };
+                if outside {
                     bad.push(format!("{k}: {x}, Python {lo} to {hi}, allowed {tol:.3e}"));
                 }
             }

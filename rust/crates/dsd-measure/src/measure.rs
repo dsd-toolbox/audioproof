@@ -378,6 +378,9 @@ fn ref_encode_dsd(
     Ok((DsdOut::from_mono(files), meta))
 }
 
+/// Below this a noise figure is digital silence: the figures of a chain with a modulator in it stay above -250 dBFS.
+const SILENCE_DBFS: f64 = -250.0;
+
 /// A run through a class A, B, or C device.
 pub struct Chain<'a> {
     dev: &'a dyn Device,
@@ -410,7 +413,33 @@ impl<'a> Chain<'a> {
         self.dev.klass().is_dsd_in()
     }
 
+    /// DSD through a class A or C device. The DSD a class C device wrote is decoded by the reference decoder at
+    /// `decode_rate`.
+    fn play_dsd(
+        &mut self,
+        dsd: &DsdOut,
+        tag: &str,
+        decode_rate: u32,
+        passband: f64,
+    ) -> Result<(Vec<Vec<f64>>, u32)> {
+        if self.dev.klass() != DeviceClass::C {
+            return self.dev.dsd_to_pcm(dsd, tag, &mut self.work, self.ctl);
+        }
+        let out = self.dev.dsd_to_dsd(dsd, tag, &mut self.work, self.ctl)?;
+        let g = 10f64.powf(self.dev.gain_db() / 20.0);
+        let mut ys = Vec::with_capacity(out.channels());
+        for c in 0..out.channels() {
+            let mut y = out.decode(c, decode_rate, passband, self.ctl)?;
+            if g != 1.0 {
+                y.iter_mut().for_each(|v| *v *= g);
+            }
+            ys.push(y);
+        }
+        Ok((ys, decode_rate))
+    }
+
     /// PCM `x[channel]` at `in_rate` through the device (and reference modulator for A/C, or reference decoder for B).
+    /// The DSD in the answer is what the device got for class A and C, and what it wrote for class B.
     pub fn run(
         &mut self,
         x: &[Vec<f64>],
@@ -421,28 +450,12 @@ impl<'a> Chain<'a> {
     ) -> Result<(Vec<Vec<f64>>, u32, DsdOut)> {
         let r = in_rate.unwrap_or(self.in_rate);
         match self.dev.klass() {
-            DeviceClass::A => {
+            DeviceClass::A | DeviceClass::C => {
                 let (dsd, info) =
                     ref_encode_dsd(x, r, self.dsd_rate, tag, &mut self.work, self.ctl)?;
                 self.ntf.insert(tag.to_string(), info);
-                let (y, fs) = self.dev.dsd_to_pcm(&dsd, tag, &mut self.work, self.ctl)?;
+                let (y, fs) = self.play_dsd(&dsd, tag, decode_rate, passband)?;
                 Ok((y, fs, dsd))
-            }
-            DeviceClass::C => {
-                let (dsd, info) =
-                    ref_encode_dsd(x, r, self.dsd_rate, tag, &mut self.work, self.ctl)?;
-                self.ntf.insert(tag.to_string(), info);
-                let out = self.dev.dsd_to_dsd(&dsd, tag, &mut self.work, self.ctl)?;
-                let g = 10f64.powf(self.dev.gain_db() / 20.0);
-                let mut ys = Vec::with_capacity(out.channels());
-                for c in 0..out.channels() {
-                    let mut y = out.decode(c, decode_rate, passband, self.ctl)?;
-                    if g != 1.0 {
-                        y.iter_mut().for_each(|v| *v *= g);
-                    }
-                    ys.push(y);
-                }
-                Ok((ys, decode_rate, out))
             }
             DeviceClass::B => {
                 let out = self.dev.pcm_to_dsd(x, r, tag, &mut self.work, self.ctl)?;
@@ -1028,6 +1041,19 @@ impl Ctx<'_, '_> {
         Ok(())
     }
 
+    /// A noise figure below [`SILENCE_DBFS`] is right for a device that answers with exact silence, as a good decoder does
+    /// on the idle pattern. It is also what a signal that never reached the device looks like, so the result says it.
+    fn flag_silence(&mut self) {
+        let silent = self
+            .m
+            .get("noise_idle_pattern_a_weighted_dbfs")
+            .and_then(Value::as_f64)
+            .filter(|v| *v < SILENCE_DBFS);
+        if let Some(v) = silent {
+            self.notes.push(format!("The DSD idle pattern read {v:.0} dBFS (A-weighted). That is digital silence, below any noise the arithmetic can show, and says nothing about the device's noise floor."));
+        }
+    }
+
     fn noise(&mut self) -> T {
         let a_mode = self.is_a();
         let ir = self.in_rate;
@@ -1060,8 +1086,8 @@ impl Ctx<'_, '_> {
             w.finish()?;
             let idle = DsdOut::from_one(DsdFile::open(&path)?);
             let (yi, fi) = self
-                .dev
-                .dsd_to_pcm(&idle, "noise_idle", &mut self.ch.work, self.ctl)?;
+                .ch
+                .play_dsd(&idle, "noise_idle", REF_FS as u32, 20000.0)?;
             let nif = ((1u64 << 18) as f64 * fi as f64 / REF_FS) as usize;
             let (oi, _, _) = an::noise_floor(
                 &yi[0][(0.5 * fi as f64) as usize..],
@@ -1075,6 +1101,7 @@ impl Ctx<'_, '_> {
                 oi["a_weighted_dbfs"].clone(),
             );
         }
+        self.flag_silence();
         let y = &y[(0.5 * fsf) as usize..];
         let mut n = if y.len() as f64 > (1u64 << 20) as f64 * 4.5 * fsf / REF_FS {
             1usize << 20
@@ -1748,10 +1775,10 @@ impl Ctx<'_, '_> {
         for _ in 0..periods + 2 {
             x.extend_from_slice(&x1);
         }
-        let (mut yd, mut fs, bits_out) = self.ch.run1(&x, "rate_null", None, REF_FS as u32)?;
+        let (mut yd, mut fs, bits_in) = self.ch.run1(&x, "rate_null", None, REF_FS as u32)?;
         let ref_dsd =
             self.dev
-                .reference_convert(&bits_out, target_rate, &mut self.ch.work, self.ctl)?;
+                .reference_convert(&bits_in, target_rate, &mut self.ch.work, self.ctl)?;
         let mut yr = ref_dsd.decode(0, fs, 20000.0, self.ctl)?;
         let n_exact = (1u64 << 20) as f64 * fs as f64 / REF_FS;
         if (n_exact - n_exact.round()).abs() > 1e-6 || ((1u64 << 20) * fs as u64) % 352800 != 0 {

@@ -500,6 +500,13 @@ impl Device for ReferenceDevice {
         _work: &mut Work,
         ctl: &dyn Control,
     ) -> Result<(Vec<Vec<f64>>, u32)> {
+        if self.klass == DeviceClass::C {
+            // decoding here would pass the converter by: the measurement must use `dsd_to_dsd`
+            return Err(Error::Invalid(format!(
+                "{} is a class C device: it answers with DSD",
+                self.name
+            )));
+        }
         let g = 10f64.powf(self.gain_db / 20.0);
         let mut out = Vec::with_capacity(dsd.channels());
         for c in 0..dsd.channels() {
