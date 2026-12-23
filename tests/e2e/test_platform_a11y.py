@@ -103,7 +103,7 @@ def test_data_folder_with_spaces_and_non_ascii(page, ui_odd_dir):
     run_ui(page, "Reference decoder (DSD to PCM)")
     page.wait_for_selector(DONE, timeout=120000)
     (rd,) = list((ui_odd_dir.data_dir / "runs").iterdir())
-    assert json.loads((rd / "status.json").read_text())["status"] == "done"
+    assert json.loads((rd / "status.json").read_text(encoding="utf-8"))["status"] == "done"
     assert list((rd / "report").glob("*/results.json"))
 
 
@@ -148,9 +148,9 @@ def test_kill_tree_ends_the_grandchild(tmp_path):
     _kill_tree(proc, grace=2)
     assert time.time() - t0 < 20 and proc.poll() is not None
     time.sleep(0.5)  # a late write already in flight
-    last = beat.read_text()
+    last = beat.read_text(encoding="utf-8")
     time.sleep(1.0)
-    assert beat.read_text() == last, "the grandchild is still writing after the kill"
+    assert beat.read_text(encoding="utf-8") == last, "the grandchild is still writing after the kill"
 
 
 def test_converter_found_through_the_system_lookup(tmp_path, monkeypatch):
@@ -163,3 +163,38 @@ def test_converter_found_through_the_system_lookup(tmp_path, monkeypatch):
     found = [c for c in converters.detect() if c["id"] == "dsd2pcm"]
     assert len(found) == 1
     assert Path(found[0]["path"]).name.lower() == name and Path(found[0]["path"]).is_absolute()
+
+
+PARENT = textwrap.dedent("""
+    import subprocess, sys
+    child = subprocess.Popen([sys.executable, "-c", "import sys, time\\n"
+        "from dsd_measure.webui.worker import watch_parent\\n"
+        "import pathlib\\n"
+        "watch_parent(interval=0.2)\\n"
+        "p = pathlib.Path(sys.argv[1])\\n"
+        "while True:\\n    p.write_text(str(time.time())); time.sleep(0.1)", sys.argv[1]])
+    print(child.pid, flush=True)
+    sys.stdout.close()
+    import time; time.sleep(600)
+""")
+
+
+def test_parent_watchdog_ends_the_worker_when_its_server_is_gone(tmp_path):
+    """A worker whose server was killed ends itself (the parent watchdog); on Windows ``os.getppid`` alone cannot show it."""
+    beat = tmp_path / "beat"
+    parent = subprocess.Popen([sys.executable, "-c", PARENT, str(beat)], stdout=subprocess.PIPE, text=True)
+    pid = int(parent.stdout.readline())
+    for _ in range(100):
+        if beat.exists():
+            break
+        time.sleep(0.1)
+    assert beat.exists(), "the worker did not start"
+    parent.kill()
+    parent.wait(10)
+    for _ in range(100):  # the watchdog looks every 0.2 s here
+        time.sleep(0.2)
+        last = beat.read_text(encoding="utf-8")
+        time.sleep(0.5)
+        if beat.read_text(encoding="utf-8") == last:
+            return
+    pytest.fail(f"the worker (pid {pid}) still runs after its parent ended")

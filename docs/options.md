@@ -109,6 +109,24 @@ diff_wav = true
 
 The report folder holds `index.html`, `index.md`, `results.json`, `bands.csv` (third-octave levels), `seconds.csv` (levels per second), `provenance.json`, `plots/*.svg` and the optional WAV files.
 
+## Measured limits
+
+`dsd-measure limits RESULTS --thresholds FILE` judges one device report folder (or `results.json`) against absolute limits, for codecs, resamplers and DSD/PCM converters that cannot be proven bit-exact. Exit status 0: every limit holds; 1: a figure is outside its limit or was not measured (absent, NaN or infinite); 2: the thresholds file or the results cannot be read. `--json FILE` writes the verdict.
+
+The thresholds file is TOML. Each `[limits."KEY"]` table names a figure by its dotted path in `metrics` (the keys in the gate table above are valid) and gives `min`, `max` or `abs_max` (the absolute value must not exceed it):
+
+```toml
+preset = "resampler"            # optional starting limits: lossy, resampler, dsd-pcm
+
+[limits."tone_0dbsacd.sinad_db"]
+min = 105.0
+
+[limits."alias_tones.worst_image_db"]
+max = -95.0
+```
+
+A limit in the file replaces the preset's limit for the same figure. The presets are conservative starting points, not claims about any product: set the limits from a measurement of a known-good build, then use [the gate](#release-gate) to catch drift between builds.
+
 ## Release gate
 
 `dsd-measure gate OLD NEW` reads the `results.json` of two device report folders made with the same suite and profile and compares these figures. A change inside the repeatability is "same"; outside it the figure is "better" or "worse". Any "worse", or a figure that was measured in `OLD` and is not in `NEW`, fails the gate (exit status 1). The bytes of the converter's output are not compared.

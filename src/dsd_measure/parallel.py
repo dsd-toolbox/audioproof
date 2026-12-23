@@ -42,7 +42,7 @@ CGROUP_HEADROOM = 0.8
 def _cgroup_dirs(root=CGROUP_ROOT, proc="/proc/self/cgroup"):
     """This process's control group (version 2) and its parents, innermost first; empty when unknown."""
     try:
-        with open(proc) as f:
+        with open(proc, encoding="utf-8") as f:
             rel = next(line.strip().split("::", 1)[1] for line in f if line.startswith("0::"))
     except (OSError, StopIteration, IndexError):
         return []
@@ -52,7 +52,7 @@ def _cgroup_dirs(root=CGROUP_ROOT, proc="/proc/self/cgroup"):
 
 def _cgroup_value(folder, name):
     try:
-        with open(os.path.join(folder, name)) as f:
+        with open(os.path.join(folder, name), encoding="utf-8") as f:
             return f.read().split()
     except OSError:
         return []
@@ -99,7 +99,7 @@ MEMORY_GIB_DEFAULT = (1.6, 0.6)
 def available_gib():
     """Memory the system says is available (Linux), or None when it cannot be told."""
     try:
-        with open("/proc/meminfo") as f:
+        with open("/proc/meminfo", encoding="utf-8") as f:
             for line in f:
                 if line.startswith("MemAvailable:"):
                     return int(line.split()[1]) / 2**20

@@ -19,7 +19,7 @@ def repo(tmp_path):
     r = tmp_path / "repo"
     (r / "scripts").mkdir(parents=True)
     shutil.copy(SCRIPT, r / "scripts" / "audit-public.sh")
-    (r / "README.md").write_text("clean text\n")
+    (r / "README.md").write_text("clean text\n", encoding="utf-8")
     git(r, "init", "-q")
     git(r, "config", "user.name", "Tester")
     git(r, "config", "user.email", "tester@example.org")
@@ -33,7 +33,7 @@ def run(repo, tmp_path, names=None, mode=0o600, env_names=None, file_path=None):
     env["HOME"] = str(tmp_path / "home")
     if names is not None:
         f = tmp_path / "names.regex"
-        f.write_text(names)
+        f.write_text(names, encoding="utf-8")
         f.chmod(mode)
         env["DSDM_PRIVATE_NAMES_FILE"] = str(f)
     if file_path is not None:
@@ -51,20 +51,20 @@ def test_clean_tree_passes(repo, tmp_path):
 
 def test_env_list_used_in_ci(repo, tmp_path):
     assert run(repo, tmp_path, env_names=DUMMY).returncode == 0
-    (repo / "a.txt").write_text(f"x {DUMMY} y\n")
+    (repo / "a.txt").write_text(f"x {DUMMY} y\n", encoding="utf-8")
     git(repo, "add", "a.txt")
     assert run(repo, tmp_path, env_names=DUMMY).returncode != 0
 
 
 def test_planted_name_in_tracked_file_fails(repo, tmp_path):
-    (repo / "notes.txt").write_text(f"see {DUMMY.upper()}\n")
+    (repo / "notes.txt").write_text(f"see {DUMMY.upper()}\n", encoding="utf-8")
     git(repo, "add", "notes.txt")
     r = run(repo, tmp_path, names=DUMMY)
     assert r.returncode == 1
 
 
 def test_script_is_not_excluded_from_the_scan(repo, tmp_path):
-    with open(repo / "scripts" / "audit-public.sh", "a") as f:
+    with open(repo / "scripts" / "audit-public.sh", "a", encoding="utf-8") as f:
         f.write(f"# {DUMMY}\n")
     git(repo, "add", "-A")
     assert run(repo, tmp_path, names=DUMMY).returncode == 1

@@ -31,7 +31,7 @@ if a.fail_after is not None:
     import fcntl
 
     # read-increment-write under a lock: parallel calls must not both see the same count
-    with open(a.state, "a+") as f:
+    with open(a.state, "a+", encoding="utf-8") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         f.seek(0)
         n = int(f.read() or 0)

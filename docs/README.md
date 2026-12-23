@@ -15,6 +15,7 @@ The documentation index for dsd-measure, the deterministic measurement kit for D
 - [User guide](user-guide.md): measure a converter, read the report, troubleshooting.
 - [Command line options](options.md): commands, the suite file and the null test.
 - [Use dsd-measure in your project's CI](ci-gate.md): the release gate as a GitHub Actions step, with worked examples.
+- [audio-verify](audio-verify/README.md): a CI check that proves a codec bit-exact or within measured limits; [disclosure policy](audio-verify/disclosure-policy.md) and [results](audio-verify/results.md).
 - [DSD512 and DSD1024](high-rates.md): the modulator check for the high DSD rates, its limits and the meter's own floor.
 - [Web interface](web-ui.md): `dsd-measure ui`, compare converters, compare and analyse files in the browser.
 
@@ -33,12 +34,14 @@ The documentation index for dsd-measure, the deterministic measurement kit for D
 
 - [Design](design.md): modules and decisions.
 - [Web UI design](design/webui.md): architecture, API, security model and test plan of `dsd-measure ui`.
+- [Numeric port: oracle and tolerance table](design/rust-oracle.md): the Python oracle, vectors and tolerance table for the Rust port.
 - [Guided front end plan](design/guided-front-end.md): what a macOS or Windows user who is not a programmer still needs, and the milestones.
 - [Memory gate (web UI and file analysis)](memory-gate.md): the heap-flat conditions, margins and gate runs.
 
 ## Project
 
 - [Roadmap](roadmap.md): what is planned and what has been done.
+- [Continuous integration](ci.md): which check runs on a pull request, which runs after merge, and where a new check goes.
 - [Release test plan](release-test-plan.md): the repeatable checks that run before every release.
 - [Release](release.md): how a release is gated, tagged and audited.
 - [Changelog](../CHANGELOG.md), [contributing](../CONTRIBUTING.md) and [security](../SECURITY.md).

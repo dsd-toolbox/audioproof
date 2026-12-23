@@ -195,5 +195,5 @@ def test_dither_level_in_the_label_is_the_real_one():  # N8: said -162 dBFS
     band = (f >= 20) & (f <= 20000)
     level = 10 * np.log10(p[band].sum()) + an.SINE_REF_DB
     assert level == pytest.approx(-194.85, abs=0.3)
-    src = open(measure.__file__).read()
+    src = open(measure.__file__, encoding="utf-8").read()
     assert "-194.85 dBFS over 20 kHz" in src and "about -162 dBFS over 20 kHz" not in src

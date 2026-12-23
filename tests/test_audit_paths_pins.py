@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def _script(tmp_path):
     p = tmp_path / "home" / "alice" / "bin" / "mytool"
     p.parent.mkdir(parents=True)
-    p.write_text("#!/bin/sh\necho mytool 1.2.3\n")
+    p.write_text("#!/bin/sh\necho mytool 1.2.3\n", encoding="utf-8")
     p.chmod(0o755)
     return p
 
@@ -48,18 +48,18 @@ def test_a_suite_can_ask_for_paths(tmp_path, monkeypatch):
     from dsd_measure.run import run_suite
     monkeypatch.delenv(adapters.RECORD_PATHS_ENV, raising=False)
     s = tmp_path / "s.toml"
-    s.write_text('[suite]\nname = "t"\nrecord_paths = true\n[[device]]\nname = "d"\nadapter = "reference"\nclass = "A"\nout_rate = 44100\n')
+    s.write_text('[suite]\nname = "t"\nrecord_paths = true\n[[device]]\nname = "d"\nadapter = "reference"\nclass = "A"\nout_rate = 44100\n', encoding="utf-8")
     run_suite(s, tmp_path / "o", only=["polarity"], log=lambda *_a, **_k: None, jobs=1, cache=False)
     assert os.environ.get(adapters.RECORD_PATHS_ENV) == "1"
     monkeypatch.delenv(adapters.RECORD_PATHS_ENV)
 
 
 def test_the_gate_action_installs_from_the_lock_with_hashes():
-    act = (ROOT / ".github" / "actions" / "gate" / "action.yml").read_text()
+    act = (ROOT / ".github" / "actions" / "gate" / "action.yml").read_text(encoding="utf-8")
     assert "--require-hashes" in act and "requirements.lock" in act and "--no-deps" in act
-    lock = (ROOT / "requirements.lock").read_text()
+    lock = (ROOT / "requirements.lock").read_text(encoding="utf-8")
     reqs = [ln for ln in lock.splitlines() if re.match(r"^[A-Za-z0-9_.-]+==", ln)]
-    deps = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["dependencies"]
+    deps = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"]
     names = {re.match(r"[A-Za-z0-9_.-]+", d).group(0).lower() for d in deps}
     assert names <= {r.split("==")[0].lower() for r in reqs}
     blocks = re.split(r"\n(?=[A-Za-z0-9_.-]+==)", lock)[1:]
