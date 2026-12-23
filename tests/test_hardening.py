@@ -16,6 +16,7 @@ from dsd_measure import adapters, cli, dsf, encode, measure
 from dsd_measure import signals as sg
 from dsd_measure.levels import REF_DBFS
 from dsd_measure.report import write_comparison, write_device_report
+from platform_tools import needs_sh_syntax
 
 # ------------------------------------------------------------------ compiled core cache
 
@@ -126,6 +127,7 @@ def test_cli_adapter_without_shell_takes_the_command_literally(tmp_path):
     assert not marker.exists()
 
 
+@needs_sh_syntax
 def test_cli_adapter_braces_in_a_shell_command(tmp_path):
     ad = adapters.Cli("brace", "awk 'BEGIN{x=1}' ; cp /dev/null {output}", klass="B", shell=True,
                       workdir=tmp_path)
@@ -366,7 +368,8 @@ def test_a_prebuilt_core_on_windows_ignores_the_group_and_other_write_bits(tmp_p
     core = pkg / "_prebuilt" / f"dsm_{encode.core_tag()}.so"
     core.write_bytes(b"x")
     os.chmod(core, 0o777)
-    assert encode._prebuilt_lib() is None
+    if os.name != "nt":
+        assert encode._prebuilt_lib() is None
     monkeypatch.setattr(encode, "os", types.SimpleNamespace(name="nt", lstat=os.lstat))
     assert encode._prebuilt_lib() == core
 

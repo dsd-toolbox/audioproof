@@ -17,7 +17,7 @@ Compression=lzma2
 SolidCompression=yes
 OutputDir=..\..\dist
 OutputBaseFilename=dsd-measure-{#AppVersion}-windows-x64-setup
-LicenseFile=..\..\LICENSE-MIT
+LicenseFile=build\licences.txt
 UninstallDisplayName=dsd-measure {#AppVersion}
 DisableProgramGroupPage=yes
 ; Unsigned until a signing certificate exists; the SHA-256 of the file is published with each release.

@@ -302,7 +302,7 @@ def test_probe_dsf_outcomes():
 
 
 def test_extra_path_only_for_a_tool_outside_path(tmp_path):
-    exe = tmp_path / "bin" / "ffmpeg"
+    exe = tmp_path / "bin" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
     exe.parent.mkdir()
     exe.write_text("#!/bin/sh\n", encoding="utf-8")
     exe.chmod(0o755)
@@ -674,6 +674,9 @@ def _process_ended(pid):
     signal 0, so the state is read from /proc where there is one.
     """
     import os
+    if os.name == "nt":  # os.kill(pid, 0) sends Ctrl-C there
+        from dsd_measure.webui.worker import _windows_pid_gone
+        return _windows_pid_gone(pid)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -712,11 +715,15 @@ def test_cancel_kills_a_converter_that_ignores_sigterm(tmp_path):
         raise AssertionError("the stubborn child survived the cancel")
 
 
-def test_worker_ends_its_group_when_the_server_is_gone():
+def test_worker_ends_its_group_when_the_server_is_gone(monkeypatch):
     import time
 
+    from dsd_measure.webui import worker
     from dsd_measure.webui.worker import watch_parent
-    parents = iter([100, 100, 100, 1, 1, 1])
+    # Windows looks the first parent up by its id (os.getppid keeps the old one): 100 is the parent that stays, 101 the one that is gone
+    monkeypatch.setattr(worker, "_windows_pid_gone", lambda pid: pid == 101)
+    first = 101 if os.name == "nt" else 100
+    parents = iter([first, 100, 100, 1, 1, 1])
     killed = []
     t = watch_parent(interval=0.05, getppid=lambda: next(parents), kill=lambda: killed.append(1))
     t.join(3)

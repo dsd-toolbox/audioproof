@@ -252,7 +252,7 @@ def _load(out):
             d["measured"].pop("date", None)
         if isinstance(d.get("preflight"), dict):
             d["preflight"].pop("seconds", None)
-        res[str(f.relative_to(out))] = d
+        res[f.relative_to(out).as_posix()] = d
     return res
 
 
@@ -526,12 +526,16 @@ def test_interrupt_stops_the_workers_and_their_tools(tmp_path, monkeypatch):
             time.sleep(1.0)
             raise KeyboardInterrupt
 
+    find = ["pgrep", "-f", marker]
+    if sys.platform == "win32":
+        find = ["powershell", "-NoProfile", "-Command", "Get-CimInstance Win32_Process | Where-Object "
+                f"{{ $_.CommandLine -like '*{marker}*' -and $_.ProcessId -ne $PID }} | ForEach-Object ProcessId"]
     t0 = time.time()
     with pytest.raises(KeyboardInterrupt):
         run_suite(s, tmp_path / "out", only=["polarity", "tone_15k"], log=log, jobs=3, cache=False)
     assert time.time() - t0 < 60
     for _ in range(50):
-        left = subprocess.run(["pgrep", "-f", marker], capture_output=True, text=True).stdout.split()
+        left = subprocess.run(find, capture_output=True, text=True).stdout.split()
         if not left:
             break
         time.sleep(0.2)
