@@ -4,7 +4,7 @@
 
 use crate::control::Control;
 use crate::decode::decode_stream;
-use crate::dsd::{sha256_path, DsdFile};
+use crate::dsd::{sha256_path_with, DsdFile};
 use crate::error::{Error, Result};
 use crate::levels::ref_dbfs;
 use dsd_signal::fft::{rfft, rfftfreq};
@@ -290,15 +290,16 @@ pub fn for_each_decoded(
     let margin = MARGIN_OUT * d;
     let mut start = 0;
     while start < f.samples {
-        if ctl.cancelled() {
-            return Err(Error::Cancelled);
-        }
         let count = chunk.min(f.samples - start);
         let lm = start.min(margin);
         let rm = (f.samples - start - count).min(margin);
         let want = count.div_ceil(d);
         let mut out = vec![];
         for c in 0..f.channels {
+            // per channel, not per chunk: a chunk of many channels takes seconds to decode
+            if ctl.cancelled() {
+                return Err(Error::Cancelled);
+            }
             let bits = f.bits(c, start - lm, start + count + rm)?;
             let n = bits.len();
             let pieces = bits
@@ -322,7 +323,8 @@ pub fn for_each_decoded(
 }
 
 /// Analyse one DSF or DFF. `ctl.progress(fraction, text)` is called as the work advances and
-/// `ctl.cancelled()` is checked between pieces. The decoded signal is never held whole.
+/// `ctl.cancelled()` is checked before each channel of a chunk, each piece hashed and each spectrum
+/// segment. The decoded signal is never held whole.
 pub fn analyse_file(
     path: &Path,
     ctl: &dyn Control,
@@ -339,7 +341,7 @@ pub fn analyse_file(
     })?;
     ctl.progress(0.78, "Dynamic range");
     let mut res = json!({
-        "kind": "file", "name": name, "sha256": sha256_path(path)?,
+        "kind": "file", "name": name, "sha256": sha256_path_with(path, ctl)?,
         "file": {"format": match f.kind { crate::dsd::Kind::Dsf => "DSF", crate::dsd::Kind::Dff => "DFF" }, "rate": f.rate, "channels": f.channels,
                  "seconds": round2(f.samples as f64 / f.rate as f64)},
         "levels": st.levels(), "level_overall": st.overall(), "pcm_rate": PCM_RATE,
