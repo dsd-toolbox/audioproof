@@ -1,0 +1,32 @@
+# Code scanning with CodeQL (security-extended queries): semantic security analysis of the code
+# and of the workflows themselves. The steps are shared by all repositories of the organisation.
+# Keep GitHub's default setup off: it disables this workflow and refuses its results.
+name: codeql
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 5 * * 2"  # weekly, picks up new queries without a code change
+  workflow_dispatch:
+
+concurrency:
+  # The newest run of a pull request replaces the older one; runs on main and weekly runs finish.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  codeql:
+    permissions:
+      contents: read
+      actions: read           # the action looks up its own workflow run
+      security-events: write  # upload the results to code scanning
+    uses: dsd-toolbox/.github/.github/workflows/codeql.yml@a4a42603ebba9510c044c59e8573cffab21839d8  # 2026-12-23, shared CodeQL steps
+    with:
+      languages: '["actions", "c-cpp", "javascript-typescript", "python", "rust"]'
+      # The findings of the first scan are open (Security tab); set this to true when they are settled.
+      fail-on-findings: false

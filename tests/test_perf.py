@@ -552,13 +552,6 @@ def test_a_stopped_worker_starts_no_queued_tool(tmp_path):
             os.kill(int(p.read_text()), 9)
 
 
-def test_the_windows_job_structure_has_the_size_windows_checks():
-    """SetInformationJobObject refuses any other length: 144 bytes on 64-bit Windows, 112 on 32-bit."""
-    import ctypes
-    info = parallel._job_limits()
-    assert ctypes.sizeof(info) == {8: 144, 4: 112}[ctypes.sizeof(ctypes.c_void_p)] and info.basic.flags == 0x2000
-
-
 @pytest.mark.serial
 @pytest.mark.skipif(sys.platform != "win32", reason="job objects are a Windows feature")
 def test_a_tool_ends_with_its_worker_on_windows(tmp_path):
@@ -602,6 +595,32 @@ def test_an_interrupt_while_a_tool_starts_ends_that_tool(monkeypatch):
         adapters.run_checked([sys.executable, "-c", "import time; time.sleep(120)"])
     monkeypatch.undo()
     assert started[0].poll() is not None and adapters.Stop.starting is False
+
+
+@pytest.mark.parametrize("refused", [None, "CreateJobObjectW", "SetInformationJobObject", "AssignProcessToJobObject"])
+def test_a_windows_worker_joins_a_job_that_ends_its_tools_with_it(monkeypatch, refused):
+    """The pool ends the other workers itself once one is gone, before ``_stop`` reaches their tools."""
+    import ctypes
+    calls = []
+
+    class Kernel32:
+        def __getattr__(self, name):
+            def call(*args):
+                calls.append(name)
+                if name == "SetInformationJobObject":
+                    job, kind, info, size = args
+                    # the size Windows expects, and the flag at its place (after two 64-bit times)
+                    assert (job, kind, size) == (77, 9, 144 if ctypes.sizeof(ctypes.c_void_p) == 8 else 112)
+                    assert ctypes.cast(info, ctypes.POINTER(ctypes.c_uint32))[4] == 0x2000
+                if name == "AssignProcessToJobObject":
+                    assert args == (77, 55)
+                return 0 if name == refused else {"CreateJobObjectW": 77, "GetCurrentProcess": 55}.get(name, 1)
+            return call
+
+    monkeypatch.setattr(parallel, "_JOB", None)
+    assert parallel._tie_children(Kernel32()) is (refused is None)
+    assert parallel._JOB == (77 if refused is None else None)  # kept open for the life of the worker
+    assert ("CloseHandle" in calls) == (refused in ("SetInformationJobObject", "AssignProcessToJobObject"))
 
 
 @pytest.mark.serial

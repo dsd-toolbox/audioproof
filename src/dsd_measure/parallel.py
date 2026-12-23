@@ -142,48 +142,54 @@ class _SeededChain(Chain):
         return self._lat[0]
 
 
-def _job_limits():
-    """The Windows structure JOBOBJECT_EXTENDED_LIMIT_INFORMATION with one limit set: kill on close."""
+_JOB = None  # the worker's job object (Windows); Windows closes it when the worker ends, however it ends
+
+
+def _tie_children(k32=None):
+    """Windows: every process this one starts from now on ends when this one ends.
+
+    The worker joins a job object of its own with "kill on close" set and holds the only handle to it. This also
+    covers a worker the process pool ends by itself: once one worker is gone it calls ``TerminateProcess`` on the
+    others, which gives them no chance to stop their tool. Returns False when Windows refuses."""
+    global _JOB
     import ctypes
-    size, dword = ctypes.c_size_t, ctypes.c_uint32
+    from ctypes import wintypes
 
-    class Basic(ctypes.Structure):
-        _fields_ = [("process_time", ctypes.c_int64), ("job_time", ctypes.c_int64), ("flags", dword),
-                    ("min_set", size), ("max_set", size), ("active", dword), ("affinity", size),
-                    ("priority", dword), ("scheduling", dword)]
+    class Basic(ctypes.Structure):  # JOBOBJECT_BASIC_LIMIT_INFORMATION
+        _fields_ = [("process_time", ctypes.c_int64), ("job_time", ctypes.c_int64), ("flags", ctypes.c_uint32),
+                    ("min_set", ctypes.c_size_t), ("max_set", ctypes.c_size_t), ("processes", ctypes.c_uint32),
+                    ("affinity", ctypes.c_size_t), ("priority", ctypes.c_uint32), ("scheduling", ctypes.c_uint32)]
 
-    class Extended(ctypes.Structure):
-        _fields_ = [("basic", Basic), ("io", ctypes.c_uint64 * 6), ("process_mem", size), ("job_mem", size),
-                    ("peak_process", size), ("peak_job", size)]
+    class Extended(ctypes.Structure):  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        _fields_ = [("basic", Basic), ("io", ctypes.c_uint64 * 6), ("memory", ctypes.c_size_t * 4)]
+
+    if k32 is None:
+        k32 = ctypes.WinDLL("kernel32")
+        k32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+        k32.CreateJobObjectW.restype = wintypes.HANDLE
+        k32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        k32.GetCurrentProcess.argtypes = []
+        k32.GetCurrentProcess.restype = wintypes.HANDLE
+        k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    job = k32.CreateJobObjectW(None, None)
+    if not job:
+        return False
     info = Extended()
     info.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-    return info
-
-
-def _tie_tools_to_this_process():  # pragma: no cover - Windows only
-    """Windows: put this worker into a job object that ends every process in it when the worker is gone.
-
-    ``taskkill /T`` in ``_stop`` is not enough: when the first worker ends, the pool itself ends the
-    others, and the tools of a worker that is gone can no longer be found from it.
-    The handle stays open on purpose; the system closes it with the process.
-    """
-    import ctypes
-    from ctypes import wintypes as w
-    k = ctypes.WinDLL("kernel32", use_last_error=True)
-    k.CreateJobObjectW.restype = k.GetCurrentProcess.restype = w.HANDLE
-    k.CreateJobObjectW.argtypes = [ctypes.c_void_p, w.LPCWSTR]
-    k.SetInformationJobObject.argtypes = [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD]
-    k.AssignProcessToJobObject.argtypes = [w.HANDLE, w.HANDLE]
-    info, job = _job_limits(), k.CreateJobObjectW(None, None)
-    if not (job and k.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
-            and k.AssignProcessToJobObject(job, k.GetCurrentProcess())):
-        raise ctypes.WinError(ctypes.get_last_error())
+    # 9: JobObjectExtendedLimitInformation
+    if not (k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
+            and k32.AssignProcessToJobObject(job, k32.GetCurrentProcess())):
+        k32.CloseHandle(job)
+        return False
+    _JOB = job
+    return True
 
 
 def _init_worker():
     from .adapters import Stop
     if cmdline.is_windows():
-        _tie_tools_to_this_process()
+        _tie_children()
     for s in (signal.SIGTERM, signal.SIGINT):  # so a running tool's process group is killed (adapters.run_checked)
         signal.signal(s, Stop.signal)
 
@@ -230,7 +236,8 @@ def _stop(ex, grace=5.0):
     """Stop the workers of ``ex`` now. SIGTERM first: a worker then kills the tool it is running
     and removes its work folder (``adapters.Stop``); whatever is still alive after ``grace`` seconds
     is killed. Windows has no SIGTERM: a worker ends at once there and cannot stop its tool, so the
-    whole process tree of each worker is ended instead (and see ``_tie_tools_to_this_process``)."""
+    whole process tree of each worker is ended instead (and ``_tie_children`` ends the tools of a
+    worker that the pool stops first)."""
     procs = list((getattr(ex, "_processes", None) or {}).values())
     ex.shutdown(wait=False, cancel_futures=True)
     for p in procs:

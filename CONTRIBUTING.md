@@ -16,7 +16,7 @@ PYTHON=.venv/bin/python make check
 ## Rules
 
 - Every metric has a known-answer test: a synthetic signal whose result you can state in advance.
-- A change that can alter a result bumps `REFERENCE_CHAIN_VERSION` and the changelog.
+- A change that can alter a result, on any processor, bumps `REFERENCE_CHAIN_VERSION` and the changelog.
 - Documentation follows the page layout of the existing pages: breadcrumb, one `#` title, a short lead, a See also list.
 - Tools whose source you may not read (for example proprietary or restricted decoders) are run as black boxes only; adapters never need their source.
 - Update the README and `docs/` in the same pull request.

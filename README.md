@@ -3,6 +3,7 @@
 # dsd-measure
 
 [![CI](https://github.com/dsd-toolbox/dsd-measure/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dsd-toolbox/dsd-measure/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/dsd-toolbox/dsd-measure/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/dsd-toolbox/dsd-measure/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/dsd-toolbox/dsd-measure/badge)](https://scorecard.dev/viewer/?uri=github.com/dsd-toolbox/dsd-measure)
 [![Release](https://img.shields.io/github/v/release/dsd-toolbox/dsd-measure)](https://github.com/dsd-toolbox/dsd-measure/releases/latest)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](pyproject.toml)
