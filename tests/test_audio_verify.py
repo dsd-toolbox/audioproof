@@ -18,6 +18,7 @@ from dsd_measure.flacio import read_flac
 
 GOOD = """
 import sys
+import numpy as np
 from dsd_measure.flacio import read_flac
 from dsd_measure.wavio import write_wav
 try:
