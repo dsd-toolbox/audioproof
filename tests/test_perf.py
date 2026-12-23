@@ -524,6 +524,105 @@ def test_stopping_the_workers_on_windows_ends_their_whole_process_tree(monkeypat
     assert calls == [["taskkill", "/F", "/T", "/PID", "4711"]]
 
 
+def _sleep_in_a_tool(folder, i):
+    from dsd_measure import adapters
+    adapters.run_checked([sys.executable, "-c", "import sys, time, pathlib, os\n"
+                          "pathlib.Path(sys.argv[1]).write_text(str(os.getpid()))\ntime.sleep(120)", str(Path(folder) / f"pid{i}")])
+
+
+@pytest.mark.serial
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows ends the whole process tree instead (test above)")
+def test_a_stopped_worker_starts_no_queued_tool(tmp_path):
+    """The pool gives an interrupted worker its next queued test; the tool of that test outlived the worker."""
+    import time
+    from concurrent.futures import ProcessPoolExecutor
+    ex = ProcessPoolExecutor(1, initializer=parallel._init_worker)
+    for i in range(3):
+        ex.submit(_sleep_in_a_tool, str(tmp_path), i)
+    end = time.time() + 60
+    while not (tmp_path / "pid0").exists() and time.time() < end:
+        time.sleep(0.05)
+    assert (tmp_path / "pid0").exists()
+    parallel._stop(ex, grace=20)
+    time.sleep(1)
+    try:
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["pid0"], "a queued tool was started after the stop"
+    finally:
+        for p in tmp_path.glob("pid[1-9]"):
+            os.kill(int(p.read_text()), 9)
+
+
+@pytest.mark.serial
+@pytest.mark.skipif(sys.platform != "win32", reason="job objects are a Windows feature")
+def test_a_tool_ends_with_its_worker_on_windows(tmp_path):
+    """However the worker ends: the pool ends the others as soon as one is gone, before ``_stop`` gets to them."""
+    import subprocess
+    import time
+    from concurrent.futures import ProcessPoolExecutor
+    ex = ProcessPoolExecutor(1, initializer=parallel._init_worker)
+    ex.submit(_sleep_in_a_tool, str(tmp_path), 0)
+    pid, end = tmp_path / "pid0", time.time() + 60
+    while not (pid.exists() and pid.read_text()) and time.time() < end:
+        time.sleep(0.05)
+
+    def runs():
+        r = subprocess.run(["tasklist", "/FI", f"PID eq {pid.read_text()}", "/NH"], capture_output=True, text=True)
+        return pid.read_text() in r.stdout.split()
+
+    assert runs()
+    for p in list(ex._processes.values()):
+        p.terminate()  # the worker alone, as the pool does it
+    end = time.time() + 20
+    while runs() and time.time() < end:
+        time.sleep(0.2)
+    assert not runs(), "the tool outlived its worker"
+    ex.shutdown(wait=False, cancel_futures=True)
+
+
+def test_an_interrupt_while_a_tool_starts_ends_that_tool(monkeypatch):
+    from dsd_measure import adapters
+    monkeypatch.setattr(adapters.Stop, "asked", False)
+    started, real = [], adapters.subprocess.Popen
+
+    def popen(*a, **k):
+        p = real(*a, **k)
+        started.append(p)
+        adapters.Stop.signal()  # the signal comes before run_checked holds the process
+        return p
+
+    monkeypatch.setattr(adapters.subprocess, "Popen", popen)
+    with pytest.raises(KeyboardInterrupt):
+        adapters.run_checked([sys.executable, "-c", "import time; time.sleep(120)"])
+    monkeypatch.undo()
+    assert started[0].poll() is not None and adapters.Stop.starting is False
+
+
+@pytest.mark.parametrize("refused", [None, "CreateJobObjectW", "SetInformationJobObject", "AssignProcessToJobObject"])
+def test_a_windows_worker_joins_a_job_that_ends_its_tools_with_it(monkeypatch, refused):
+    """The pool ends the other workers itself once one is gone, before ``_stop`` reaches their tools."""
+    import ctypes
+    calls = []
+
+    class Kernel32:
+        def __getattr__(self, name):
+            def call(*args):
+                calls.append(name)
+                if name == "SetInformationJobObject":
+                    job, kind, info, size = args
+                    # the size Windows expects, and the flag at its place (after two 64-bit times)
+                    assert (job, kind, size) == (77, 9, 144 if ctypes.sizeof(ctypes.c_void_p) == 8 else 112)
+                    assert ctypes.cast(info, ctypes.POINTER(ctypes.c_uint32))[4] == 0x2000
+                if name == "AssignProcessToJobObject":
+                    assert args == (77, 55)
+                return 0 if name == refused else {"CreateJobObjectW": 77, "GetCurrentProcess": 55}.get(name, 1)
+            return call
+
+    monkeypatch.setattr(parallel, "_JOB", None)
+    assert parallel._tie_children(Kernel32()) is (refused is None)
+    assert parallel._JOB == (77 if refused is None else None)  # kept open for the life of the worker
+    assert ("CloseHandle" in calls) == (refused in ("SetInformationJobObject", "AssignProcessToJobObject"))
+
+
 @pytest.mark.serial
 def test_interrupt_stops_the_workers_and_their_tools(tmp_path, monkeypatch):
     """Ctrl-C (or any error) in a parallel run: the tool a worker is running is killed and nothing is left."""

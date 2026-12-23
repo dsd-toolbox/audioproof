@@ -68,7 +68,7 @@ def _lab_ci():
 @pytest.mark.skipif(not (ROOT / LAB_DIR).is_dir(), reason="the lab tree is not in the public tree")
 def test_the_required_check_lets_only_the_rust_jobs_skip_and_only_without_a_rust_change():
     jobs = _lab_ci()
-    assert set(jobs["fast-ok"]["needs"]) >= {"changes", "lint", "test", "build", "fuzz", "workflows", "docs", "rust-lint", "rust-test"}
+    assert set(jobs["fast-ok"]["needs"]) >= {"changes", "lint", "test", "build", "fuzz-smoke", "workflows", "docs", "rust-lint", "rust-test"}
     script = jobs["fast-ok"]["steps"][0]["run"].split("<<'PY'\n")[1].rsplit("PY", 1)[0]
 
     def verdict(rust="false", **other):

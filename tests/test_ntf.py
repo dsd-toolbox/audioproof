@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from dsd_measure import conclusions, encode, floor
+from dsd_measure import REFERENCE_CHAIN_VERSION, conclusions, encode, floor
 
 ROOT = Path(__file__).resolve().parents[1]
 #: The set behind the published figures. A new set is a new reference: change this only with REFERENCE_CHAIN_VERSION.
@@ -17,7 +17,7 @@ SHA256 = "dd0de56a75496d0cc41b0edb715a3f351dc6ea290312f9e95c380e4680964413"
 
 def test_the_stored_set_is_the_published_one():
     raw = encode.NTF_FILE.read_bytes().replace(b"\r\n", b"\n")
-    assert hashlib.sha256(raw).hexdigest() == SHA256
+    assert (REFERENCE_CHAIN_VERSION, hashlib.sha256(raw).hexdigest()) == ("3", SHA256)
     assert SHA256[:16] in (ROOT / "docs" / "accuracy.md").read_text(encoding="utf-8")
 
 

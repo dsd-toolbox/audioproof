@@ -25,7 +25,7 @@ A maintainer builds the wheels with `scripts/build-wheel.sh` in a `manylinux_2_2
 
 ### Prebuilt wheels (macOS and Windows)
 
-`scripts/build-wheel.sh` also builds a macOS wheel (`macosx_11_0_arm64` or `macosx_10_13_x86_64`, by the Mac it runs on) and a Windows x64 wheel (`win_amd64`, in Git Bash with a MinGW-w64 `gcc`), and `scripts/check-wheel.sh` checks them the same way. The `wheels` workflow runs the Windows job by hand when the lab Windows runner is on; the public `wheels-macos` workflow builds and checks the macOS arm64 and x86-64 wheels on hosted runners, on a release tag and by hand, and keeps them as job artifacts. They are not yet published.
+`scripts/build-wheel.sh` also builds a macOS wheel (`macosx_11_0_arm64` or `macosx_10_13_x86_64`, by the Mac it runs on) and a Windows x64 wheel (`win_amd64`, in Git Bash with a MinGW-w64 `gcc`), and `scripts/check-wheel.sh` checks them the same way. The `wheels` workflow runs the Windows job by hand on demand; the public `wheels-macos` workflow builds and checks the macOS arm64 and x86-64 wheels on hosted runners, on a release tag and by hand, and keeps them as job artifacts. They are not yet published.
 
 ### macOS installer package
 
@@ -69,7 +69,7 @@ open report/ffmpeg/index.html
 
 ## Windows
 
-dsd-measure does not run natively on Windows yet; use WSL (the Windows Subsystem for Linux) with Ubuntu. This is written for Windows 11.
+dsd-measure does not have a published native Windows release yet; use WSL (the Windows Subsystem for Linux) with Ubuntu. (A native Windows x64 setup program exists in the repository; see [Windows setup program](#windows-setup-program).) This is written for Windows 11.
 
 Step 1: open the Start menu, type PowerShell, right-click Windows PowerShell, choose Run as administrator, and run:
 

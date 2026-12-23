@@ -13,8 +13,9 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Changed
 
-- The coefficients of the reference modulator are stored in the package, so every machine modulates with the same numbers. Each machine used to compute them, and on ARM the last bits came out differently: THD of the reference chain read about 2.5 dB higher there. The stored numbers are those of x86-64, behind every published figure, so nothing changes on x86-64.
+- The coefficients of the reference modulator are stored in the package, so every machine modulates with the same numbers. Each machine used to compute them, and on ARM the last bits came out differently: THD of the reference chain read about 2.5 dB higher there. The stored numbers are those of x86-64, behind every published figure, so nothing changes on x86-64. The reference chain version is 3, because ARM results differ from those of version 2.
 - The figures of the reference chain have a range: the last bits of the coefficients alone move its THD at DSD64 between -165.7 and -157.8 dB. Reports give the range, measure the "at the reference floor" mark from its less good end (more figures of very good decoders are marked now), and say when a converter cannot be told apart from the chain ([accuracy](docs/accuracy.md#the-last-bits-of-the-design)).
+- README and docs reviewed against the last 48 hours of changes: updated platform/installer status, added class C where omitted, aligned `check`/`compare` file-type docs with `verbs.py` (WAV, DSF and DFF; AIFF and FLAC are handled by `dr`), and updated `docs/design.md`, `docs/design/webui.md` and `docs/design/guided-front-end.md`.
 - Pull requests run the short checks: ruff, the fast tests on Python 3.11 and 3.14, the docs lint, a build of the C core and a one-minute reader fuzz. The full suite, sanitizers, platform wheels and ClusterFuzzLite run on the public main branch after merge, and nightly. [Continuous integration](docs/ci.md) says which check runs where, and where a new one goes.
 - Tone levels in `results.json` now use the same dBFS reference as noise, the rms of a full-scale sine (AES17): a -6.02 dBFS sine reads -6.02, where it read -9.03 before. This covers `fundamental_dbfs`, the multitone `tone_*_dbfs` and `residual_*_dbfs`, the J-Test `carrier_dbfs` and the linearity `measured_dbfs`; they are 3.01 dB higher than before, and an SNR from a tone level and a noise level now comes out right. Ratios (THD, THD+N, dynamic range, error figures) do not change. `metrics["analysis_version"]` is 3. The example results under `examples/` still show version 2 until they are regenerated (GitHub issue 16).
 
@@ -32,9 +33,11 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - `dsd-measure modcheck --source dsd64`: the two rows after a full-scale burst judge the device. The DSD64 burst file stayed saturated after the burst, so the dynamic range row failed for every device; the file now recovers after the burst ([a DSD source](docs/high-rates.md#a-dsd-source)).
 - Windows: `dsd-measure null`, `dsd-measure modcheck` and `audio-verify` start a converter named by its full path. Their command was split with the POSIX rules, which drop every backslash; they now use the same rules as `run` and `quick`.
 - `--plan` shows a command that has other braces than `{input}` and `{output}` (an `awk` program, for example) instead of stopping with an error.
-- Windows: stopping a parallel run (Ctrl-C, or an error) also ends the converters it had started. They ran on until they finished by themselves.
+- Linux and macOS: stopping a parallel run no longer leaves a converter running. A stopped worker began its next queued test, and the converter of that test ran on until it finished by itself.
+- Windows: stopping a parallel run (Ctrl-C, an error, or a worker process that crashes) also ends the converters it had started. They ran on until they finished by themselves.
 - The Windows setup program shows both licences, MIT and Apache-2.0.
 - `dsd-measure ui`: a second measurement no longer shows "Measurement finished." from the one before while it starts.
+- The macOS installer package always puts `dsd-measure.app` in Applications. When the Mac already had a copy of the app in another place, the installer could replace that copy instead and leave Applications without the app (#393).
 
 ## 0.1.4 - 2026-12-18
 
