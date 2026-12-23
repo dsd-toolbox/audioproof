@@ -136,7 +136,7 @@ def corpus_file(path):
 
 def _verify_stimuli(stim, only):
     listed = {}
-    for line in (ROOT / "stimuli.sha256").read_text().splitlines():
+    for line in (ROOT / "stimuli.sha256").read_text(encoding="utf-8").splitlines():
         if line and not line.startswith("#"):
             h, name = line.split(None, 1)
             listed[name.strip()] = h
@@ -175,7 +175,7 @@ def record(out, stimuli=None, only=()):
             np.savez(out / f"{fn}.npz", **arrs)
             man["corpus"][n] = {"file": f"{fn}.npz", "sha256_listed": True,
                                 "arrays": {k: CORPUS_CLASSES[k] for k in arrs}}
-    (out / "manifest.json").write_text(json.dumps(man, indent=1, sort_keys=True) + "\n")
+    (out / "manifest.json").write_text(json.dumps(man, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     return man
 
 
@@ -196,8 +196,8 @@ def _check(cls, ref, cand):
 
 def compare(oracle, cand):
     oracle, cand = Path(oracle), Path(cand)
-    mo = json.loads((oracle / "manifest.json").read_text())
-    mc = json.loads((cand / "manifest.json").read_text())
+    mo = json.loads((oracle / "manifest.json").read_text(encoding="utf-8"))
+    mc = json.loads((cand / "manifest.json").read_text(encoding="utf-8"))
     bad = []
     jobs = [(f"{st}.npz", f"{st}/{n}", v["class"]) for st, d in mo["stages"].items() for n, v in d.items()]
     for name, d in mo["corpus"].items():

@@ -110,5 +110,5 @@ def test_report_is_written_and_deterministic(tmp_path):
     write_device_report(tmp_path / "b", "t", r, meta)
     for f in ("index.html", "results.json", "results.csv", "plots/impulse.svg"):
         assert (tmp_path / "a" / f).read_bytes() == (tmp_path / "b" / f).read_bytes()
-    assert "Summary" in (tmp_path / "a" / "index.html").read_text()
-    assert json.loads((tmp_path / "a" / "results.json").read_text())["metrics"]["polarity"] == "normal"
+    assert "Summary" in (tmp_path / "a" / "index.html").read_text(encoding="utf-8")
+    assert json.loads((tmp_path / "a" / "results.json").read_text(encoding="utf-8"))["metrics"]["polarity"] == "normal"

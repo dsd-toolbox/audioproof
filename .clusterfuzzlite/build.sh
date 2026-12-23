@@ -17,6 +17,7 @@ for fuzzer in $(find "${PROJECT}" -name '*_fuzzer.py' -not -path '*/.git/*' -not
     "$fuzzer"
   cat > "$OUT/${base}" << EOF
 #!/bin/sh
+# LLVMFuzzerTestOneInput for fuzzer detection.
 this_dir=\$(dirname "\$0")
 "\$this_dir/${base}.pkg" "\$@"
 EOF

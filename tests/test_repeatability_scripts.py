@@ -69,7 +69,7 @@ def test_stats_refuses_an_ensemble_that_was_not_perturbed(tmp_path):
             d = tmp_path / f"{m}-{n}" / "dev"
             d.mkdir(parents=True)
             value = 1.0 if m == "fft" else 1.0 + n / 10
-            (d / "results.json").write_text(json.dumps({"metrics": {"a": {"b": value}}}))
+            (d / "results.json").write_text(json.dumps({"metrics": {"a": {"b": value}}}), encoding="utf-8")
     with pytest.raises(SystemExit, match="fft ensemble has 3 identical members"):
         stats.main(tmp_path)
 
@@ -79,12 +79,12 @@ def test_one_sh_works_from_any_directory_with_relative_paths(tmp_path):
     import subprocess
     (tmp_path / "out").mkdir()
     stub = tmp_path / "py.sh"  # no measurement runs: the stub records what it was given
-    stub.write_text('#!/bin/sh\necho "$DSD_MEASURE_CACHE_DIR|$1|$PWD" > "$4.args"\n')
+    stub.write_text('#!/bin/sh\necho "$DSD_MEASURE_CACHE_DIR|$1|$PWD" > "$4.args"\n', encoding="utf-8")
     stub.chmod(0o755)
     rel = os.path.relpath(SCRIPTS / "one.sh", tmp_path)
     r = subprocess.run(["sh", rel, "out", "./py.sh", "fft", "7"], cwd=tmp_path, capture_output=True, text=True)
     assert r.returncode == 0 and r.stdout.strip() == "fft 7: exit 0", (r.stdout, r.stderr)
-    cache, member, cwd = (tmp_path / "out" / "fft-7.args").read_text().strip().split("|")
+    cache, member, cwd = (tmp_path / "out" / "fft-7.args").read_text(encoding="utf-8").strip().split("|")
     assert os.path.isabs(cache) and cache.startswith(str((tmp_path / "out").resolve()))
     assert member == str(SCRIPTS / "member.py") and cwd == str((tmp_path / "out").resolve())
     assert not Path(cache).exists()  # removed at the end
@@ -114,7 +114,7 @@ def _ensemble(root, direct, fft):
         for n in range(1, count + 1):
             d = root / f"{m}-{n}" / "dev"
             d.mkdir(parents=True)
-            (d / "results.json").write_text(json.dumps({"metrics": {"a": {"b": n + (0.5 if m == "fft" else 0)}}}))
+            (d / "results.json").write_text(json.dumps({"metrics": {"a": {"b": n + (0.5 if m == "fft" else 0)}}}), encoding="utf-8")
 
 
 @pytest.mark.parametrize("direct,fft,message", [(3, 2, "differ in size: direct 3, fft 2"), (1, 1, "at least 2 members"),

@@ -27,7 +27,7 @@ def options_from(cfg):
 
 
 def load_suite(path):
-    cfg = tomllib.loads(Path(path).read_text())
+    cfg = tomllib.loads(Path(path).read_text(encoding="utf-8"))
     return cfg.get("device", []), cfg.get("null", {})
 
 

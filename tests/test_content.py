@@ -75,7 +75,7 @@ def test_cli_wav_and_json(tmp_path, capsys):
     assert main(["dr", str(p), "--json", str(out)]) == 0
     text = capsys.readouterr().out
     assert "DR " in text and "LUFS" in text
-    r = json.loads(out.read_text())
+    r = json.loads(out.read_text(encoding="utf-8"))
     assert r["dr"] == 0  # a steady sine has no dynamic range
     assert math.isclose(r["sample_peak_dbfs"], -12.0, abs_tol=0.1)
 
@@ -149,7 +149,7 @@ def test_album_folder(tmp_path, capsys):
         x = sine(db, 8)
         x[::FS] *= 0.5
         write_wav(tmp_path / name, np.vstack([x, x]), FS)
-    (tmp_path / "notes.txt").write_text("x")
+    (tmp_path / "notes.txt").write_text("x", encoding="utf-8")
     r = content.analyse_album(tmp_path)
     assert [t["file"] for t in r["tracks"]] == ["01.wav", "02.wav"]
     drs = [t["dr"] for t in r["tracks"]]
@@ -206,13 +206,13 @@ def test_cli_album_json_and_listing(tmp_path, monkeypatch, capsys):
     text = capsys.readouterr().out
     assert text.index("a.dff") < text.index("b.AIFF")  # sorted by name, any supported suffix
     assert "c.txt" not in text
-    r = json.loads(out.read_text())
+    r = json.loads(out.read_text(encoding="utf-8"))
     assert [t["file"] for t in r["tracks"]] == ["a.dff", "b.AIFF"]
     assert r["album_dr"] == 8 and r["tracks_with_dr"] == 2  # mean 7.5 rounds half up
 
 
 def test_cli_album_without_audio_is_a_user_error(tmp_path, capsys):
-    (tmp_path / "notes.txt").write_text("x")
+    (tmp_path / "notes.txt").write_text("x", encoding="utf-8")
     assert main(["dr", str(tmp_path)]) != 0
     assert "no WAV, AIFF, DSF or DFF files" in capsys.readouterr().err
 
@@ -253,7 +253,7 @@ def test_cli_dr_against(tmp_path, monkeypatch, capsys):
     out = tmp_path / "c.json"
     assert main(["dr", str(one), "--against", str(two), "--json", str(out)]) == 0
     assert "differs" in capsys.readouterr().out
-    assert json.loads(out.read_text())["pairs"][0]["dr_change"] == -6
+    assert json.loads(out.read_text(encoding="utf-8"))["pairs"][0]["dr_change"] == -6
     assert main(["dr", str(one / "t.wav"), "--against", str(two)]) != 0
 
 

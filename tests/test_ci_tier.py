@@ -41,7 +41,7 @@ def test_a_rename_from_code_into_docs_runs_the_code_jobs():
 def test_workflow_filter_matches_the_script():
     lab_ci = ROOT / LAB_DIR / "workflows" / "ci.yml"
     assert lab_ci.is_file(), "the lab tree exists but its ci.yml is missing: the guard must fail, not skip"
-    whole = lab_ci.read_text()
+    whole = lab_ci.read_text(encoding="utf-8")
     text = whole.split("\n  changes:\n")[1].split("\n  lint:\n")[0]
     assert paths._DOCS.pattern.replace("\\", "") in text.replace("\\", "")
     assert 'item.get("previous_filename")' in text

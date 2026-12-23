@@ -31,12 +31,12 @@ def run_ui(page, converter_label, profile="quick"):
 def cli_metrics(tmp_path, only, adapter_lines):
     """The same suite through the CLI's own path (``dsd-measure run``), for comparison."""
     suite = tmp_path / "suite.toml"
-    suite.write_text('[suite]\nprofile = "quick"\n\n[[device]]\n' + adapter_lines)
+    suite.write_text('[suite]\nprofile = "quick"\n\n[[device]]\n' + adapter_lines, encoding="utf-8")
     out = tmp_path / "cli-report"
     subprocess.run([sys.executable, "-m", "dsd_measure.cli", "run", str(suite), "-o", str(out), "--only", *only],
                    check=True, capture_output=True)
     (res,) = list(out.glob("*/results.json"))
-    return json.loads(res.read_text())["metrics"], res.parent.parent
+    return json.loads(res.read_text(encoding="utf-8"))["metrics"], res.parent.parent
 
 
 def ui_run_dirs(ui):
@@ -52,7 +52,7 @@ def test_run_quick_and_figures_equal_cli(page, ui, tmp_path):
 
     run_dir = ui_run_dirs(ui)[-1]
     (ui_res,) = list((run_dir / "report").glob("*/results.json"))
-    ui_metrics = json.loads(ui_res.read_text())["metrics"]
+    ui_metrics = json.loads(ui_res.read_text(encoding="utf-8"))["metrics"]
     cli, _ = cli_metrics(tmp_path, ["tone_15k", "polarity"],
                          'name = "reference decoder"\nadapter = "reference"\nclass = "A"\nout_rate = 44100\n')
     assert ui_metrics == cli  # same engine, same numbers, bit for bit
@@ -64,7 +64,7 @@ def test_report_page_shows_cli_summary_values(page, ui, tmp_path):
     page.wait_for_selector(DONE, timeout=120000)
     run_dir = ui_run_dirs(ui)[-1]
     (res,) = list((run_dir / "report").glob("*/results.json"))
-    pairs = summary_pairs(json.loads(res.read_text())["metrics"])
+    pairs = summary_pairs(json.loads(res.read_text(encoding="utf-8"))["metrics"])
     assert pairs
     shown = page.frame_locator("#report").locator("body").inner_text()
     for label, value in pairs[:5]:
@@ -181,7 +181,7 @@ def test_cancel_a_running_measurement(browser, slow_ui):
     page.wait_for_selector("#progress-text:has-text('Cancelled.')", timeout=15000)
     assert time.time() - t0 < 15
     assert page.locator("#run").is_enabled()
-    status = json.loads((sorted((slow_ui.data_dir / "runs").iterdir())[-1] / "status.json").read_text())
+    status = json.loads((sorted((slow_ui.data_dir / "runs").iterdir())[-1] / "status.json").read_text(encoding="utf-8"))
     assert status["status"] == "cancelled"
     ctx.close()
 
@@ -274,7 +274,7 @@ def fake_runs(ui, count, status="done", first=0):
         d.mkdir(parents=True)
         (d / "status.json").write_text(json.dumps({
             "id": rid, "status": status, "created": 1000 + i, "name": "", "converter": f"Old converter {i}",
-            "converter_id": "x", "kind": "converter", "profile": "quick", "version": "0", "device": None}))
+            "converter_id": "x", "kind": "converter", "profile": "quick", "version": "0", "device": None}), encoding="utf-8")
     return [ui.data_dir / "runs" / f"{i:032x}" for i in range(first, first + count)]
 
 
@@ -331,9 +331,9 @@ def test_full_saved_results_ask_before_anything_is_deleted(page, ui):
 
 def test_a_named_result_is_never_deleted_to_make_room(page, ui):
     dirs = fake_runs(ui, 11)  # ten unnamed (the limit) and one named
-    st = json.loads((dirs[0] / "status.json").read_text())
+    st = json.loads((dirs[0] / "status.json").read_text(encoding="utf-8"))
     st["name"] = "keep me"
-    (dirs[0] / "status.json").write_text(json.dumps(st))
+    (dirs[0] / "status.json").write_text(json.dumps(st), encoding="utf-8")
     page.reload()
     page.wait_for_selector("#converters input")
     page.select_option("#keep", "10")

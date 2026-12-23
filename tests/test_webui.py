@@ -304,7 +304,7 @@ def test_probe_dsf_outcomes():
 def test_extra_path_only_for_a_tool_outside_path(tmp_path):
     exe = tmp_path / "bin" / "ffmpeg"
     exe.parent.mkdir()
-    exe.write_text("#!/bin/sh\n")
+    exe.write_text("#!/bin/sh\n", encoding="utf-8")
     exe.chmod(0o755)
     conv = {"id": "ffmpeg", "path": str(exe)}
     assert converters.extra_path(conv, {"PATH": "/nonexistent"}).split(os.pathsep)[0] == str(exe.parent)
@@ -324,15 +324,17 @@ def test_suite_text_round_trips_through_toml():
 
 def test_converter_command_has_no_shell_and_keeps_paths_whole(tmp_path):
     """The engine splits the string into words and runs them without a shell: ``;`` and spaces in a path stay inside one word."""
-    import shlex
-
+    from dsd_measure import cmdline
     from dsd_measure.adapters import Cli
+
+    def join(words):  # the quoting of the running system, which the engine's split reads back
+        return " ".join(cmdline.quote(w) for w in words)
     marker = tmp_path / "pwned"
     out = tmp_path / "o.wav"
     prog = "/opt/my tools/python3"
-    cmd = shlex.join([prog, "-c", "import sys; open(sys.argv[1], 'w').write('x')", "{output}"])
-    assert shlex.split(cmd)[0] == prog  # a space in the program path is one word
-    a = Cli("t", shlex.join(["python3", "-c", "import sys; open(sys.argv[1], 'w').write('x')", "{output}"]))
+    cmd = join([prog, "-c", "import sys; open(sys.argv[1], 'w').write('x')", "{output}"])
+    assert cmdline.split(cmd)[0] == prog  # a space in the program path is one word
+    a = Cli("t", join([sys.executable, "-c", "import sys; open(sys.argv[1], 'w').write('x')", "{output}"]))
     a._run(tmp_path / f"in; touch {marker}", out)
     assert out.exists() and not marker.exists()
 
@@ -415,7 +417,7 @@ def test_analysis_of_one_short_file_via_api(srv, tmp_path):
     assert st == 202
     rid = json.loads(raw)["id"]
     r = wait(c, rid)
-    assert r["status"] == "done" and r["kind"] == "files"
+    assert r["status"] == "done" and r["kind"] == "files", r  # the run record names the cause if it failed
     a = json.loads(c.req("GET", f"/api/runs/{rid}/analysis")[1])
     assert a["files"][0]["name"] == "short.dsf" and a["files"][0]["dr"] is None
     assert any("not measured" in x["value"] for x in a["files"][0]["rows"])
@@ -463,11 +465,12 @@ def test_the_cookie_is_named_by_port_and_data_is_private(srv):
     assert srv.cookie_name == f"dsdm_{srv.server_address[1]}"
     import stat
     for d in (srv.data_dir, srv.uploads, srv.runs.runs_dir):
-        assert stat.S_IMODE(d.stat().st_mode) == 0o700
+        if sys.platform != "win32":  # Windows has no POSIX mode bits
+            assert stat.S_IMODE(d.stat().st_mode) == 0o700
 
 
 def test_stale_uploads_of_dead_servers_are_deleted_and_own_uploads_at_close(tmp_path):
-    (tmp_path / ".dsd-measure-ui").write_text("x")
+    (tmp_path / ".dsd-measure-ui").write_text("x", encoding="utf-8")
     (tmp_path / "uploads-99999999-abc").mkdir()
     (tmp_path / "uploads-99999999-abc" / "left-over.dsf").write_bytes(b"x" * 10)
     s = UiServer(tmp_path)
@@ -558,8 +561,9 @@ def test_session_expires_on_the_server_side(srv):
 def test_launch_page_holds_the_link_privately_and_goes_after_use(srv):
     import stat
     p = srv.launch_file
-    assert stat.S_IMODE(p.stat().st_mode) == 0o600
-    assert srv.launch_url in p.read_text()
+    if sys.platform != "win32":  # Windows has no POSIX mode bits
+        assert stat.S_IMODE(p.stat().st_mode) == 0o600
+    assert srv.launch_url in p.read_text(encoding="utf-8")
     assert Client(srv, cookie=False).req("GET", f"/?t={srv.token}")[0] == 303
     assert not p.exists()
 
@@ -575,9 +579,11 @@ def test_a_folder_with_other_files_is_not_taken_over(tmp_path):
     empty = tmp_path / "empty"
     empty.mkdir()
     s = UiServer(empty)  # an empty folder is fine, and is made private
-    assert (empty / ".dsd-measure-ui").exists() and oct(empty.stat().st_mode & 0o777) == "0o700"
+    assert (empty / ".dsd-measure-ui").exists()
+    if sys.platform != "win32":  # Windows has no POSIX mode bits
+        assert oct(empty.stat().st_mode & 0o777) == "0o700"
     s.close()
-    (tmp_path / "file").write_text("x")
+    (tmp_path / "file").write_text("x", encoding="utf-8")
     with pytest.raises(ValueError, match="not a folder"):
         UiServer(tmp_path / "file")
 
@@ -653,10 +659,10 @@ def _spawn_leader_with_stubborn_child(tmp_path):
     proc = subprocess.Popen([sys.executable, "-c", leader], start_new_session=True)
     import time
     for _ in range(100):
-        if pidfile.exists() and pidfile.read_text():
+        if pidfile.exists() and pidfile.read_text(encoding="utf-8"):
             break
         time.sleep(0.1)
-    return proc, int(pidfile.read_text())
+    return proc, int(pidfile.read_text(encoding="utf-8"))
 
 
 def _process_ended(pid):
@@ -672,7 +678,7 @@ def _process_ended(pid):
     except ProcessLookupError:
         return True
     try:
-        with open(f"/proc/{pid}/stat") as f:
+        with open(f"/proc/{pid}/stat", encoding="utf-8") as f:
             return f.read().rsplit(")", 1)[1].split()[0] == "Z"
     except FileNotFoundError:  # no /proc (macOS), or the process ended in between
         return _pid_missing(pid)
@@ -765,7 +771,7 @@ def test_old_runs_are_pruned(tmp_path):
         rid = f"{i:032x}"
         d = r.runs_dir / rid
         d.mkdir()
-        (d / "status.json").write_text(json.dumps({"id": rid, "status": "done", "created": 1000 + i}))
+        (d / "status.json").write_text(json.dumps({"id": rid, "status": "done", "created": 1000 + i}), encoding="utf-8")
         ids.append(rid)
     with r.lock:
         r._prune()
@@ -789,7 +795,7 @@ def test_plot_data_round_trip_draws_the_same_plots(tmp_path):
     from dsd_measure.report import device_plots, load_plot_data, plot_data
     from dsd_measure.run import run_suite
     suite = tmp_path / "s.toml"
-    suite.write_text('[suite]\nname = "t"\n[[device]]\nname = "d"\nadapter = "reference"\nclass = "A"\nout_rate = 44100\n')
+    suite.write_text('[suite]\nname = "t"\n[[device]]\nname = "d"\nadapter = "reference"\nclass = "A"\nout_rate = 44100\n', encoding="utf-8")
     run_suite(suite, tmp_path / "o", only=["frequency_response"], log=lambda *a, **k: None, jobs=1, cache=False)
     written = list((tmp_path / "o").glob("*/plot-data.json"))
     assert len(written) == 1  # the engine wrote it next to results.json
@@ -883,7 +889,7 @@ def _fake_run(r, i, name="", status="done", converter="Reference decoder (DSD to
     d = r.runs_dir / rid
     d.mkdir()
     (d / "status.json").write_text(json.dumps({"id": rid, "status": status, "created": 1000 + i, "name": name,
-                                               "converter": converter, "kind": "converter"}))
+                                               "converter": converter, "kind": "converter"}), encoding="utf-8")
     return rid
 
 
@@ -983,14 +989,14 @@ def test_run_again_refuses_what_cannot_be_repeated(srv):
     r = srv.runs
     c = Client(srv)
     rid = _fake_run(r, 1, converter="gone")
-    (r.runs_dir / rid / "spec.json").write_text(json.dumps({"kind": "converter", "profile": "quick", "devices": [], "only": []}))
-    st = json.loads((r.runs_dir / rid / "status.json").read_text())
+    (r.runs_dir / rid / "spec.json").write_text(json.dumps({"kind": "converter", "profile": "quick", "devices": [], "only": []}), encoding="utf-8")
+    st = json.loads((r.runs_dir / rid / "status.json").read_text(encoding="utf-8"))
     st["converter_id"] = "no-such-tool"
-    (r.runs_dir / rid / "status.json").write_text(json.dumps(st))
+    (r.runs_dir / rid / "status.json").write_text(json.dumps(st), encoding="utf-8")
     st, raw, _ = c.req("POST", f"/api/runs/{rid}/rerun")
     assert st == 400 and "no longer available" in json.loads(raw)["error"]
     fid = _fake_run(r, 2)
-    (r.runs_dir / fid / "spec.json").write_text(json.dumps({"kind": "files", "files": []}))
+    (r.runs_dir / fid / "spec.json").write_text(json.dumps({"kind": "files", "files": []}), encoding="utf-8")
     assert c.req("POST", f"/api/runs/{fid}/rerun")[0] == 400
 
 

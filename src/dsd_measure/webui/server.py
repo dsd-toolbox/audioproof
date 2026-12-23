@@ -319,8 +319,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, f.read_bytes(), "image/svg+xml") if f.exists() else self._err(404, "no plot")
         from .. import fileanalysis
         files = []
-        for i in range(len(json.loads((rd / "spec.json").read_text())["files"])):
-            res = json.loads((rd / f"file{i}.json").read_text())
+        for i in range(len(json.loads((rd / "spec.json").read_text(encoding="utf-8"))["files"])):
+            res = json.loads((rd / f"file{i}.json").read_text(encoding="utf-8"))
             files.append({"name": res["name"], "sha256": res["sha256"], "rows": fileanalysis.summary_rows(res),
                           "dr": res["dr"] and res["dr"]["dr"]})
         self._json(200, {"id": rid, "version": r["version"], "files": files,
@@ -370,7 +370,7 @@ class Handler(BaseHTTPRequestHandler):
             base, r = self._report_dir(rid)
             if not base:
                 return self._err(404, "no such run")
-            m = json.loads((base / r["device"] / "results.json").read_text())["metrics"]
+            m = json.loads((base / r["device"] / "results.json").read_text(encoding="utf-8"))["metrics"]
             out.append({"id": rid, "converter": r["converter"], "profile": r["profile"], "version": r["version"],
                         "rows": [{k: x[k] for k in ("section", "label", "value", "num", "better", "flag")}
                                  for x in summary_rows(m)]})
@@ -629,7 +629,7 @@ def prepare_data_dir(d):
         d.mkdir(mode=0o700, parents=True)
     if not (d / MARKER).exists():
         os.chmod(d, 0o700)  # only a folder created here or empty gets private permissions
-        (d / MARKER).write_text("dsd-measure ui data folder\n")
+        (d / MARKER).write_text("dsd-measure ui data folder\n", encoding="utf-8")
     for old in d.glob("uploads-*"):  # left by a server that is gone (killed), not by a live one
         try:
             pid = int(old.name.split("-")[1])
