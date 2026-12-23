@@ -14,12 +14,12 @@ def ext80(x):
     mant = int(x / 2.0 ** (e - 63))
     return struct.pack(">HQ", 16383 + e, mant)
 
-def aiff(ch=2, bits=16, frames=64, comp=None, little=False):
+def aiff(ch=2, bits=16, frames=64, comp=None, little=False, rate=None):
     w = (bits + 7) // 8
     raw = b"".join(
         (int(8000 * math.sin(i * 0.3)) & ((1 << 8 * w) - 1)).to_bytes(w, "little" if little else "big")
         for i in range(frames) for _ in range(ch))
-    comm = struct.pack(">hIh", ch, frames, bits) + ext80(48000.0)
+    comm = struct.pack(">hIh", ch, frames, bits) + (rate or ext80(48000.0))
     if comp:
         comm += comp + b"\x00\x00"
     ssnd = struct.pack(">II", 0, 0) + raw
@@ -68,3 +68,24 @@ put("dsd", "stereo.dsf", dsf())
 put("dsd", "mono.dsf", dsf(1))
 put("dsd", "stereo.dff", dff())
 put("dsd", "mono.dff", dff(1))
+
+# Regression inputs: headers that once made a reader panic, overflow or loop (tests/hostile_headers.rs has the same cases).
+def patched(data, at, value):
+    return data[:at] + value + data[at + len(value):]
+
+def dff_with_chunk(cid, size):
+    return b"FRM8" + struct.pack(">Q", 1000) + b"DSD " + cid + struct.pack(">Q", size) + bytes(64)
+
+U64_MAX = 2 ** 64 - 1
+hostile_aiff = {
+    "bad-rate-nan.aiff": aiff(1, 16, 4, rate=struct.pack(">HQ", 0x7000, 0)),
+    "bad-rate-inf.aiff": aiff(1, 16, 4, rate=struct.pack(">HQ", 0x7FFE, 1 << 63)),
+}
+for n, d in hostile_aiff.items():
+    put("aiff", n, d)
+    put("pcm", n, d)
+for cid in (b"PROP", b"DSD ", b"FVER"):
+    for label, size in {"max": U64_MAX, "max-11": U64_MAX - 11, "2p63": 1 << 63}.items():
+        put("dsd", f"bad-chunk-{cid.decode().strip().lower()}-{label}.dff", dff_with_chunk(cid, size))
+put("dsd", "bad-form-size.dff", patched(dff_with_chunk(b"FVER", 8), 4, struct.pack(">Q", U64_MAX)))
+put("dsd", "bad-samples.dsf", patched(dsf(), 64, struct.pack("<Q", U64_MAX)))
