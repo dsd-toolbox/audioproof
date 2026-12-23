@@ -324,15 +324,17 @@ def test_suite_text_round_trips_through_toml():
 
 def test_converter_command_has_no_shell_and_keeps_paths_whole(tmp_path):
     """The engine splits the string into words and runs them without a shell: ``;`` and spaces in a path stay inside one word."""
-    import shlex
-
+    from dsd_measure import cmdline
     from dsd_measure.adapters import Cli
+
+    def join(words):  # the quoting of the running system, which the engine's split reads back
+        return " ".join(cmdline.quote(w) for w in words)
     marker = tmp_path / "pwned"
     out = tmp_path / "o.wav"
     prog = "/opt/my tools/python3"
-    cmd = shlex.join([prog, "-c", "import sys; open(sys.argv[1], 'w').write('x')", "{output}"])
-    assert shlex.split(cmd)[0] == prog  # a space in the program path is one word
-    a = Cli("t", shlex.join(["python3", "-c", "import sys; open(sys.argv[1], 'w').write('x')", "{output}"]))
+    cmd = join([prog, "-c", "import sys; open(sys.argv[1], 'w').write('x')", "{output}"])
+    assert cmdline.split(cmd)[0] == prog  # a space in the program path is one word
+    a = Cli("t", join([sys.executable, "-c", "import sys; open(sys.argv[1], 'w').write('x')", "{output}"]))
     a._run(tmp_path / f"in; touch {marker}", out)
     assert out.exists() and not marker.exists()
 
@@ -415,7 +417,7 @@ def test_analysis_of_one_short_file_via_api(srv, tmp_path):
     assert st == 202
     rid = json.loads(raw)["id"]
     r = wait(c, rid)
-    assert r["status"] == "done" and r["kind"] == "files"
+    assert r["status"] == "done" and r["kind"] == "files", r  # the run record names the cause if it failed
     a = json.loads(c.req("GET", f"/api/runs/{rid}/analysis")[1])
     assert a["files"][0]["name"] == "short.dsf" and a["files"][0]["dr"] is None
     assert any("not measured" in x["value"] for x in a["files"][0]["rows"])
@@ -463,7 +465,8 @@ def test_the_cookie_is_named_by_port_and_data_is_private(srv):
     assert srv.cookie_name == f"dsdm_{srv.server_address[1]}"
     import stat
     for d in (srv.data_dir, srv.uploads, srv.runs.runs_dir):
-        assert stat.S_IMODE(d.stat().st_mode) == 0o700
+        if sys.platform != "win32":  # Windows has no POSIX mode bits
+            assert stat.S_IMODE(d.stat().st_mode) == 0o700
 
 
 def test_stale_uploads_of_dead_servers_are_deleted_and_own_uploads_at_close(tmp_path):
@@ -558,7 +561,8 @@ def test_session_expires_on_the_server_side(srv):
 def test_launch_page_holds_the_link_privately_and_goes_after_use(srv):
     import stat
     p = srv.launch_file
-    assert stat.S_IMODE(p.stat().st_mode) == 0o600
+    if sys.platform != "win32":  # Windows has no POSIX mode bits
+        assert stat.S_IMODE(p.stat().st_mode) == 0o600
     assert srv.launch_url in p.read_text()
     assert Client(srv, cookie=False).req("GET", f"/?t={srv.token}")[0] == 303
     assert not p.exists()
@@ -575,7 +579,9 @@ def test_a_folder_with_other_files_is_not_taken_over(tmp_path):
     empty = tmp_path / "empty"
     empty.mkdir()
     s = UiServer(empty)  # an empty folder is fine, and is made private
-    assert (empty / ".dsd-measure-ui").exists() and oct(empty.stat().st_mode & 0o777) == "0o700"
+    assert (empty / ".dsd-measure-ui").exists()
+    if sys.platform != "win32":  # Windows has no POSIX mode bits
+        assert oct(empty.stat().st_mode & 0o777) == "0o700"
     s.close()
     (tmp_path / "file").write_text("x")
     with pytest.raises(ValueError, match="not a folder"):
