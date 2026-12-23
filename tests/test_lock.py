@@ -1,4 +1,4 @@
-"""The dependency lock: pyproject pins, the shipped lock data, the report records and the install-route check."""
+"""The dependency lock: pyproject pins, the shipped lock data, the report records and the install-route check; the data files the Rust port copies."""
 
 import json
 import re
@@ -33,6 +33,18 @@ def test_shipped_lock_data_equals_the_lock():
     info, _ = lock_info()
     shipped = json.loads((ROOT / "src/dsd_measure/data/locked.json").read_text(encoding="utf-8"))
     assert shipped == info, "run: python3 scripts/lockinfo.py --write src/dsd_measure/data/locked.json"
+
+
+# Here and not in a file of its own: CI runs this file for a change of rust/ alone too ("Docs tests" in the lab's ci.yml).
+@pytest.mark.skipif(not (ROOT / "rust").is_dir(), reason="the Rust port is not in this tree")
+def test_data_files_of_the_rust_port_equal_the_python_ones():
+    copies = sorted((ROOT / "rust" / "crates").glob("*/data/*.json"))
+    assert {"chain_range.json", "multitone32.json"} <= {c.name for c in copies}
+    for copy in copies:
+        original = ROOT / "src/dsd_measure/data" / copy.name
+        assert original.is_file(), f"{copy.relative_to(ROOT)} has no original in src/dsd_measure/data"
+        same = copy.read_bytes() == original.read_bytes()
+        assert same, f"run: cp {original.relative_to(ROOT)} {copy.relative_to(ROOT)}"
 
 
 def test_every_wheel_of_the_numeric_packages_is_hashed():

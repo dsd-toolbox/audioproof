@@ -1,6 +1,6 @@
 // DEDUP: wav reader/writer: also in dsd2pcm's PCM writers and dsd-toolbox-app core engine/convert.rs; to be merged into one shared library after the audit.
 //! WAV writer: 16/24/32-bit integer and 32/64-bit float, any channel count.
-//! Reading is [`crate::pcm::PcmStream`] (dsd2pcm's streaming reader).
+//! Reading is [`crate::pcm::PcmStream`] (the header through dsd2pcm).
 
 use crate::error::{Error, Result};
 use std::path::Path;
