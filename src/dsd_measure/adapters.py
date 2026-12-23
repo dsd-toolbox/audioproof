@@ -101,17 +101,47 @@ def _kill_tree(p):
         pass
 
 
+class Stop:
+    """What a worker of a parallel run knows about being stopped (its signal handler is ``Stop.signal``).
+
+    The pool hands an interrupted worker its next queued test. A tool started there would outlive the
+    worker, which is killed soon after; so nothing starts once ``asked`` is set. While a tool is being
+    started there is no process to kill yet, so the interrupt waits until there is one.
+    """
+    asked = False
+    starting = False
+
+    @classmethod
+    def signal(cls, *_):
+        first, cls.asked = not cls.asked, True
+        if first and not cls.starting:  # a second signal must not break off the clean-up of the first
+            raise KeyboardInterrupt
+
+    @classmethod
+    def check(cls):
+        if cls.asked:
+            raise KeyboardInterrupt
+
+
 def run_checked(cmd, shell=False, timeout=3600):
     """Run a command in its own process group; keep the tool's error text in the exception.
 
     On a timeout, an error or Ctrl-C the whole group is killed, so a shell's children do not
     outlive the run.
     """
-    p = subprocess.Popen(cmd, shell=shell, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.PIPE, **cmdline.popen_flags())
+    Stop.check()
+    p = None
     try:
+        Stop.starting = True
+        p = subprocess.Popen(cmd, shell=shell, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.PIPE, **cmdline.popen_flags())
+        Stop.starting = False
+        Stop.check()
         _, err = p.communicate(timeout=timeout)
     except BaseException as e:  # TimeoutExpired, KeyboardInterrupt, anything else
+        Stop.starting = False
+        if p is None:  # the tool did not start
+            raise
         _kill_tree(p)
         p.communicate()
         if isinstance(e, subprocess.TimeoutExpired):
