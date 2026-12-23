@@ -20,10 +20,13 @@ The short set is meant to finish in about 10 minutes. A later push to the same p
 | Fast tests | pytest, not the tests marked `slow`, on Python 3.11 and 3.14, two shards each |
 | Reader fuzz | `scripts/fuzz_readers.py` for 60 seconds |
 | Rust port | only when `rust/` changes: format, clippy, documentation, licences and advisories; the tests in a release build |
+| Rust reader fuzz | only when a file reader of the port, its manifest or `rust/fuzz/` changes: the AIFF, PCM and DSD targets for 60 seconds each. It is not part of the required check |
 
 The Rust tests compare with recorded results of the Python tool. A nightly job (`rust-oracle`) measures the quick profile again with the Python tool as it is that day, four runs per class (eight for a release), and holds the port against those. A figure that moved opens an issue that names it. The job also runs on a pull request that changes its own files.
 
 Python 3.11 is the oldest version the package claims and 3.14 is the newest the pull-request image carries. The two run at the same time. The fast tests are about 11 of the full suite's 17 minutes on a quiet machine, so each shard is about half of that.
+
+The Rust reader fuzz does not hold a merge. It searches at random, so it can find an old fault that the pull request did not cause. Read a red run before the merge: fix a fault the change caused, and open an issue for an older one.
 
 Inside a shard, `scripts/pytest_shard.py` runs the tests in two passes. The first runs every test not marked `serial` or `slow` on pytest-xdist workers, as many as the job has CPUs (its cgroup limit and affinity mask, at most 4; one CPU or no pytest-xdist means one process; `DSD_TEST_WORKERS` overrides). The second runs the tests marked `serial` (the parallel-equals-serial and interrupt tests, which time and fork) and the `slow` ones alone in one process, as before, so nothing is loosened. The same tests are collected and run; `tests/test_ci_tier.py` checks the split. Files are packed into shards by the seconds in `tests/durations.json`; `python3 scripts/pytest_shard.py --record LOG` rewrites it from a `pytest --durations=0` log, and a file with no entry counts by its size.
 
