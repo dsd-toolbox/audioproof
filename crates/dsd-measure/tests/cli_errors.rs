@@ -184,7 +184,7 @@ fn unreadable_input_is_an_error_not_a_panic() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// Run a suite of reference devices with these names; `--only none` names no test, so nothing is measured.
+/// Run a suite of reference devices with these names; `rate_null` is for class C alone, so nothing is measured.
 fn run_suite(dir: &Path, names: &[&str]) -> (Option<i32>, String) {
     let suite = dir.join("suite.toml");
     let text: String = names
@@ -194,7 +194,7 @@ fn run_suite(dir: &Path, names: &[&str]) -> (Option<i32>, String) {
     std::fs::write(&suite, text).unwrap();
     let (suite, out) = (suite.to_str().unwrap(), dir.join("out"));
     let out = out.to_str().unwrap();
-    run(&["run", suite, "--only", "none", "--out", out])
+    run(&["run", suite, "--only", "rate_null", "--out", out])
 }
 
 fn entries(dir: &Path) -> Vec<String> {
