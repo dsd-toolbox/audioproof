@@ -12,6 +12,7 @@ This is a *reference*, not a product: it is meant to be stable and reproducible.
 """
 
 import ctypes
+import json
 import os
 import stat
 import subprocess
@@ -44,11 +45,32 @@ def _legendre_zeros(order, fs, band):
     return np.array(zeros)
 
 
+NTF_FILE = Path(__file__).with_name("data") / "ntf.json"
+
+
+@lru_cache(maxsize=1)
+def _stored_ntfs():
+    d = json.loads(NTF_FILE.read_text(encoding="utf-8"))["designs"]
+    return {(e["order"], e["hinf"], e["fs"]): tuple(np.array([float.fromhex(v) for v in e[k]]) for k in "ba") for e in d}
+
+
 @lru_cache(maxsize=64)
 def design_ntf(order=5, hinf=1.3, fs=DSD_BASE, band=20000.0):
-    """Return (b, a), the monic NTF polynomials in z^-1 with max out-of-band gain ``hinf``.
+    """Return (b, a), the monic NTF polynomials in z^-1 with max out-of-band gain ``hinf`` (read-only).
 
-    The pair is kept between calls (the bisection costs 60 filter evaluations) and is read-only.
+    The designs of ``LADDERS`` come from ``data/ntf.json``. The last bits of a computed design depend on the processor,
+    and the chain's THD moves by several dB with them (docs/accuracy.md, "The last bits of the design"), so every
+    machine uses the same stored numbers. Any other design is computed here.
+    """
+    stored = _stored_ntfs().get((order, hinf, fs)) if band == 20000.0 else None
+    b, a = stored or compute_ntf(order, hinf, fs, band)
+    b.setflags(write=False)
+    a.setflags(write=False)
+    return b, a
+
+
+def compute_ntf(order=5, hinf=1.3, fs=DSD_BASE, band=20000.0):
+    """Design an NTF on this machine: the arithmetic behind ``design_ntf``.
 
     Zeros: Legendre positions inside the audio band; poles: a Butterworth high-pass whose corner
     is bisected until the largest NTF gain is ``hinf`` (Lee's rule, sec. 4.4.1 of the same book).
@@ -72,10 +94,7 @@ def design_ntf(order=5, hinf=1.3, fs=DSD_BASE, band=20000.0):
             hi = mid
         else:
             lo = mid
-    b, a = make(lo)
-    b.setflags(write=False)
-    a.setflags(write=False)
-    return b, a
+    return make(lo)
 
 
 #: Stability guard: noise transfer functions to try, best first, per DSD rate (as a multiple of
@@ -197,6 +216,9 @@ def _build_lib(cache=None):
 @lru_cache(maxsize=1)
 def _lib():
     lib = ctypes.CDLL(str(_build_lib()))
+    dp = ctypes.POINTER(ctypes.c_double)
+    lib.dsm_run.argtypes = [dp, ctypes.POINTER(ctypes.c_byte), ctypes.c_size_t, dp, dp, ctypes.c_int,
+                            dp, dp, ctypes.c_double, dp]
     lib.dsm_run.restype = ctypes.c_int
     return lib
 
@@ -215,8 +237,12 @@ def _modulate(u, b, a, limit=OVERLOAD_LIMIT, use_c=True, state=None, wmax0=0.0, 
     ebuf, sbuf = state if state is not None else (np.zeros(order), np.zeros(order))
     if use_c:
         u = np.ascontiguousarray(u, dtype=np.float64)
-        bb = np.ascontiguousarray(b)
-        aa = np.ascontiguousarray(a)
+        bb = np.ascontiguousarray(b, dtype=np.float64)
+        aa = np.ascontiguousarray(a, dtype=np.float64)
+        for name, arr, dt, size in (("v", v, np.int8, n), ("ebuf", ebuf, np.float64, order),
+                                    ("sbuf", sbuf, np.float64, order)):
+            if arr.dtype != dt or arr.ndim != 1 or len(arr) < size or not arr.flags.c_contiguous:
+                raise ValueError(f"{name} must be a contiguous {np.dtype(dt)} array of at least {size} elements")
         dp = ctypes.POINTER(ctypes.c_double)
         wmax = ctypes.c_double(wmax0)
         over = _lib().dsm_run(

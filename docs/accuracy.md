@@ -251,9 +251,42 @@ It was measured on the quick suite of the reference chain (DSD64, class A at 44.
 | Reference floor, THD+N of the chain | -146.9 dB | 0.11 | 0.5 |
 | Reference floor, decoder alone | -280.9 dB | 0 | 0 |
 
+These figures are for one set of coefficients. The range over other last bits is wider; see [the last bits of the design](#the-last-bits-of-the-design).
+
 "Allowed between two runs" is three standard deviations of a difference (3 x 1.414 x the larger standard deviation of the two interpolators below), rounded up; the [release gate](options.md#release-gate) uses these values. The figures of the reference chain are the worst case, because they are all noise: a converter that is clear of the floor repeats better. A decoder (class A) that is deterministic gets the identical bitstream in both runs, so its own figures repeat exactly; the spread then matters only between versions of dsd-measure. The multitone range and the alias image are read from single bins, which is why they spread most. The decoder alone has no modulator in front of it and reads the same in every run.
 
 The multitone range of the 0.1.1 reference chain was published as 150.7 dB. With 12 seeds the same 0.1.1 chain reads 151.0 to 153.7 dB (mean 152.4 dB): 150.7 dB was one draw from the low end, and a tolerance of 1 dB around it was narrower than the figure repeats.
+
+### The last bits of the design
+
+The ensemble above changes only the input. There is a second cause of spread, and it is larger: the last bits of the modulator's coefficients. The noise transfer function of the reference modulator is a ratio of two polynomials. The zeros of its numerator lie close together, so a rounding error in one coefficient moves them noticeably, and the distortion of the chain with them.
+
+**Until 0.1.4 every machine computed the coefficients itself.** Machines did not agree on them. On x86-64 and on aarch64 the complex dot product behind `numpy.poly` adds its terms in another order. For the design used at 0 dB SACD at DSD64 that changes one numerator coefficient by 2 units in the last place, and THD reads -161.3 to -161.9 dB instead of -163.4 to -164.2 dB. (Compared bit by bit with NumPy 2.5.5 and SciPy 1.18.1; the aarch64 side was computed under emulation and agrees with the -161.3 dB that an ARM board had read.) On x86-64 without AVX2 and FMA only the denominator changes, and no figure moves.
+
+**Since 0.1.5 the coefficients are stored** in `src/dsd_measure/data/ntf.json` and every machine uses them. They are the numbers that x86-64 computes with the NumPy and SciPy versions of `requirements.lock`, written once by `scripts/make-ntf.py`. They were taken because every published figure was made with them, not for their results. On most rows of the table below they do read better than the middle of the range, so the range is the honest statement. The SHA-256 of the file starts with `dd0de56a75496d0c`, and a test holds it.
+
+**The reference chain version is 3 since then.** Reports name it. Storing the coefficients moves no figure on x86-64. On ARM it does: do not compare a version 2 result made on ARM with a version 3 result by a figure near the reference floor.
+
+**Storing the numbers hides the sensitivity; it does not remove it.** To show it, every coefficient but the leading 1 was moved by -2 to +2 units in the last place, 32 times per rate (`scripts/chain-range.py`; 33 runs with the stored set):
+
+| Figure (dB) | DSD64, stored set | DSD64, range | DSD128, stored set | DSD128, range | DSD256, stored set | DSD256, range |
+|---|---:|---:|---:|---:|---:|---:|
+| THD | -164.3 | -165.7 to -157.8 | -184.2 | -184.6 to -178.8 | -195.8 | -197.2 to -180.4 |
+| THD+N | -147.1 | -147.1 to -144.6 | -175.9 | -175.9 to -171.4 | -177.8 | -178.1 to -173.6 |
+| Noise, A-weighted (dBFS) | -162.4 | -162.5 to -159.3 | -184.8 | -185.0 to -183.6 | -184.1 | -184.3 to -183.6 |
+| Dynamic range, A-weighted | 151.7 | 148.6 to 151.7 | 177.1 | 172.5 to 177.1 | 178.2 | 171.8 to 178.4 |
+| IMD SMPTE | -145.2 | -151.0 to -139.9 | -180.0 | -180.1 to -169.4 | -183.1 | -183.8 to -171.3 |
+| IMD CCIF | -134.1 | -136.1 to -132.4 | -163.7 | -165.5 to -163.3 | -196.5 | -197.0 to -179.6 |
+| Multitone distortion-free range | 153.0 | 150.8 to 154.7 | 184.4 | 181.9 to 184.7 | 192.7 | 186.1 to 192.8 |
+
+The range says what the last bits can do, not what two given machines differ by. The rates above DSD256 are not measured. `results.json` carries the range as `reference_floor.chain_range`.
+
+**How a report uses it.** A DSD to PCM converter is fed by this modulator, so:
+
+- A figure within 6 dB of the less good end of the range is marked as at the reference floor. Before 0.1.5 the distance was taken from the chain's own figure of that run.
+- When a converter's SINAD, THD, dynamic range or noise lies inside the range or beyond it, the report says that the tool cannot tell the converter from the chain there. Do not rank converters by such a figure.
+
+A modulator (class B) is read by the decoder alone, so none of this applies to its figures.
 
 ### The FFT interpolator of 0.1.3
 
