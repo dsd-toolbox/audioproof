@@ -114,3 +114,8 @@ fn class_a() {
 fn class_b() {
     compare("B", &ReferenceDevice::new(2822400));
 }
+
+#[test]
+fn class_c() {
+    compare("C", &ReferenceDevice::new_class_c(2822400, 11289600));
+}

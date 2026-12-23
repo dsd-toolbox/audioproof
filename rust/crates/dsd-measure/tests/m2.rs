@@ -293,11 +293,54 @@ fn dsd_files() {
     );
 }
 
+/// The designs in use are the Python tool's stored numbers, bit for bit, at every rate of the ladders.
+#[test]
+fn stored_ntf_is_pythons() {
+    let set: serde_json::Value = serde_json::from_str(include_str!("../data/ntf.json")).unwrap();
+    let designs = set["designs"].as_array().unwrap();
+    assert_eq!(designs.len(), 44);
+    let hex = |x: f64| {
+        let bits = x.to_bits();
+        let exp = ((bits >> 52) & 0x7ff) as i64 - 1023;
+        let sign = if x < 0.0 { "-" } else { "" };
+        format!("{sign}0x1.{:013x}p{exp:+}", bits & ((1 << 52) - 1))
+    };
+    for d in designs {
+        let (b, a) = design_ntf(
+            d["order"].as_u64().unwrap() as usize,
+            d["hinf"].as_f64().unwrap(),
+            d["fs"].as_f64().unwrap(),
+            20000.0,
+        );
+        for (got, want) in [(&b, &d["b"]), (&a, &d["a"])] {
+            let got: Vec<String> = got.iter().map(|&x| hex(x)).collect();
+            assert_eq!(serde_json::json!(got), *want);
+        }
+    }
+}
+
+/// The data files are copies, so that the crate can be packaged alone: hold them equal to the Python tool's.
+#[test]
+fn shared_data_files_equal_the_python_tools() {
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let python = here.join("../../../src/dsd_measure/data");
+    if !python.is_dir() {
+        return; // the crate on its own
+    }
+    for f in ["ntf.json", "chain_range.json", "multitone32.json"] {
+        let (ours, theirs) = (here.join("data").join(f), python.join(f));
+        assert!(
+            std::fs::read(&ours).unwrap() == std::fs::read(&theirs).unwrap(),
+            "{f} differs from the Python tool's"
+        );
+    }
+}
+
 #[test]
 fn ntf_design() {
     let v = Vectors::load("m2");
     for c in v.of("design_ntf") {
-        let (b, a) = design_ntf(u(c, "order"), f(c, "hinf"), f(c, "rate"), 20000.0);
+        let (b, a) = compute_ntf(u(c, "order"), f(c, "hinf"), f(c, "rate"), 20000.0);
         check(
             &format!("ntf b {}", c["args"]["order"]),
             &b,

@@ -564,7 +564,16 @@ fn compute_floor(dsd_rate: u32, in_rate: u32, ctl: &dyn Control) -> Result<Value
         "meets_target".into(),
         json!(g(&Value::Object(ch), "thdn_db") <= TARGET_DB),
     );
+    out.insert("chain_range".into(), chain_range(dsd_rate));
     Ok(Value::Object(out))
+}
+
+/// `{figure: [lowest, highest]}` of the chain when only the last bits of the modulator's coefficients change, as the
+/// Python tool measured it (`data/chain_range.json`); null at a rate that was not measured.
+pub fn chain_range(dsd_rate: u32) -> Value {
+    let all: Value =
+        serde_json::from_str(include_str!("../data/chain_range.json")).expect("chain_range.json");
+    all["rates"][dsd_rate.to_string()].clone()
 }
 
 /// The floor that limits a device of this class.

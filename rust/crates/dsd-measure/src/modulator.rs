@@ -3,8 +3,8 @@
 //!
 //! * [`dsm_run`] is the C loop, operation for operation, without fused multiply-add: given the
 //!   same input, coefficients and state it writes the same bits and counters (bit-identical).
-//! * [`design_ntf`] reproduces the noise transfer function design (Legendre zeros, Butterworth
-//!   poles bisected to a gain): within a few ulp of numpy/scipy, see `tests/m2.rs`.
+//! * [`design_ntf`] takes the stored coefficients of the Python tool; [`compute_ntf`] reproduces their design
+//!   (Legendre zeros, Butterworth poles bisected to a gain) within a few ulp of numpy/scipy, see `tests/m2.rs`.
 //! * The interpolation chain runs in pieces ([`Upsampler`]); memory is a few pieces whatever the
 //!   signal length. The FFT convolutions differ from scipy's in the last bits, so a whole
 //!   [`encode`] agrees with the Python stream in distribution but not bit for bit (the loop is
@@ -18,7 +18,9 @@ use dsd_signal::fir::firwin_lowpass;
 use dsd_signal::iir::{butter_zpk, freqz, Btype};
 use dsd_signal::window::Window;
 use dsd_signal::Complex64;
+use std::collections::HashMap;
 use std::f64::consts::PI;
+use std::sync::OnceLock;
 
 pub const DSD_BASE: u32 = 44100 * 64;
 /// Overload limit on the quantiser input.
@@ -41,8 +43,65 @@ fn legendre_zeros(order: usize, fs: f64, band: f64) -> Vec<Complex64> {
     zeros
 }
 
+/// `(b, a)` of one design.
+type Ntf = (Vec<f64>, Vec<f64>);
+
+/// The stored designs, the same file as the Python tool's (`src/dsd_measure/data/ntf.json`): exact numbers as
+/// C hexadecimal floats, keyed by (order, bits of the gain, rate).
+fn stored_ntfs() -> &'static HashMap<(usize, u64, u64), Ntf> {
+    static SET: OnceLock<HashMap<(usize, u64, u64), Ntf>> = OnceLock::new();
+    SET.get_or_init(|| {
+        let v: serde_json::Value =
+            serde_json::from_str(include_str!("../data/ntf.json")).expect("ntf.json");
+        let poly = |e: &serde_json::Value, k: &str| -> Vec<f64> {
+            let c = e[k].as_array().expect("coefficients");
+            c.iter()
+                .map(|h| hex_f64(h.as_str().expect("hex")))
+                .collect()
+        };
+        v["designs"]
+            .as_array()
+            .expect("designs")
+            .iter()
+            .map(|e| {
+                let key = (
+                    e["order"].as_u64().unwrap() as usize,
+                    e["hinf"].as_f64().unwrap().to_bits(),
+                    e["fs"].as_u64().unwrap(),
+                );
+                (key, (poly(e, "b"), poly(e, "a")))
+            })
+            .collect()
+    })
+}
+
+/// A C hexadecimal float as Python writes a normal number: `-0x1.ffc3613330f37p+2`.
+fn hex_f64(s: &str) -> f64 {
+    let (neg, s) = s.strip_prefix('-').map_or((false, s), |r| (true, r));
+    let (mant, exp) = s
+        .strip_prefix("0x1.")
+        .and_then(|r| r.split_once('p'))
+        .expect("a normal hexadecimal float");
+    let frac = u64::from_str_radix(&format!("{mant:0<13}"), 16).expect("mantissa");
+    let exp: i64 = exp.parse().expect("exponent");
+    f64::from_bits((u64::from(neg) << 63) | (((exp + 1023) as u64) << 52) | frac)
+}
+
 /// The monic NTF polynomials `(b, a)` in z^-1 with maximum out-of-band gain `hinf`.
+///
+/// The designs the modulator uses are stored, so that every machine and the Python tool modulate with the same
+/// numbers: the chain's distortion moves by several dB with the last bits of `b`. Any other design is computed.
 pub fn design_ntf(order: usize, hinf: f64, fs: f64, band: f64) -> (Vec<f64>, Vec<f64>) {
+    if band == 20000.0 && fs.fract() == 0.0 {
+        if let Some(d) = stored_ntfs().get(&(order, hinf.to_bits(), fs as u64)) {
+            return d.clone();
+        }
+    }
+    compute_ntf(order, hinf, fs, band)
+}
+
+/// The arithmetic behind [`design_ntf`].
+pub fn compute_ntf(order: usize, hinf: f64, fs: f64, band: f64) -> (Vec<f64>, Vec<f64>) {
     let b = poly_real(&legendre_zeros(order, fs, band));
     let make = |wn: f64| poly_real(&butter_zpk(order, wn, Btype::High).p);
     let gain = |wn: f64| {
