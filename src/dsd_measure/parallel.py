@@ -19,10 +19,11 @@ one worker, in order.
 import multiprocessing as mp
 import os
 import signal
+import subprocess
 import time
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 
-from . import stimcache
+from . import cmdline, stimcache
 from .measure import Chain, finish_result, measure_device
 
 #: Tests that use the device delay (``Chain.latency``).
@@ -189,12 +190,16 @@ def _tests(spec, state, profile, in_rate, names, lat):
 def _stop(ex, grace=5.0):
     """Stop the workers of ``ex`` now. SIGTERM first: a worker then kills the tool it is running
     and removes its work folder (``_terminate``); whatever is still alive after ``grace`` seconds
-    is killed."""
+    is killed. Windows has no SIGTERM: a worker ends at once there and cannot stop its tool, so the
+    whole process tree of each worker is ended instead."""
     procs = list((getattr(ex, "_processes", None) or {}).values())
     ex.shutdown(wait=False, cancel_futures=True)
     for p in procs:
         if p.is_alive():
-            p.terminate()
+            if cmdline.is_windows():
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True, check=False)
+            else:
+                p.terminate()
     end = time.time() + grace
     for p in procs:
         p.join(max(0.0, end - time.time()))
