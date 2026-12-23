@@ -195,6 +195,8 @@ With `--source dsd64` the modulator is fed DSD64 files: the same signals, encode
 
 What this means for a rate converter: in 20 Hz to 20 kHz the source is the reference modulator at DSD64, whose own floor is in every report of the kit, so the limits there move by what that floor adds; above 20 kHz the limit is in effect "no more than the source's own noise plus 0.5 dB", which a converter that passes the source's ultrasonic noise meets and one that adds to it does not.
 
+The burst file is made in three parts. The reference modulator has no overload protection, so one run over the whole signal would stay saturated to the end of the file, and the two rows after the burst would judge the source. The parts before, in and after the burst are encoded apart, each from a modulator at rest: the file saturates during the burst and is clean after it, so what the two rows find is the device's (`test_the_burst_rows_judge_the_device_and_not_the_dsd64_source`). With `--stimuli` this file is `overload_restart.dsf`; an `overload.dsf` kept from 0.1.4 or older is not used.
+
 ## The meter's own floor
 
 <!-- docs-run: skip="minutes at DSD1024; the slow tests run it at DSD512" -->

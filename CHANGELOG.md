@@ -19,6 +19,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Fixed
 
+- `dsd-measure modcheck --source dsd64`: the two rows after a full-scale burst judge the device. The DSD64 burst file stayed saturated after the burst, so the dynamic range row failed for every device; the file now recovers after the burst ([a DSD source](docs/high-rates.md#a-dsd-source)).
 - Windows: `dsd-measure null`, `dsd-measure modcheck` and `audio-verify` start a converter named by its full path. Their command was split with the POSIX rules, which drop every backslash; they now use the same rules as `run` and `quick`.
 - Windows: `audio-verify` counts a decoder that ends with a Windows error status (an access violation, for example) as a crash. On damaged input it was counted as a plain refusal, so a crashing decoder could pass.
 - `--plan` shows a command that has other braces than `{input}` and `{output}` (an `awk` program, for example) instead of stopping with an error.
