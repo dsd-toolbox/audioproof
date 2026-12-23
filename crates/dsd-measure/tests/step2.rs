@@ -396,3 +396,34 @@ fn no_test_passes_the_device_by() {
         assert_eq!(silent, class == DeviceClass::A, "{class:?}: {}", r["notes"]);
     }
 }
+
+/// Tests that run side by side give the figures of a run one after the other, bit by bit.
+#[test]
+fn the_number_of_jobs_changes_no_figure() {
+    use dsd_measure::measure::measure_device_jobs;
+    for dev in [
+        ReferenceDevice::new_class_a(2822400, 44100),
+        ReferenceDevice::new(2822400),
+    ] {
+        let run = |jobs: usize| {
+            let r = measure_device_jobs(&dev, "tiny", 44100, None, jobs, &NoControl).unwrap();
+            assert!(
+                r["errors"].as_array().unwrap().is_empty(),
+                "{}",
+                r["not_run"]
+            );
+            r
+        };
+        let (one, four) = (run(1), run(4));
+        for part in [
+            "metrics",
+            "plots",
+            "notes",
+            "not_run",
+            "reference_chain_ntf",
+        ] {
+            assert!(one[part] == four[part], "{part} differs with 4 jobs");
+        }
+        assert!(one["metrics"].as_object().unwrap().len() > 15);
+    }
+}

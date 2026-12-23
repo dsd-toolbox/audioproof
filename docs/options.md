@@ -21,6 +21,8 @@ Every command of the program. `dsd-measure COMMAND --help` lists the options of 
 | `stimulus` | writes a sine through the reference modulator |
 | `versions` | prints versions |
 
+`quick`, `run` and `measure` do several tests at a time: one for each processor core, at most four, or as many as `--jobs` says. The figures do not depend on it. Each one takes memory: the quick profile at DSD64 needs about 0.25 GB with one job and 0.75 GB with four.
+
 A wrong option or value ends with status 2 and a message that starts with `error:`. A file that cannot be read ends with status 1.
 
 ## The null test

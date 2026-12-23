@@ -24,6 +24,8 @@ use dsd_signal::Complex64;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::f64::consts::PI;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 pub const REF_FS: f64 = 352800.0;
@@ -388,7 +390,8 @@ pub struct Chain<'a> {
     dsd_rate: u32,
     work: Work,
     ctl: &'a dyn Control,
-    lat: Option<f64>,
+    /// The device delay, measured once for all tests of a run.
+    lat: Arc<Mutex<Option<f64>>>,
     pub ntf: Map<String, Value>,
 }
 
@@ -400,7 +403,7 @@ impl<'a> Chain<'a> {
             dsd_rate: dev.dsd_rate(),
             work: Work::new(None)?,
             ctl,
-            lat: None,
+            lat: Arc::default(),
             ntf: Map::new(),
         })
     }
@@ -523,7 +526,9 @@ impl<'a> Chain<'a> {
 
     /// The device delay in seconds: the peak of one impulse in dithered silence.
     pub fn latency(&mut self) -> Result<f64> {
-        if let Some(l) = self.lat {
+        let shared = self.lat.clone();
+        let mut known = shared.lock().unwrap(); // a second test that needs it waits for the first
+        if let Some(l) = *known {
             return Ok(l);
         }
         let ir = self.in_rate;
@@ -539,10 +544,13 @@ impl<'a> Chain<'a> {
             }
         }
         let l = best.0 as f64 / fs as f64 - at as f64 / ir as f64;
-        self.lat = Some(l);
+        *known = Some(l);
         Ok(l)
     }
 }
+
+/// The floor of each modulator design (DSD rate, order, gain, input rate), made once for all tests of a run.
+type DesignFloors = Arc<Mutex<HashMap<(u32, usize, u64, u32), Arc<Mutex<Option<Value>>>>>>;
 
 struct Ctx<'a, 'b> {
     ch: &'b mut Chain<'a>,
@@ -553,7 +561,7 @@ struct Ctx<'a, 'b> {
     m: Map<String, Value>,
     plots: Map<String, Value>,
     notes: Vec<String>,
-    df_cache: HashMap<(u32, usize, u64, u32), Value>,
+    df_cache: DesignFloors,
 }
 
 impl Ctx<'_, '_> {
@@ -572,12 +580,20 @@ impl Ctx<'_, '_> {
         let hinf = info["hinf"].as_f64().unwrap_or(1.45);
         let rate = self.ch.dsd_rate();
         let key = (rate, order, hinf.to_bits(), self.in_rate);
-        let df = if let Some(v) = self.df_cache.get(&key) {
-            v.clone()
-        } else {
-            let v = floor::design_floor(rate, order, hinf, self.in_rate, self.ctl)?;
-            self.df_cache.insert(key, v.clone());
-            v
+        let slot = self
+            .df_cache
+            .lock()
+            .unwrap()
+            .entry(key)
+            .or_default()
+            .clone();
+        let mut slot = slot.lock().unwrap(); // the same design at work in another test: wait for its result
+        let df = match &*slot {
+            Some(v) => v.clone(),
+            None => {
+                let v = floor::design_floor(rate, order, hinf, self.in_rate, self.ctl)?;
+                slot.insert(v).clone()
+            }
         };
         row["design"] = info["ntf"].clone();
         row["design_floor"] = df;
@@ -2008,6 +2024,108 @@ pub fn finish_result(mut res: Value, dev: &dyn Device) -> Value {
     res
 }
 
+/// The tests that take longest, longest first (class A, quick profile).
+const LONGEST: [&str; 9] = [
+    "levels",
+    "stability",
+    "reference_floor",
+    "frequency_response",
+    "imd_sweep",
+    "crosstalk",
+    "multitone",
+    "noise",
+    "jtest",
+];
+
+/// What one test leaves behind.
+struct Step {
+    m: Map<String, Value>,
+    plots: Map<String, Value>,
+    ntf: Map<String, Value>,
+    not_run: Map<String, Value>,
+    notes: Vec<String>,
+    failed: bool,
+    seconds: f64,
+}
+
+#[allow(clippy::too_many_arguments)] // the settings of the run, and what its tests share
+fn run_step(
+    dev: &dyn Device,
+    profile: &str,
+    prof: &Profile,
+    in_rate: u32,
+    name: &str,
+    lat: &Arc<Mutex<Option<f64>>>,
+    floors: &DesignFloors,
+    ctl: &dyn Control,
+) -> Result<Step> {
+    let t0 = Instant::now();
+    let mut ch = Chain::new(dev, in_rate, ctl)?;
+    ch.lat = lat.clone();
+    let mut ctx = Ctx {
+        ch: &mut ch,
+        dev,
+        prof,
+        in_rate,
+        ctl,
+        m: Map::new(),
+        plots: Map::new(),
+        notes: vec![],
+        df_cache: floors.clone(),
+    };
+    let mut not_run = Map::new();
+    let r: T = match name {
+        "reference_floor" => floor::reference_floor_at(dev.dsd_rate(), 88200, ctl)
+            .map(|v| {
+                ctx.m.insert("reference_floor".into(), v);
+            })
+            .map_err(Skip::Fail),
+        "levels" => ctx.levels(),
+        "thdn_freq" => ctx.thdn_freq(),
+        "frequency_response" => ctx.fr(profile == "quick"),
+        "impulse" => ctx.impulse(&mut not_run),
+        "noise" => ctx.noise(),
+        "imd" => ctx.imd(),
+        "multitone" => ctx.multitone(),
+        "tone_15k" => ctx.tone15(),
+        "jtest" => ctx.jtest(),
+        "polarity" => ctx.polarity(),
+        "stability" => ctx.stability(),
+        "crosstalk" => ctx.crosstalk(),
+        "imd_sweep" => ctx.imd_sweep(),
+        "alias_tones" => ctx.alias_tones(),
+        "image_rejection" => ctx.image_rejection(&mut not_run),
+        "overload" => ctx.overload(),
+        "rate_null" => ctx.rate_null(),
+        "rate_table" => ctx.rate_table(),
+        _ => Ok(()),
+    };
+    let mut failed = false;
+    match r {
+        Ok(()) => {}
+        Err(Skip::NotRun(s)) => {
+            not_run.insert(name.to_string(), json!(s));
+        }
+        Err(Skip::Fail(Error::Cancelled)) => return Err(Error::Cancelled),
+        Err(Skip::Fail(e)) => {
+            not_run.insert(name.to_string(), json!(format!("failed: {e}")));
+            failed = true;
+        }
+    }
+    let Ctx {
+        m, plots, notes, ..
+    } = ctx;
+    Ok(Step {
+        m,
+        plots,
+        ntf: std::mem::take(&mut ch.ntf),
+        not_run,
+        notes,
+        failed,
+        seconds: round2(t0.elapsed().as_secs_f64() * 10.0) / 10.0,
+    })
+}
+
 /// Run the tests of `profile` (or just those named in `only`) on `dev` (class A, B, or C) and return
 /// the result object matching the Python engine: `metrics`, `plots`, `not_run`, `errors`, `notes`,
 /// `timing_s`, `reference_chain_ntf`.
@@ -2018,6 +2136,18 @@ pub fn measure_device(
     only: Option<&[String]>,
     ctl: &dyn Control,
 ) -> Result<Value> {
+    measure_device_jobs(dev, profile, in_rate, only, 1, ctl)
+}
+
+/// [`measure_device`] with `jobs` tests at a time. The figures are the same for every number of jobs; the memory grows with it.
+pub fn measure_device_jobs(
+    dev: &dyn Device,
+    profile: &str,
+    in_rate: u32,
+    only: Option<&[String]>,
+    jobs: usize,
+    ctl: &dyn Control,
+) -> Result<Value> {
     let prof = Profile::named(profile)
         .ok_or_else(|| Error::Invalid(format!("unknown profile {profile}")))?;
     let default = profile_tests(profile);
@@ -2026,82 +2156,64 @@ pub fn measure_device(
         (None, Some(d)) => d.contains(&name),
         _ => true,
     };
-    let mut ch = Chain::new(dev, in_rate, ctl)?;
-    let mut ctx = Ctx {
-        ch: &mut ch,
-        dev,
-        prof: &prof,
-        in_rate,
-        ctl,
-        m: Map::new(),
-        plots: Map::new(),
-        notes: vec![],
-        df_cache: HashMap::new(),
-    };
-    ctx.m
-        .insert("analysis_version".into(), json!(ANALYSIS_VERSION));
-    ctx.m
-        .insert("device_class".into(), json!(dev.klass().as_str()));
-    ctx.m.insert("dsd_rate".into(), json!(dev.dsd_rate()));
-    let (mut not_run, mut errors, mut timing) = (Map::new(), vec![], Map::new());
     let list: Vec<&str> = STEPS.iter().cloned().filter(|s| want(s)).collect();
-    for (i, name) in list.iter().enumerate() {
-        if ctl.cancelled() {
-            return Err(Error::Cancelled);
+    // the longest tests first, so that none is left alone at the end
+    let mut order: Vec<usize> = (0..list.len()).collect();
+    order.sort_by_key(|&i| LONGEST.iter().position(|n| *n == list[i]).unwrap_or(99));
+    let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let lat: Arc<Mutex<Option<f64>>> = Arc::default();
+    let floors = DesignFloors::default();
+    let results: Mutex<Vec<Option<Result<Step>>>> = Mutex::new(list.iter().map(|_| None).collect());
+    let work = || {
+        while let Some(&i) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
+            let r = if ctl.cancelled() {
+                Err(Error::Cancelled)
+            } else {
+                run_step(dev, profile, &prof, in_rate, list[i], &lat, &floors, ctl)
+            };
+            results.lock().unwrap()[i] = Some(r);
+            let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+            ctl.progress(n as f64 / list.len() as f64, list[i]);
         }
-        ctl.progress(i as f64 / list.len() as f64, name);
-        let t0 = Instant::now();
-        let r: T = match *name {
-            "reference_floor" => floor::reference_floor_at(dev.dsd_rate(), 88200, ctl)
-                .map(|v| {
-                    ctx.m.insert("reference_floor".into(), v);
-                })
-                .map_err(Skip::Fail),
-            "levels" => ctx.levels(),
-            "thdn_freq" => ctx.thdn_freq(),
-            "frequency_response" => ctx.fr(profile == "quick"),
-            "impulse" => ctx.impulse(&mut not_run),
-            "noise" => ctx.noise(),
-            "imd" => ctx.imd(),
-            "multitone" => ctx.multitone(),
-            "tone_15k" => ctx.tone15(),
-            "jtest" => ctx.jtest(),
-            "polarity" => ctx.polarity(),
-            "stability" => ctx.stability(),
-            "crosstalk" => ctx.crosstalk(),
-            "imd_sweep" => ctx.imd_sweep(),
-            "alias_tones" => ctx.alias_tones(),
-            "image_rejection" => ctx.image_rejection(&mut not_run),
-            "overload" => ctx.overload(),
-            "rate_null" => ctx.rate_null(),
-            "rate_table" => ctx.rate_table(),
-            _ => Ok(()),
-        };
-        match r {
-            Ok(()) => {}
-            Err(Skip::NotRun(s)) => {
-                not_run.insert(name.to_string(), json!(s));
-            }
-            Err(Skip::Fail(Error::Cancelled)) => return Err(Error::Cancelled),
-            Err(Skip::Fail(e)) => {
-                not_run.insert(name.to_string(), json!(format!("failed: {e}")));
-                errors.push(name.to_string());
+    };
+    std::thread::scope(|s| {
+        for _ in 1..jobs.clamp(1, list.len().max(1)) {
+            s.spawn(work);
+        }
+        work();
+    });
+    let mut m = Map::new();
+    m.insert("analysis_version".into(), json!(ANALYSIS_VERSION));
+    m.insert("device_class".into(), json!(dev.klass().as_str()));
+    m.insert("dsd_rate".into(), json!(dev.dsd_rate()));
+    let (mut plots, mut ntf) = (Map::new(), Map::new());
+    let (mut not_run, mut errors, mut timing) = (Map::new(), vec![], Map::new());
+    let mut notes: Vec<String> = vec![];
+    for (name, r) in list.iter().zip(results.into_inner().unwrap()) {
+        let s = r.expect("every test has a result")?;
+        for (k, v) in s.m {
+            // two tests write parts of the filter summary
+            match (m.get_mut(&k), v) {
+                (Some(Value::Object(a)), Value::Object(b)) => a.extend(b),
+                (_, v) => {
+                    m.insert(k, v);
+                }
             }
         }
-        timing.insert(
-            name.to_string(),
-            json!(round2(t0.elapsed().as_secs_f64() * 10.0) / 10.0),
-        );
+        plots.extend(s.plots);
+        ntf.extend(s.ntf);
+        not_run.extend(s.not_run);
+        for n in s.notes {
+            if !notes.contains(&n) {
+                notes.push(n);
+            }
+        }
+        if s.failed {
+            errors.push(name.to_string());
+        }
+        timing.insert(name.to_string(), json!(s.seconds));
     }
     ctl.progress(1.0, "Finished");
-    let Ctx {
-        m,
-        plots,
-        notes,
-        ch,
-        ..
-    } = ctx;
-    let ntf = ch.ntf.clone();
     let res = json!({"metrics": m, "plots": plots, "not_run": not_run, "errors": errors, "notes": notes, "timing_s": timing, "reference_chain_ntf": ntf});
     Ok(finish_result(res, dev))
 }

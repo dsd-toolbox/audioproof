@@ -36,7 +36,7 @@ What dsd-measure can and cannot claim today, in plain words. A hostile methodolo
 
 Class A and C devices are fed DSD from the built-in modulator, and a modulator is chaotic: a change in the last bits of its input gives another bit stream with another noise pattern. A figure close to that noise moves with it, although nothing about the device changed.
 
-Measured on 23 December 2026: dsd2pcm 0.2.0, class A, quick profile, fed 24 signals that differ only by 1 part in 10^12 in level.
+Measured on 2026-12-23: dsd2pcm 0.2.0, class A, quick profile, fed 24 signals that differ only by 1 part in 10^12 in level.
 
 | dsd2pcm filter | THD, lowest to highest | SINAD, lowest to highest | DR(A), lowest to highest |
 |---|---|---|---|

@@ -7,7 +7,7 @@ Which check runs where, and what it proves.
 | Check | When | What it does |
 |---|---|---|
 | `rust-lint` | pull request, main | public-text audit, `cargo fmt`, `clippy` and `cargo doc` without warnings, `cargo deny` (licences, advisories, sources, duplicate versions) |
-| `rust-test` | pull request, main | the library without the command line, then every test in a release build: known answers, the comparison with the recorded reference results, peak memory, hostile files, cancelling |
+| `rust-test` | pull request, main | the library without the command line, then every test in a release build: known answers, the comparison with the recorded reference results, peak memory, program size and number of crates, hostile files, cancelling |
 | `rust-fuzz` | pull request that changes a file reader | 60 seconds of fuzzing for each reader. It does not block the merge; read a red run before merging |
 | `workflows` | pull request, main | security audit of the GitHub workflows |
 | `docs` | pull request, main | page layout, links, facts and marked command blocks |

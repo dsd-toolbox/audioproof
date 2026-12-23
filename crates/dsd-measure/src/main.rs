@@ -127,6 +127,7 @@ fn cli_base() -> Command {
                 .arg(only_arg())
                 .arg(Arg::new("rates").long("rates").help("Comma-separated extra DSD rates for the rate table"))
                 .arg(Arg::new("plots").long("plots").help("Directory to write SVG plots into"))
+                .arg(jobs_arg())
                 .arg(Arg::new("out").short('o').long("out")),
         )
         .subcommand(
@@ -141,12 +142,14 @@ fn cli_base() -> Command {
                 .arg(Arg::new("target-rate").long("target-rate").value_parser(clap::value_parser!(u32)).default_value("11289600"))
                 .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]).default_value("quick"))
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
+                .arg(jobs_arg())
                 .arg(Arg::new("out").short('o').long("out").default_value("report")),
         )
         .subcommand(
             Command::new("run")
                 .about("Run a TOML suite file and write results.json per device")
                 .arg(Arg::new("suite").required(true))
+                .arg(jobs_arg())
                 .arg(Arg::new("out").short('o').long("out"))
                 .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]))
                 .arg(only_arg()),
@@ -235,6 +238,22 @@ fn only_arg() -> Arg {
         .num_args(1..)
         .value_name("TEST")
         .help("Run only these tests (names with spaces or commas between them)")
+}
+
+/// `--jobs N`: tests that run side by side.
+fn jobs_arg() -> Arg {
+    Arg::new("jobs")
+        .long("jobs")
+        .short('j')
+        .value_parser(clap::value_parser!(u16).range(1..))
+        .help("Tests at a time (default: one for each processor core, at most 4); the figures do not depend on it")
+}
+
+fn jobs(m: &clap::ArgMatches) -> usize {
+    match m.get_one::<u16>("jobs") {
+        Some(n) => *n as usize,
+        None => std::thread::available_parallelism().map_or(1, |n| n.get().min(4)),
+    }
 }
 
 fn only_list(m: &clap::ArgMatches) -> Option<Vec<String>> {
@@ -523,6 +542,7 @@ fn cmd_run(
     out_override: Option<&String>,
     prof_override: Option<&String>,
     only: Option<Vec<String>>,
+    jobs: usize,
 ) -> Result<ExitCode> {
     let text = std::fs::read_to_string(suite_path)?;
     let doc: toml::Table = toml::from_str(&text)
@@ -612,7 +632,14 @@ fn cmd_run(
                 klass.as_str()
             );
         }
-        let res = measure::measure_device(dev.as_ref(), profile, in_rate, only.as_deref(), &ctl)?;
+        let res = measure::measure_device_jobs(
+            dev.as_ref(),
+            profile,
+            in_rate,
+            only.as_deref(),
+            jobs,
+            &ctl,
+        )?;
         end_progress();
         if res["errors"].as_array().is_some_and(|e| !e.is_empty()) {
             had_error = true;
@@ -792,7 +819,14 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 source_dsd(s.get_one::<String>("source").map(String::as_str), klass)?,
             )?;
             let ctl = progress_flag();
-            let v = measure::measure_device(dev.as_ref(), profile, in_rate, only.as_deref(), &ctl)?;
+            let v = measure::measure_device_jobs(
+                dev.as_ref(),
+                profile,
+                in_rate,
+                only.as_deref(),
+                jobs(s),
+                &ctl,
+            )?;
             end_progress();
             write_json(&v, s.get_one::<String>("out"))?;
             if let Some(dir) = s.get_one::<String>("plots") {
@@ -827,7 +861,8 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 source_dsd(s.get_one::<String>("source").map(String::as_str), klass)?,
             )?;
             let ctl = progress_flag();
-            let v = measure::measure_device(dev.as_ref(), profile, in_rate, None, &ctl)?;
+            let v =
+                measure::measure_device_jobs(dev.as_ref(), profile, in_rate, None, jobs(s), &ctl)?;
             end_progress();
             std::fs::create_dir_all(&out_dir)?;
             let res_path = out_dir.join("results.json");
@@ -845,6 +880,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             s.get_one::<String>("out"),
             s.get_one::<String>("profile"),
             only_list(s),
+            jobs(s),
         ),
         Some(("null", s)) => {
             let opts = nulltest::NullOptions {
