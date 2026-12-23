@@ -475,7 +475,7 @@ def channel_match(a, b, fs, f0, nfft=2**18):
     A = np.fft.rfft(a[:nfft] * w)
     B = np.fft.rfft(b[:nfft] * w)
     k = tone_bin(f0, nfft, fs)
-    sa = A[k - LOBE : k + LOBE + 1].sum() if False else A[k]
+    sa = A[k]
     sb = B[k]
     return {"gain_diff_db": float(20 * np.log10(abs(sb) / abs(sa))),
             "phase_diff_deg": float(np.degrees(np.angle(sb / sa)))}

@@ -132,6 +132,8 @@ dsd-measure modcheck --command "MODULATOR {input} {output} --rate {rate}" --rate
 
 writes one table with a column per rate. The DSD64, DSD128 and DSD256 columns are marked as reference rows: the limits are printed for them but not applied, because a DSD64 stream cannot be quiet to 100 kHz. A figure that is worse at DSD512 than at DSD256 is then in plain sight in one row.
 
+The next table is one run of the reference modulator with one set of coefficients. Its distortion and noise move by several dB with the last bits of those coefficients, and the range is measured only up to DSD256 ([accuracy](accuracy.md#the-last-bits-of-the-design)). Read the column of a high rate as an indication, and do not rank a modulator against it.
+
 The reference modulator at the five rates, gate form (`dsd-measure modcheck --reference --form gate --rates 64 128 256 512 1024`, main `6f2f596`, x86_64 CI runner, 13 Dec 2026). DSD64, 128 and 256 are reference rows (not judged).
 
 | Figure | Limit | DSD64 | DSD128 | DSD256 | DSD512 | DSD1024 |
@@ -194,6 +196,8 @@ The full form on the same five rates (x86_64 CI runner, run 1584, main `ca9bced`
 With `--source dsd64` the modulator is fed DSD64 files: the same signals, encoded by the reference modulator. A converter cannot be quieter than its source, and the DSD64 source carries its own shaped noise above 20 kHz. So the source files themselves are read first, through the same analysis, and each noise and distortion limit becomes the stated limit plus the source's own figure, added as powers, plus 0.5 dB: the device may add no more than the limit to what it was given. The response rows (ripple, group delay) are the device's curves minus the source's, and the level rows are the device's error minus the source's. `source_figures` in the result holds what the source read, and each verdict row carries the limit that was applied.
 
 What this means for a rate converter: in 20 Hz to 20 kHz the source is the reference modulator at DSD64, whose own floor is in every report of the kit, so the limits there move by what that floor adds; above 20 kHz the limit is in effect "no more than the source's own noise plus 0.5 dB", which a converter that passes the source's ultrasonic noise meets and one that adds to it does not.
+
+The burst file is made in three parts. The reference modulator has no overload protection, so one run over the whole signal would stay saturated to the end of the file, and the two rows after the burst would judge the source. The parts before, in and after the burst are encoded apart, each from a modulator at rest: the file saturates during the burst and is clean after it, so what the two rows find is the device's (`test_the_burst_rows_judge_the_device_and_not_the_dsd64_source`). With `--stimuli` this file is `overload_restart.dsf`; an `overload.dsf` kept from 0.1.4 or older is not used.
 
 ## The meter's own floor
 

@@ -4,8 +4,17 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
+**Read this if you used an earlier version.**
+
+- **0.1.0 to 0.1.4 wrote tone levels 3.01 dB too low** in `results.json` and `results.csv`. They used the wrong reference: a full-scale sine read -3.01 dBFS. Affected are `fundamental_dbfs`, the multitone `tone_*_dbfs` and `residual_*_dbfs`, the J-Test `carrier_dbfs` and the linearity `measured_dbfs`, and any signal-to-noise ratio you worked out from one of them and a noise figure (3.01 dB too small).
+  - Not affected: THD, THD+N, SINAD, dynamic range, noise figures, level errors, the plots, and every figure on the report pages.
+  - To correct an old file, add 3.01 dB to the figures named above. `metrics.analysis_version` tells old from new: 2 or lower needs the correction, 3 does not. To repeat a measurement, run the same command or suite file with this version. The [release gate](docs/options.md#release-gate) does not compare files of different analysis versions.
+- **`audio-verify` on Windows could pass a decoder that crashes.** This is for users of the main branch only, because no release contained the command: a decoder that crashed on a damaged file was counted as having refused it. It is counted as a crash now. No result of `audio-verify` has been published.
+
 ### Changed
 
+- The coefficients of the reference modulator are stored in the package, so every machine modulates with the same numbers. Each machine used to compute them, and on ARM the last bits came out differently: THD of the reference chain read about 2.5 dB higher there. The stored numbers are those of x86-64, behind every published figure, so nothing changes on x86-64.
+- The figures of the reference chain have a range: the last bits of the coefficients alone move its THD at DSD64 between -165.7 and -157.8 dB. Reports give the range, measure the "at the reference floor" mark from its less good end (more figures of very good decoders are marked now), and say when a converter cannot be told apart from the chain ([accuracy](docs/accuracy.md#the-last-bits-of-the-design)).
 - README and docs reviewed against the last 48 hours of changes: updated platform/installer status, added class C where omitted, aligned `check`/`compare` file-type docs with `verbs.py` (WAV, DSF and DFF; AIFF and FLAC are handled by `dr`), and updated `docs/design.md`, `docs/design/webui.md` and `docs/design/guided-front-end.md`.
 - Pull requests run the short checks: ruff, the fast tests on Python 3.11 and 3.14, the docs lint, a build of the C core and a one-minute reader fuzz. The full suite, sanitizers, platform wheels and ClusterFuzzLite run on the public main branch after merge, and nightly. [Continuous integration](docs/ci.md) says which check runs where, and where a new one goes.
 - Tone levels in `results.json` now use the same dBFS reference as noise, the rms of a full-scale sine (AES17): a -6.02 dBFS sine reads -6.02, where it read -9.03 before. This covers `fundamental_dbfs`, the multitone `tone_*_dbfs` and `residual_*_dbfs`, the J-Test `carrier_dbfs` and the linearity `measured_dbfs`; they are 3.01 dB higher than before, and an SNR from a tone level and a noise level now comes out right. Ratios (THD, THD+N, dynamic range, error figures) do not change. `metrics["analysis_version"]` is 3. The example results under `examples/` still show version 2 until they are regenerated (GitHub issue 16).
@@ -20,11 +29,12 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Fixed
 
+- `dsd-measure modcheck --source dsd64`: the two rows after a full-scale burst judge the device. The DSD64 burst file stayed saturated after the burst, so the dynamic range row failed for every device; the file now recovers after the burst ([a DSD source](docs/high-rates.md#a-dsd-source)).
 - Windows: `dsd-measure null`, `dsd-measure modcheck` and `audio-verify` start a converter named by its full path. Their command was split with the POSIX rules, which drop every backslash; they now use the same rules as `run` and `quick`.
-- Windows: `audio-verify` counts a decoder that ends with a Windows error status (an access violation, for example) as a crash. On damaged input it was counted as a plain refusal, so a crashing decoder could pass.
 - `--plan` shows a command that has other braces than `{input}` and `{output}` (an `awk` program, for example) instead of stopping with an error.
 - Windows: stopping a parallel run (Ctrl-C, or an error) also ends the converters it had started. They ran on until they finished by themselves.
 - The Windows setup program shows both licences, MIT and Apache-2.0.
+- `dsd-measure ui`: a second measurement no longer shows "Measurement finished." from the one before while it starts.
 
 ## 0.1.4 - 2026-12-18
 
