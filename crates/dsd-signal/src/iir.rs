@@ -49,7 +49,7 @@ pub fn butter_zpk(order: usize, wn: f64, btype: Btype) -> Zpk {
             let wo = C::new(warped, 0.0);
             let mut zh: Vec<C> = z.iter().map(|&v| wo / v).collect();
             let ph: Vec<C> = p.iter().map(|&v| wo / v).collect();
-            zh.extend(std::iter::repeat(C::new(0.0, 0.0)).take(degree));
+            zh.extend(std::iter::repeat_n(C::new(0.0, 0.0), degree));
             let prz = z.iter().fold(C::new(1.0, 0.0), |a, &v| a * (-v));
             let prp = p.iter().fold(C::new(1.0, 0.0), |a, &v| a * (-v));
             k *= (prz / prp).re;
@@ -63,7 +63,7 @@ pub fn butter_zpk(order: usize, wn: f64, btype: Btype) -> Zpk {
     let f2 = C::new(fs2, 0.0);
     let mut zz: Vec<C> = z.iter().map(|&v| (f2 + v) / (f2 - v)).collect();
     let pz: Vec<C> = p.iter().map(|&v| (f2 + v) / (f2 - v)).collect();
-    zz.extend(std::iter::repeat(C::new(-1.0, 0.0)).take(degree));
+    zz.extend(std::iter::repeat_n(C::new(-1.0, 0.0), degree));
     let prz = z.iter().fold(C::new(1.0, 0.0), |a, &v| a * (f2 - v));
     let prp = p.iter().fold(C::new(1.0, 0.0), |a, &v| a * (f2 - v));
     k *= (prz / prp).re;

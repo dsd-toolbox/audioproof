@@ -217,7 +217,7 @@ pub fn tone_metrics(
     let noise_w = notch_noise(&pw, k0, &mask, LOBE);
     let mut top: Option<(usize, f64)> = None;
     for &(h, v) in &harm {
-        if top.map_or(true, |t| v > t.1) {
+        if top.is_none_or(|t| v > t.1) {
             top = Some((h, v));
         }
     }
