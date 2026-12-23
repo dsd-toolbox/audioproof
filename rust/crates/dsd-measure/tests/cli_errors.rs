@@ -4,6 +4,7 @@
 //! Runtime failures on unreadable input (status 1) must not panic (status 101) either.
 #![cfg(feature = "cli")]
 
+use std::path::Path;
 use std::process::Command;
 
 const BIN: &str = env!("CARGO_BIN_EXE_dsd-measure");
@@ -181,4 +182,62 @@ fn unreadable_input_is_an_error_not_a_panic() {
         assert!(!err.contains("panicked"), "{args:?}: panic: {err}");
     }
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// Run a suite of reference devices with these names; `--only none` names no test, so nothing is measured.
+fn run_suite(dir: &Path, names: &[&str]) -> (Option<i32>, String) {
+    let suite = dir.join("suite.toml");
+    let text: String = names
+        .iter()
+        .map(|n| format!("[[device]]\nname = '{n}'\n"))
+        .collect();
+    std::fs::write(&suite, text).unwrap();
+    let (suite, out) = (suite.to_str().unwrap(), dir.join("out"));
+    let out = out.to_str().unwrap();
+    run(&["run", suite, "--only", "none", "--out", out])
+}
+
+fn entries(dir: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn a_device_name_cannot_leave_the_output_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("suite");
+    std::fs::create_dir(&dir).unwrap();
+    let absolute = tmp.path().join("abs");
+    let absolute = absolute.to_str().unwrap();
+    let (code, err) = run_suite(&dir, &["../x", absolute, "..", "My DAC_2-é"]);
+    assert_eq!(code, Some(0), "{err}");
+    // letters, digits, - and _ stay, every other character becomes -
+    let mut want = vec![
+        "---x".to_string(),
+        absolute.replace(|c: char| !c.is_alphanumeric() && c != '-' && c != '_', "-"),
+        "--".to_string(),
+        "My-DAC_2-é".to_string(),
+    ];
+    want.sort();
+    let out = dir.join("out");
+    assert_eq!(entries(&out), want);
+    for folder in &want {
+        assert!(out.join(folder).join("results.json").is_file(), "{folder}");
+    }
+    assert_eq!(entries(&dir), ["out", "suite.toml"]);
+    assert_eq!(entries(tmp.path()), ["suite"]);
+}
+
+#[test]
+fn two_names_for_one_folder_are_refused_before_anything_is_written() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (code, err) = run_suite(tmp.path(), &["a b", "a/b"]);
+    assert_eq!(code, Some(1), "{err}");
+    assert!(err.contains(r#""a b" and "a/b""#), "{err}");
+    assert!(err.contains(r#"folder "a-b""#), "{err}");
+    assert_eq!(entries(tmp.path()), ["suite.toml"]);
 }
