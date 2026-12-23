@@ -208,10 +208,11 @@ def test_noise_results_say_how_many_averages_were_used():
     assert an.welch_segments(2**18 * 20, 2**18, 8) == 8
 
 
-def test_two_devices_that_share_a_report_folder_are_refused(tmp_path):
+@pytest.mark.parametrize("names", [("my dac", "my-dac"), ("DAC", "dac")])  # Windows and macOS: DAC and dac are one folder
+def test_two_devices_that_share_a_report_folder_are_refused(tmp_path, names):
     from dsd_measure.run import run_suite
     s = tmp_path / "s.toml"
-    s.write_text('[[device]]\nname = "my dac"\nadapter = "reference"\n[[device]]\nname = "my-dac"\nadapter = "reference"\n', encoding="utf-8")
+    s.write_text("".join(f'[[device]]\nname = "{n}"\nadapter = "reference"\n' for n in names), encoding="utf-8")
     with pytest.raises(ValueError, match="report folder"):
         run_suite(s, tmp_path / "o", "quick", log=lambda *a, **k: None)
 

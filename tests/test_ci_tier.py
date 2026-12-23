@@ -112,8 +112,12 @@ def test_a_red_night_of_the_rust_oracle_names_the_figures(monkeypatch, tmp_path,
 
     assert night("failure") == ["POST", "label"]
     assert moved in calls[0][2]["body"]
-    still_open.append({"number": 7, "title": issue.TITLE})
-    assert night("failure") == []  # one issue, not one a night
+    still_open.append({"number": 7, "title": issue.TITLE, "body": calls[0][2]["body"]})
+    assert night("failure") == ["GET"]  # one issue, not one a night
+    # the same figure with another value is no news; a figure the issue does not name yet is
+    (tmp_path / "compare.log").write_text(log.replace("-150.2", "-150.4") + "/dc: 3, Python 1 to 2, allowed 1e-1\n", encoding="utf-8")
+    assert night("failure") == ["GET", "POST"]
+    assert "/dc: 3" in calls[1][2]["body"] and moved.split(":")[0] not in calls[1][2]["body"]
     assert night("success") == ["POST", "PATCH"]
     assert calls[1][2] == {"state": "closed"}
 

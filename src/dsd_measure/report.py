@@ -501,7 +501,7 @@ def summary_rows(M):
     if u:
         dd = u.get("density_dbfs_hz", {})
         if dd:
-            r.append(_row(U, "Ultrasonic density at 50 / 100 / 200 kHz",
+            r.append(_row(U, "Ultrasonic noise, 1/3-octave mean at 50 / 100 / 200 kHz",
                           " / ".join(f"{dd[k]:.0f}" if k in dd else "n/a" for k in ("50000", "100000", "200000")) + " dBFS/Hz",
                           -dd.get("100000", dd.get("50000", 0.0)), "higher", False,
                           "power per Hz in a third of an octave, dBFS re a full-scale sine; lower is quieter"))

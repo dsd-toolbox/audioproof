@@ -63,12 +63,14 @@ fn err(msg: impl std::fmt::Display) -> Error {
     Error::Format(format!("plot error: {msg}"))
 }
 
+/// The numbers of an array. A missing value (`null`) stays in its place as NaN, so that two arrays still belong together
+/// value by value; [`pairs`] leaves such a point out.
 fn f64_vec(v: &Value, key: &str) -> Result<Vec<f64>> {
     let arr = v
         .get(key)
         .and_then(Value::as_array)
         .ok_or_else(|| err(format!("missing array `{key}`")))?;
-    Ok(arr.iter().filter_map(Value::as_f64).collect())
+    Ok(arr.iter().map(|x| x.as_f64().unwrap_or(f64::NAN)).collect())
 }
 
 fn pairs(xs: &[f64], ys: &[f64], positive_x: bool) -> Vec<(f64, f64)> {
@@ -1350,5 +1352,12 @@ mod tests {
         assert_eq!(runs.len(), 1);
         assert!((runs[0][0].0 - 10.0).abs() < 1e-9 && (runs[0][0].1 + 60.0).abs() < 1e-9);
         assert_eq!(runs[0][1], (100.0, -40.0));
+    }
+
+    #[test]
+    fn a_missing_value_does_not_move_the_points_after_it() {
+        let d = serde_json::json!({"f": [100.0, 1000.0, 10000.0], "y": [null, -110.0, -100.0]});
+        let (f, y) = (f64_vec(&d, "f").unwrap(), f64_vec(&d, "y").unwrap());
+        assert_eq!(pairs(&f, &y, true), [(1000.0, -110.0), (10000.0, -100.0)]);
     }
 }

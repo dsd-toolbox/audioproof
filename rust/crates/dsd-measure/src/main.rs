@@ -354,13 +354,15 @@ fn check_folder_names(devices: &[toml::Value]) -> Result<()> {
         .filter_map(|d| d.get("name").and_then(|v| v.as_str()))
     {
         let folder = safe_name(name);
-        if let Some(first) = seen.get(&folder) {
+        // Windows and macOS take `DAC` and `dac` for one folder
+        let key = folder.to_lowercase();
+        if let Some(first) = seen.get(&key) {
             return Err(Error::Invalid(format!(
                 "devices {first:?} and {name:?} would both write the report folder {folder:?}: \
                  give them names that differ in letters, digits, - or _"
             )));
         }
-        seen.insert(folder, name);
+        seen.insert(key, name);
     }
     Ok(())
 }

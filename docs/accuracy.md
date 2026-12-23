@@ -365,7 +365,7 @@ Measurement faults from the separate internal review of 0.1.0, fixed in 0.1.1 (e
 
 Instrument properties found and now documented: the window's far-sidelobe floor for non-coherent tones, the +-13.5 Hz notch around the tone (the reference chain has -133 dBFS there), the rectangular-window leak that also fooled the unwindowed sine fit, the CCIF and SMPTE reference conventions, and the dynamic range being referred to 0 dB SACD.
 
-Not fixed in 0.1.1, listed in the [roadmap](roadmap.md): the stability flag misses a bounded but broken loop, the "density at 50 kHz" row is a third-octave mean, and the nits of the second review.
+Not fixed in 0.1.1, listed in the [roadmap](roadmap.md): the stability flag misses a bounded but broken loop, and the nits of the second review.
 
 No fault was found in the level, THD+N, SINAD, noise, dynamic range, A-weighting, IMD, crosstalk, response, group delay, impulse or step analysers: they agree with the known answers and with the second analyser within the tolerances above.
 

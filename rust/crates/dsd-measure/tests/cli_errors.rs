@@ -240,4 +240,9 @@ fn two_names_for_one_folder_are_refused_before_anything_is_written() {
     assert!(err.contains(r#""a b" and "a/b""#), "{err}");
     assert!(err.contains(r#"folder "a-b""#), "{err}");
     assert_eq!(entries(tmp.path()), ["suite.toml"]);
+    // one folder on Windows and macOS, which do not tell capitals from small letters
+    let (code, err) = run_suite(tmp.path(), &["DAC", "dac"]);
+    assert_eq!(code, Some(1), "{err}");
+    assert!(err.contains(r#""DAC" and "dac""#), "{err}");
+    assert_eq!(entries(tmp.path()), ["suite.toml"]);
 }

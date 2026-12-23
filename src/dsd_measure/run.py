@@ -123,8 +123,9 @@ def run_suite(path, out=None, profile=None, only=None, log=None, plan=False, ver
     seen = {}
     for spec in specs:  # two names that sanitise to one folder would overwrite each other's report
         key = pl.safe_name(str(spec.get("name", spec.get("adapter", "reference"))))
+        folder, key = key, key.lower()  # Windows and macOS take "DAC" and "dac" for one folder
         if key in seen:
-            raise ValueError(f"devices {seen[key]!r} and {spec.get('name')!r} would both write the report folder {key!r}: "
+            raise ValueError(f"devices {seen[key]!r} and {spec.get('name')!r} would both write the report folder {folder!r}: "
                              "give them names that differ in letters, digits, - or _")
         seen[key] = spec.get("name")
     adapters = [make_adapter(spec) for spec in specs]

@@ -30,6 +30,8 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Fixed
 
+- Two devices whose names differ only in capitals ("DAC" and "dac") are refused before a run. On Windows and macOS they shared one report folder, and the second result replaced the first.
+- The report row "Ultrasonic density at 50 / 100 / 200 kHz" says what it is: "Ultrasonic noise, 1/3-octave mean at ...". The figures are unchanged.
 - `dsd-measure modcheck --source dsd64`: the two rows after a full-scale burst judge the device. The DSD64 burst file stayed saturated after the burst, so the dynamic range row failed for every device; the file now recovers after the burst ([a DSD source](docs/high-rates.md#a-dsd-source)).
 - Windows: `dsd-measure null`, `dsd-measure modcheck` and `audio-verify` start a converter named by its full path. Their command was split with the POSIX rules, which drop every backslash; they now use the same rules as `run` and `quick`.
 - `--plan` shows a command that has other braces than `{input}` and `{output}` (an `awk` program, for example) instead of stopping with an error.
