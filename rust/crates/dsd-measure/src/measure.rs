@@ -1041,7 +1041,7 @@ impl Ctx<'_, '_> {
             "32-bit-level TPDF-dithered silence (about -194.85 dBFS over 20 kHz, below every converter here)"
         }));
         self.m.insert("noise_reference".into(), json!("dBFS re the rms of a full-scale sine (AES17, ASR); a full-scale square would read +3 dB"));
-        if self.dev.klass() == DeviceClass::A {
+        if a_mode {
             // DSD idle pattern (repeating 0x69)
             let nb = (self.prof.noise_s * self.ch.dsd_rate() as f64) as usize / 8;
             let path = self.ch.work.path("noise_idle.dsf");
