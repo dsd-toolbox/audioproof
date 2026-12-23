@@ -87,6 +87,37 @@ def test_the_required_check_lets_only_the_rust_jobs_skip_and_only_without_a_rust
     assert verdict(rust="true", rust_test="failure") == 1 and verdict(lint="skipped") == 1 and verdict(test="cancelled") == 1
 
 
+@pytest.mark.skipif(not (ROOT / LAB_DIR).is_dir(), reason="the lab tree is not in the public tree")
+def test_a_red_night_of_the_rust_oracle_names_the_figures(monkeypatch, tmp_path, capsys):
+    issue = _load("rust_oracle_issue", ROOT / LAB_DIR / "scripts" / "rust_oracle_issue.py")
+    moved = "/noise/a_weighted_dbfs: -150.2, Python -148.1 to -148, allowed 2.600e-1"
+    log = f"test class_a ... ok\nclass B: 2 of 267 figures outside:\n{moved}\n/new/figure: missing\nnote: run with `RUST_BACKTRACE=1`\n"
+    assert issue.figures(log) == ["class B: 2 of 267 figures outside:", moved, "/new/figure: missing"]
+    assert issue.verdict({"record": {"result": "success"}, "compare": {"result": "success"}}) == []
+    assert issue.verdict({"record": {"result": "failure"}, "compare": {"result": "skipped"}}) == ["compare: skipped", "record: failure"]
+    assert issue.verdict({})
+
+    calls, still_open = [], []
+    monkeypatch.setattr(issue.ng, "open_issues", lambda *a: still_open)
+    monkeypatch.setattr(issue.ng, "add_label", lambda *a: calls.append(("label", a[-1])))
+    monkeypatch.setattr(issue.ng, "call", lambda api, token, method, path, body=None: calls.append((method, path, body)) or {"number": 7})
+    monkeypatch.setenv("TOKEN", "t")
+    (tmp_path / "compare.log").write_text(log, encoding="utf-8")
+
+    def night(result):
+        calls.clear()
+        monkeypatch.setenv("NEEDS", json.dumps({"compare": {"result": result}}))
+        assert issue.main("api", "o/r", "run", str(tmp_path)) == 0
+        return [c[0] for c in calls]
+
+    assert night("failure") == ["POST", "label"]
+    assert moved in calls[0][2]["body"]
+    still_open.append({"number": 7, "title": issue.TITLE})
+    assert night("failure") == []  # one issue, not one a night
+    assert night("success") == ["POST", "PATCH"]
+    assert calls[1][2] == {"state": "closed"}
+
+
 def test_shards_cover_every_unit_file_once_and_skip_the_browser_tests():
     files = shard.test_files(ROOT)
     assert files
