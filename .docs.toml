@@ -26,3 +26,7 @@ ignore = ["tests/**", "examples/**", ".github/**", "scripts/ci.sh", "scripts/aud
 [run]
 # docs-run: dnf package names a block may install (the Fedora image has no sudo).
 packages = ["sudo"]
+
+[[links.allow]]
+url = "https://archimago.blogspot.com/"
+reason = "rate limit (429 to CI runners)"

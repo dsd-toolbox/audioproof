@@ -1,6 +1,7 @@
 """The pull-request path filter, the test shards, and the reader fuzzer's one-input function."""
 
 import importlib.util
+import os
 from pathlib import Path
 
 import numpy as np
@@ -76,3 +77,56 @@ def test_seeds_are_valid_inputs_and_garbage_is_rejected(tmp_path):
     fuzzer.exercise(b"\x00")
     fuzzer.exercise(b"\x02not a wav")
     fuzzer.exercise(np.random.default_rng(1).bytes(128))
+
+
+def test_workers_follow_the_cgroup_limit_not_the_host(tmp_path):
+    def w(cpu_max=None, **env):
+        if cpu_max is not None:
+            (tmp_path / "cpu.max").write_text(cpu_max)
+        return shard.workers(env, cgroup_root=tmp_path)
+    cpus = len(os.sched_getaffinity(0))
+    assert w("200000 100000\n") == (2 if cpus >= 2 else 0)               # a two-CPU quota: two workers
+    assert w("150000 100000\n") == (2 if cpus >= 2 else 0)               # a fractional quota rounds up
+    assert w("100000 100000\n") == 0                                      # one CPU: one process
+    assert w("max 100000\n") == (min(shard.MAX_WORKERS, cpus) if cpus > 1 else 0)
+    assert w("800000 100000\n") == (min(shard.MAX_WORKERS, cpus) if cpus > 1 else 0)
+    assert w("100000 100000\n", DSD_TEST_WORKERS="3") == 3                 # the override
+
+
+def test_durations_balance_the_shards_and_a_new_file_falls_back_to_its_size(tmp_path):
+    (tmp_path / "tests").mkdir()
+    files = []
+    for name, size in [("test_a.py", 10), ("test_b.py", 10), ("test_c.py", 10), ("test_d.py", 5000)]:
+        f = tmp_path / "tests" / name
+        f.write_text("x" * size)
+        files.append(f)
+    durations = {"test_a.py": 60.0, "test_b.py": 50.0, "test_c.py": 40.0}   # test_d has no entry: 5000 B is 1 s
+    one = shard.shard_files(files, 1, 2, durations, root=tmp_path)
+    two = shard.shard_files(files, 2, 2, durations, root=tmp_path)
+    assert set(one) | set(two) == set(files) and not set(one) & set(two)
+    assert [f.name for f in one] == ["test_a.py", "test_d.py"]   # 61 s against 50 + 40 = 90 s: b and c go together, d fills the lighter shard
+    assert shard.file_cost(files[3], durations, root=tmp_path) == 1.0
+
+
+def test_record_sums_a_durations_report_per_file():
+    log = "1.50s call     tests/test_x.py::test_a\n0.25s setup    tests/test_x.py::test_a\n2.00s call     tests/sub/test_y.py::test_b[1]\n"
+    assert shard.record(log) == {"test_x.py": 1.8, "sub/test_y.py": 2.0}
+
+
+def test_each_pass_selects_by_the_serial_marker():
+    assert shard.combine("not slow", False) == "(not slow) and (not serial and not slow)"
+    assert shard.combine("not slow", True) == "(not slow) and (serial or slow)"
+    assert shard.combine("", True) == "(serial or slow)"
+    assert shard.combine("", False) == "(not serial and not slow)"
+    assert shard.split_marker(["-q", "-m", "not slow", "-x"]) == ("not slow", ["-q", "-x"])
+    assert shard.split_marker(["-mnot slow"]) == ("not slow", [])
+
+
+def test_the_serial_tests_are_the_ones_that_time_or_fork():
+    names = {"test_parallel_run_equals_serial_run", "test_parallel_run_without_the_cache_equals_serial_too",
+             "test_a_named_work_folder_keeps_its_device_in_one_worker", "test_interrupt_stops_the_workers_and_their_tools"}
+    src = (ROOT / "tests" / "test_perf.py").read_text(encoding="utf-8")
+    for n in names:
+        assert f"@pytest.mark.serial\ndef {n}(" in src, n
+    assert "@pytest.mark.serial\ndef test_timeout_kills_the_whole_process_group(" in (ROOT / "tests" / "test_hardening.py").read_text(encoding="utf-8")
+    assert "@pytest.mark.serial\ndef test_stalled_upload_is_dropped_and_leaves_no_file(" in (ROOT / "tests" / "test_webui.py").read_text(encoding="utf-8")
