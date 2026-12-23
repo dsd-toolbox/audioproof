@@ -12,3 +12,8 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    ignore:
+      # sha2 0.11.1 and later need Rust 1.88; this project promises 1.85 (Cargo.toml, README).
+      # Remove this entry when the project's minimum Rust version is 1.88 or newer.
+      - dependency-name: sha2
+        versions: [">=0.11.0"]
