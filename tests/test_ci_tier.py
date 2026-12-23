@@ -203,3 +203,14 @@ def test_the_serial_tests_are_the_ones_that_time_or_fork():
         assert f"@pytest.mark.serial\ndef {n}(" in src, n
     assert "@pytest.mark.serial\ndef test_timeout_kills_the_whole_process_group(" in (ROOT / "tests" / "test_hardening.py").read_text(encoding="utf-8")
     assert "@pytest.mark.serial\ndef test_stalled_upload_is_dropped_and_leaves_no_file(" in (ROOT / "tests" / "test_webui.py").read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(not (ROOT / ".git").exists() or not (ROOT / LAB_DIR).is_dir(), reason="needs the lab's own checkout")
+def test_no_published_file_holds_a_name_the_public_text_check_refuses():
+    """The public check has its list in a secret, so a pull request cannot run it. These two names came through once and
+    turned public main red; they are built from parts here, for the same reason as ``LAB_DIR``."""
+    import subprocess
+    for name in (LAB_DIR[1:], "dsd-upsample" + "-rs"):
+        r = subprocess.run(["git", "grep", "-lIi", "-e", name, "--", ".", f":!{LAB_DIR}"], cwd=ROOT, capture_output=True, text=True)
+        assert r.returncode in (0, 1), r.stderr
+        assert not r.stdout, f"{name} is written out in: {r.stdout.split()}"
