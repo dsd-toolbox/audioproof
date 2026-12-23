@@ -1,6 +1,7 @@
 """Security and robustness: private core cache, temp folders, exit codes, command templates,
 timeouts, class B end to end, notes in reports."""
 
+import json
 import os
 import stat
 import subprocess
@@ -251,7 +252,7 @@ def test_a_tool_that_writes_nothing_fails_in_the_pre_flight_with_no_report(tmp_p
 
 def _suite(tmp_path, command):
     p = tmp_path / "suite.toml"
-    p.write_text(f'[[device]]\nname = "d"\nadapter = "cli"\nclass = "A"\ncommand = "{command}"\n', encoding="utf-8")
+    p.write_text(f'[[device]]\nname = "d"\nadapter = "cli"\nclass = "A"\ncommand = {json.dumps(command)}\n', encoding="utf-8")
     return p
 
 
