@@ -155,6 +155,7 @@ def _null_source(tmp_path):
 
 
 def test_null_command_device_runs_without_a_shell_and_leaves_other_braces_alone(tmp_path):
+    from dsd_measure import cmdline
     from dsd_measure.nulltest.devices import FileDevice
     script = tmp_path / "t.py"
     script.write_text("import sys, numpy as np\nfrom dsd_measure.wavio import write_wav\n"
@@ -162,10 +163,11 @@ def test_null_command_device_runs_without_a_shell_and_leaves_other_braces_alone(
                       "write_wav(sys.argv[2], np.zeros(4410), 44100, 'float32')\n", encoding="utf-8")
     seen = tmp_path / "seen"
     # ';touch ...' and {braces} are plain words: with a shell the first would run, the second would have crashed .format
-    dev = FileDevice("t", f"{sys.executable} {script} ';touch {tmp_path / 'pwned'} {{x}}' {{output}} {seen}")
+    odd = f";touch {tmp_path / 'pwned'} {{x}}"
+    dev = FileDevice("t", f"{sys.executable} {script} {cmdline.quote(odd)} {{output}} {seen}")
     assert dev.shell is False
     track, info = dev.prepare(_null_source(tmp_path), tmp_path / "w")
-    assert seen.read_text(encoding="utf-8") == f";touch {tmp_path / 'pwned'} {{x}}"
+    assert seen.read_text(encoding="utf-8") == odd
     assert not (tmp_path / "pwned").exists() and info["output_sha256"]
     assert track.rate == 44100
 
