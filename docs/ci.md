@@ -42,7 +42,7 @@ GitHub Actions runs these on the public main branch and on a nightly schedule. T
 
 The nightly run uses the full test suite on ARM, macOS and Windows, and ClusterFuzzLite runs for an hour. The corpus is kept in the action cache and uploaded as an artifact. A crash fails the job. The workflow does not upload a code-scanning report, so it does not request `security-events`.
 
-Valgrind stays on the release candidate gate. So do the soak, the extra release checks and the installers that are built for a tag. The macOS wheel artifacts for a release tag stay on the `wheels-macos` workflow. The `stimuli` workflow (same test signals on Linux and macOS) stays on a tag, nightly and by hand.
+Valgrind stays on the release candidate gate. So do the soak, the extra release checks and the installers that are built for a tag. The macOS installer is also built, installed and run on main when a file that makes it changes (`installer-macos`, a path filter). The macOS wheel artifacts for a release tag stay on the `wheels-macos` workflow. The `stimuli` workflow (same test signals on Linux and macOS) stays on a tag, nightly and by hand.
 
 ## What the times were
 
