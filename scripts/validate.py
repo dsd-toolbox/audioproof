@@ -213,7 +213,7 @@ def section_chain(out, with_tools):
         nt = ra.thdn_notch(seg, FS, f0)
         th = ra.thd_harmonics(seg, FS, f0, fixed=True)
         row = {"case": c["label"], "ours_thdn": m["thdn_db"], "fit_thdn": fit["thdn_db"], "notch_thdn": nt["thdn_db"],
-               "ours_thd": m["thd_db"], "ref_thd": th["thd_db"], "ours_fund": m["fundamental_dbfs"], "ref_fund": fit["fund_dbfs"],
+               "ours_thd": m["thd_db"], "ref_thd": th["thd_db"], "ours_fund": m["fundamental_dbfs"], "ref_fund": fit["fund_dbfs"] + 3.0103,
                "ours_aw": m["thdn_a_db"], "ref_aw": ra.thdn_sinefit(seg, FS, f0, weighted=True, refine=False)["thdn_db"], "ntf": c["ntf"]}
         if with_tools:
             try:
@@ -271,7 +271,7 @@ def section_tools(out):
         rows.append({"metric": "THD+N, dB", "case": f"{lvl:g} dBFS tone, harmonic {rel:g} dB", "truth": truth,
                      "ours": an.tone_metrics(seg, FS, f0, NFFT)["thdn_db"], "fit": ra.thdn_sinefit(x[FS:], FS, f0)["thdn_db"], "sox": s_thdn})
         rows.append({"metric": "tone level, dBFS rms", "case": f"{lvl:g} dBFS tone", "truth": ac._db(p1),
-                     "ours": an.tone_metrics(seg, FS, f0, NFFT)["fundamental_dbfs"], "fit": ra.thdn_sinefit(x[FS:], FS, f0)["fund_dbfs"],
+                     "ours": an.tone_metrics(seg, FS, f0, NFFT)["fundamental_dbfs"], "fit": ra.thdn_sinefit(x[FS:], FS, f0)["fund_dbfs"] + 3.0103,
                      "sox": s_sig, "ffmpeg": ff.get("RMS level dB")})
         log("tools", name, f"truth {truth:.3f} sox {s_thdn:.3f}")
     # (2) white noise at several levels
@@ -416,8 +416,8 @@ def main():
         md += ["## SoX-DSD conditions of the 2021-10 and 2022-06 posts", "", t1, "", t2, "", t3, ""]
     if NOTE:
         md += ["## Notes", ""] + [f"- {n}" for n in NOTE] + [""]
-    (out / "validation.json").write_text(json.dumps(res, indent=1, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)))
-    (out / "validation.md").write_text("\n".join(md))
+    (out / "validation.json").write_text(json.dumps(res, indent=1, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)), encoding="utf-8")
+    (out / "validation.md").write_text("\n".join(md), encoding="utf-8")
     log(f"written {out}/validation.md")
     failed = bool(res.get("known", {}).get("failures"))
     return 1 if failed else 0

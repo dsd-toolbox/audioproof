@@ -48,7 +48,7 @@ def test_encode_decode_roundtrip_level_and_noise():
     y = decode.decode(bits, 2822400, 352800)
     n = 2**18
     m = an.tone_metrics(y[-n:], 352800, f0, n)
-    assert m["fundamental_dbfs"] == pytest.approx(REF_DBFS - 3.0103, abs=0.01)  # level preserved
+    assert m["fundamental_dbfs"] == pytest.approx(REF_DBFS, abs=0.01)  # level preserved
     assert m["sinad_db"] > 95
 
 
@@ -110,5 +110,5 @@ def test_report_is_written_and_deterministic(tmp_path):
     write_device_report(tmp_path / "b", "t", r, meta)
     for f in ("index.html", "results.json", "results.csv", "plots/impulse.svg"):
         assert (tmp_path / "a" / f).read_bytes() == (tmp_path / "b" / f).read_bytes()
-    assert "Summary" in (tmp_path / "a" / "index.html").read_text()
-    assert json.loads((tmp_path / "a" / "results.json").read_text())["metrics"]["polarity"] == "normal"
+    assert "Summary" in (tmp_path / "a" / "index.html").read_text(encoding="utf-8")
+    assert json.loads((tmp_path / "a" / "results.json").read_text(encoding="utf-8"))["metrics"]["polarity"] == "normal"

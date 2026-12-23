@@ -35,7 +35,7 @@ def db(p):
 
 #: Noise levels are quoted in dBFS re the rms of a full-scale sine (AES17, ASR, RMAA), which is
 #: 3.01 dB above the mean square re a peak of 1.0. A white-noise power ``p`` therefore reads
-#: ``db(p) + SINE_REF_DB``. Tone levels already use this reference (a -6.02 dBFS sine reads -6.02).
+#: ``db(p) + SINE_REF_DB``. Tone levels use the same reference (a -6.02 dBFS sine reads -6.02), since analysis version 3.
 SINE_REF_DB = 10 * np.log10(2.0)
 
 
@@ -141,7 +141,7 @@ def tone_metrics(x, fs, f0, nfft=2**18, band=(20.0, 20000.0), nharm=9, fund_leve
     noise_w = notch_noise(pw, k0, mask)
     top = max(harm, key=harm.get) if harm else None
     res = {
-        "fundamental_dbfs": float(db(fund) ),
+        "fundamental_dbfs": float(db(fund) + SINE_REF_DB),
         "thd_db": float(db(hp / fund)) if harm else float("-inf"),
         "thdn_db": float(db(noise_total / fund)),
         "thdn_a_db": float(db(noise_w / fund_w)),
@@ -372,10 +372,10 @@ def multitone_metrics(x, fs, nfft, tone_bins, nseg=8, step=None, f_max=20000.0):
         mask &= f <= f_max
         resid = p[mask]
         res[label] = {
-            "tone_min_dbfs": float(db(tone_p.min())),
-            "tone_mean_dbfs": float(db(tone_p.mean())),
-            "residual_max_dbfs": float(db(resid.max())),
-            "residual_mean_dbfs": float(db(resid.mean())),
+            "tone_min_dbfs": float(db(tone_p.min()) + SINE_REF_DB),
+            "tone_mean_dbfs": float(db(tone_p.mean()) + SINE_REF_DB),
+            "residual_max_dbfs": float(db(resid.max()) + SINE_REF_DB),
+            "residual_mean_dbfs": float(db(resid.mean()) + SINE_REF_DB),
             "distortion_free_range_db": float(db(tone_p.min()) - db(resid.max())),
             "per_tone_snr_db": [float(v) for v in db(tone_p) - db(resid.mean())],
         }
@@ -429,7 +429,7 @@ def jtest_metrics(x, fs, nfft=2**20, nseg=8, bits=24, fs_nominal=None, margin_db
 
     found = {o: v for o, v in side.items() if v > local_noise(o) * gain and v > expect[o] * gain}
     count = sum(1 for v in side.values() if db(v) > -130)
-    res = {"carrier_dbfs": float(db(carrier)), "noise_floor_db": float(db(floor / carrier)),
+    res = {"carrier_dbfs": float(db(carrier) + SINE_REF_DB), "noise_floor_db": float(db(floor / carrier)),
            "bin_hz": float(fs / nfft), "sidebands_detected": len(found), "sidebands_above_minus130": int(count),
            "note": "file-level jitter test (arithmetic only)"}
     if found:
@@ -442,11 +442,11 @@ def jtest_metrics(x, fs, nfft=2**20, nseg=8, bits=24, fs_nominal=None, margin_db
 
 def tone_level_db(x, fs, f0, nfft):
     """RMS level of a coherent tone in dBFS (lobe power -> rms)."""
-    return float(db(lobe_power(power_spectrum(x, nfft), tone_bin(f0, nfft, fs))))
+    return float(db(lobe_power(power_spectrum(x, nfft), tone_bin(f0, nfft, fs))) + SINE_REF_DB)
 
 
 def linearity(x, marks, fs, f0, nfft, lead=0.0):
-    """Level error per step: measured tone level minus its nominal level (both dBFS rms).
+    """Level error per step: measured tone level minus its nominal level (both dBFS re the rms of a full-scale sine).
 
     Each step uses the largest power-of-two segment (at most ``nfft``) after ``lead`` seconds.
     ``f0`` must be coherent for that length (a power-of-two segment of a coherent tone is).
@@ -456,8 +456,8 @@ def linearity(x, marks, fs, f0, nfft, lead=0.0):
         seg = x[a + int(lead * fs) : b]
         n = min(nfft, 1 << int(np.floor(np.log2(len(seg)))))
         p = power_spectrum(seg, n)
-        meas = db(lobe_power(p, tone_bin(f0, n, fs)))
-        nominal = lv - 3.0103
+        meas = db(lobe_power(p, tone_bin(f0, n, fs))) + SINE_REF_DB
+        nominal = lv
         out.append({"level_dbfs": lv, "measured_dbfs": float(meas), "error_db": float(meas - nominal)})
     return out
 

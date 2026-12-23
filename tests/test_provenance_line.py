@@ -21,13 +21,13 @@ def result():
 
 
 def _check_page(folder, version):
-    page, md = (folder / "index.html").read_text(), (folder / "index.md").read_text()
+    page, md = (folder / "index.html").read_text(encoding="utf-8"), (folder / "index.md").read_text(encoding="utf-8")
     assert page.count(f"<footer>{LINE} {version}, <a href='{URL}'>") == 1
     assert md.count(f"{LINE} {version}, [github.com/dsd-toolbox/dsd-measure]({URL}).") == 1
     svgs = sorted((folder / "plots").glob("*.svg"))
     assert svgs
     for f in svgs:
-        text = f.read_text()
+        text = f.read_text(encoding="utf-8")
         assert text.count(f"{LINE} {version}, {URL}") == 1, f.name
 
 
@@ -53,7 +53,7 @@ def test_the_line_keeps_plots_reproducible(tmp_path, result):
     write_device_report(tmp_path / "b", "t", r, meta)
     for f in (tmp_path / "a" / "plots").glob("*.svg"):
         assert f.read_bytes() == (tmp_path / "b" / "plots" / f.name).read_bytes()
-        text = f.read_text()
+        text = f.read_text(encoding="utf-8")
         assert not re.search(r"\d{4}-\d\d-\d\d", text)  # no date
         assert str(Path.home()) not in text and str(tmp_path) not in text  # no path of this machine
 
@@ -88,7 +88,7 @@ def test_a_hostile_recorded_version_is_escaped_in_html_and_restricted_in_markdow
     hostile = "1.0<script>alert(1)</script>[x](javascript:y)\n# h $\\frac{1}{0}$"
     meta = {"device": a.describe(), "profile": "quick", "reference_chain": "1", "versions": {"dsd_measure": hostile}}
     write_device_report(tmp_path / "d", "t", r, meta)
-    page, md = (tmp_path / "d" / "index.html").read_text(), (tmp_path / "d" / "index.md").read_text()
+    page, md = (tmp_path / "d" / "index.html").read_text(encoding="utf-8"), (tmp_path / "d" / "index.md").read_text(encoding="utf-8")
     footer = page[page.index("<footer>"):page.index("</footer>")]
     assert "<script>" not in footer and "&lt;script&gt;" in footer
     line = next(x for x in md.splitlines() if x.startswith(LINE))
@@ -96,6 +96,6 @@ def test_a_hostile_recorded_version_is_escaped_in_html_and_restricted_in_markdow
     assert re.fullmatch(r"[A-Za-z0-9._+~?-]+", version) and version.startswith("1.0?script?alert")
     assert "[x]" not in md and "<script>" not in md
     for f in (tmp_path / "d" / "plots").glob("*.svg"):  # plots take the same restricted text: no math text, no markup
-        svg = f.read_text()
+        svg = f.read_text(encoding="utf-8")
         assert svg.count(f"{LINE} 1.0?script?alert") == 1 and "frac{" not in svg and "alert(1)" not in svg
 

@@ -36,7 +36,7 @@ TEXT_FILES = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", *sorted((ROOT / "doc
 def test_no_audibility_or_ranking_words_in_the_tree():
     bad = []
     for p in TEXT_FILES:
-        for n, line in enumerate(p.read_text().splitlines(), 1):
+        for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
             m = BANNED.search(line)
             if m:
                 bad.append(f"{p.relative_to(ROOT)}:{n}: {m.group(0)}")
@@ -46,7 +46,7 @@ def test_no_audibility_or_ranking_words_in_the_tree():
 def test_the_shipped_example_reports_use_the_same_language():
     bad = []
     for p in sorted((ROOT / "examples" / "reference-chain").rglob("index.md")):
-        text = p.read_text()
+        text = p.read_text(encoding="utf-8")
         if BANNED.search(text) or re.search(r"quieter is better|is better\.|excellent\)|audible", text):
             bad.append(str(p.relative_to(ROOT)))
     assert not bad, bad
@@ -71,13 +71,13 @@ def test_unchecked_sources_are_marked():
     for name in ("range_120_db", "flat_db", "level_jnd_db", "group_delay_ms"):
         assert not cn.THRESHOLDS[name]["settled"]
         assert all("not checked" in label for label, _ in cn.THRESHOLDS[name]["sources"]), name
-    doc = (ROOT / "docs" / "conclusions.md").read_text()
+    doc = (ROOT / "docs" / "conclusions.md").read_text(encoding="utf-8")
     assert doc.count("cited, not checked against the paper") >= 4
 
 
 def _two_results(delta):
     ex = ROOT / "examples" / "reference-chain" / "reference-decoder" / "results.json"
-    base = json.loads(ex.read_text())
+    base = json.loads(ex.read_text(encoding="utf-8"))
     a = {**base, "plots": {}}
     b = copy.deepcopy(a)
     b["metrics"]["tone_0dbsacd"]["sinad_db"] -= delta
@@ -88,10 +88,10 @@ def _two_results(delta):
 @pytest.mark.parametrize("delta", [0.01, 3.0])
 def test_comparison_table_marks_no_better_cell(tmp_path, delta):
     write_comparison(tmp_path / "c", _two_results(delta), {"profile": "quick"})
-    html = (tmp_path / "c" / "index.html").read_text()
+    html = (tmp_path / "c" / "index.html").read_text(encoding="utf-8")
     assert "v best" not in html and "font-weight:700" not in html.split("</style>")[0].split(".best")[-1][:20]
     assert "No cell is marked" in html and "no repeatability interval has been measured yet" in html
-    md = (tmp_path / "c" / "index.md").read_text()
+    md = (tmp_path / "c" / "index.md").read_text(encoding="utf-8")
     assert not BANNED.search(md) and not BANNED.search(html)
 
 
@@ -109,7 +109,7 @@ def test_comparison_says_how_far_apart_without_naming_the_better_one():
 
 def test_no_text_attributes_the_weighting_or_the_notch_to_aes17():
     for p in TEXT_FILES:
-        for n, line in enumerate(p.read_text().splitlines(), 1):
+        for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
             if "AES17" not in line:
                 continue
             low = line.lower()
@@ -120,7 +120,7 @@ def test_no_text_attributes_the_weighting_or_the_notch_to_aes17():
 
 
 def test_the_limits_page_lists_each_aes17_difference():
-    t = (ROOT / "docs" / "methodology-limits.md").read_text()
+    t = (ROOT / "docs" / "methodology-limits.md").read_text(encoding="utf-8")
     for needle in ("997 Hz", "CCIR-RMS", "Q between 1.2 and 3", "5.2.8", "6.4.1", "6.3.2", "5.1.3"):
         assert needle in t, needle
     assert "Only the 20 kHz band edge and the dBFS-re-sine convention follow AES17-2020" in t
@@ -145,7 +145,7 @@ def test_sox_default_modulator_is_sdm_8_and_the_level_mapping_is_recorded(tmp_pa
 
 
 def _script(path, body):
-    path.write_text("#!/bin/sh\n" + body)
+    path.write_text("#!/bin/sh\n" + body, encoding="utf-8")
     path.chmod(path.stat().st_mode | stat.S_IXUSR)
     return path
 
@@ -185,13 +185,13 @@ def test_versions_and_hashes_reach_the_provenance_and_results(tmp_path):
     exe = Path(__file__).with_name("stubtool.py")
     suite = tmp_path / "s.toml"
     suite.write_text(f'[suite]\nname = "t"\nprofile = "quick"\n[[device]]\nname = "stub"\nadapter = "cli"\nclass = "A"\n'
-                     f'command = "{sys.executable} {exe} {{input}} {{output}}"\nversion = "stub 1.0"\n')
+                     f'command = "{sys.executable} {exe} {{input}} {{output}}"\nversion = "stub 1.0"\n', encoding="utf-8")
     out, failed = run_suite(suite, tmp_path / "out", "quick", only=["levels"], log=lambda *a, **k: None)
-    prov = json.loads((out / "stub" / "provenance.json").read_text())
+    prov = json.loads((out / "stub" / "provenance.json").read_text(encoding="utf-8"))
     dv = prov["device_versions"]
     assert dv["declared_version"] == "stub 1.0" and dv["sha256"] == adapters.sha256_file(sys.executable)
-    assert json.loads((out / "stub" / "results.json").read_text())["device_versions"] == dv
-    assert "Device executable SHA-256" in (out / "stub" / "index.html").read_text()
+    assert json.loads((out / "stub" / "results.json").read_text(encoding="utf-8"))["device_versions"] == dv
+    assert "Device executable SHA-256" in (out / "stub" / "index.html").read_text(encoding="utf-8")
 
 
 def _cmp_metrics(out_rate, kind="float", bits=32):
@@ -226,11 +226,11 @@ def test_a_comparison_run_warns_and_the_report_says_so(tmp_path):
     suite = tmp_path / "s.toml"
     suite.write_text('[suite]\nname = "t"\nprofile = "quick"\n'
                      '[[device]]\nname = "a"\nadapter = "reference"\nclass = "A"\nout_rate = 44100\n'
-                     '[[device]]\nname = "b"\nadapter = "reference"\nclass = "A"\nout_rate = 88200\n')
+                     '[[device]]\nname = "b"\nadapter = "reference"\nclass = "A"\nout_rate = 88200\n', encoding="utf-8")
     lines = []
     out, _ = run_suite(suite, tmp_path / "out", "quick", only=["levels"], log=lambda m="", end="\n": lines.append(m))
     assert any(l.startswith("WARNING: not like-for-like") for l in lines)  # noqa: E741
-    cj = json.loads((out / "comparison" / "results.json").read_text())
+    cj = json.loads((out / "comparison" / "results.json").read_text(encoding="utf-8"))
     assert cj["like_for_like"] is False and "44.1 kHz" in cj["conditions"]["a"] and "88.2 kHz" in cj["conditions"]["b"]
 
 
@@ -287,7 +287,7 @@ def test_float_output_is_never_format_limited():
 
 def test_the_report_row_shows_width_rate_and_both_bounds():
     from dsd_measure.report import summary_rows
-    base = json.loads((ROOT / "examples" / "reference-chain" / "reference-decoder" / "results.json").read_text())["metrics"]
+    base = json.loads((ROOT / "examples" / "reference-chain" / "reference-decoder" / "results.json").read_text(encoding="utf-8"))["metrics"]
     m = copy.deepcopy(base)
     m["tone_0dbsacd"]["sinad_db"] = 135.9
     m["output_format"] = of.summary({"container": "wav", "kind": "int", "bits": 24, "rate": 44100})
@@ -320,33 +320,33 @@ def test_null_test_format_limit_covers_24_bit():
 # ----------------------------------------------------------------------------- 5. the limits page
 
 def test_the_limits_page_exists_is_linked_and_lists_the_not_claimed_items():
-    page = (ROOT / "docs" / "methodology-limits.md").read_text()
+    page = (ROOT / "docs" / "methodology-limits.md").read_text(encoding="utf-8")
     assert "# Methodology limits" in page and page.rstrip().endswith("Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).")
     for needle in ("higher quality than", "output rate, one modulator or one output format", "Audibility of anything", "AES17 measurements or conformance",
                    "Independent validation", "same numbers on any machine", "repeatability interval", "idle tones",
                    "hardware DACs"):
         assert needle in page, needle
-    assert "docs/methodology-limits.md" in (ROOT / "README.md").read_text()
-    assert "methodology-limits.md" in (ROOT / "docs" / "README.md").read_text()
+    assert "docs/methodology-limits.md" in (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "methodology-limits.md" in (ROOT / "docs" / "README.md").read_text(encoding="utf-8")
 
 
 def test_the_example_sox_suite_runs_the_best_documented_settings_first():
-    s = (ROOT / "examples" / "suites" / "sox.toml").read_text()
+    s = (ROOT / "examples" / "suites" / "sox.toml").read_text(encoding="utf-8")
     assert s.index('modulator = "sdm-8"') < s.index('modulator = "clans-8"')
     assert "input_gain_db = 6.0206" in s
 
 
 def test_citation_file_matches_the_release():
     import tomllib
-    cff = (ROOT / "CITATION.cff").read_text()
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+    cff = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     assert f'version: "{version}"' in cff and "cff-version: 1.2.0" in cff
     assert "repository-code: \"https://github.com/dsd-toolbox/dsd-measure\"" in cff and "Apache-2.0" in cff
-    assert "CITATION.cff" in (ROOT / "README.md").read_text()
+    assert "CITATION.cff" in (ROOT / "README.md").read_text(encoding="utf-8")
 
 
 def test_citation_license_is_one_spdx_string():
-    lines = [ln for ln in (ROOT / "CITATION.cff").read_text().splitlines() if ln.startswith("license:")]
+    lines = [ln for ln in (ROOT / "CITATION.cff").read_text(encoding="utf-8").splitlines() if ln.startswith("license:")]
     assert lines == ["license: Apache-2.0"]  # Zenodo rejects a list or an expression
-    readme = (ROOT / "README.md").read_text()
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "MIT OR Apache-2.0" in readme and "LICENSE-MIT" in readme and "LICENSE-APACHE" in readme

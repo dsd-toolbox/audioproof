@@ -121,9 +121,12 @@ def _check_private(path, what):
     st = os.lstat(path)
     if stat.S_ISLNK(st.st_mode):
         raise UnsafeCacheError(f"{what} {path} is a symbolic link")
-    if st.st_uid != os.geteuid():
+    # Windows has no owner id or group/other bits in st_mode (no os.geteuid; the mode reads 0o666): the profile
+    # directory's own access list is what protects the cache there.
+    posix = os.name != "nt"
+    if posix and st.st_uid != os.geteuid():
         raise UnsafeCacheError(f"{what} {path} is owned by another user")
-    if st.st_mode & 0o022:
+    if posix and st.st_mode & 0o022:
         raise UnsafeCacheError(f"{what} {path} is writable by group or others (mode {st.st_mode & 0o7777:o})")
     return st
 
@@ -137,7 +140,7 @@ def _private_dir(d):
     st = _check_private(d, "cache directory")
     if not stat.S_ISDIR(st.st_mode):
         raise UnsafeCacheError(f"{d} is not a directory")
-    if st.st_mode & 0o077:
+    if os.name != "nt" and st.st_mode & 0o077:
         raise UnsafeCacheError(f"cache directory {d} is accessible to others (mode {st.st_mode & 0o7777:o})")
     return d
 

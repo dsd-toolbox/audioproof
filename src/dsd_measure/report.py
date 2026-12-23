@@ -879,7 +879,7 @@ def plot_data(result):
 
 def load_plot_data(path):
     """A result as ``device_plots`` takes it, from a device folder's ``plot-data.json``."""
-    return json.loads(Path(path).read_text())
+    return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
 def write_device_report(outdir, name, result, meta):
@@ -907,13 +907,13 @@ def write_device_report(outdir, name, result, meta):
             f"<a href=provenance.json>provenance.json</a>. Plots as files are in <code>plots/</code>.</p>")
     sub = (f"Class {meta['device']['class']} ({'DSD to PCM converter' if meta['device']['class'] == 'A' else 'PCM to DSD modulator'}); "
            f"{rate_label(meta['device'].get('dsd_rate', 2822400))}; profile {meta['profile']}; reference chain {meta['reference_chain']}.")
-    (out / "index.html").write_text(_page(f"{name}: measurement report", body, sub))
+    (out / "index.html").write_text(_page(f"{name}: measurement report", body, sub), encoding="utf-8")
     for _kind, key_, svg, *_ in plots:
-        (out / "plots" / f"{key_}.svg").write_text(svg)
-    (out / "results.json").write_text(json.dumps({"headline": headline, "conclusions": concl, "device_versions": meta.get("device_versions"), "versions": meta.get("versions"), "metrics": M, "not_run": result["not_run"], "notes": result["notes"]}, indent=1, default=str))
-    (out / "plot-data.json").write_text(json.dumps(plot_data(result)))  # what `load_plot_data` needs to draw this device again, e.g. overlaid with another
-    (out / "provenance.json").write_text(json.dumps(meta, indent=1, default=str))
-    with open(out / "results.csv", "w", newline="") as f:
+        (out / "plots" / f"{key_}.svg").write_text(svg, encoding="utf-8")
+    (out / "results.json").write_text(json.dumps({"headline": headline, "conclusions": concl, "device_versions": meta.get("device_versions"), "versions": meta.get("versions"), "metrics": M, "not_run": result["not_run"], "notes": result["notes"]}, indent=1, default=str), encoding="utf-8")
+    (out / "plot-data.json").write_text(json.dumps(plot_data(result)), encoding="utf-8")  # what `load_plot_data` needs to draw this device again, e.g. overlaid with another
+    (out / "provenance.json").write_text(json.dumps(meta, indent=1, default=str), encoding="utf-8")
+    with open(out / "results.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["metric", "value"])
         for k, v in flatten(M):
@@ -926,7 +926,7 @@ def write_device_report(outdir, name, result, meta):
         if take:
             md.append(f"- **{key_}**: {take}")
     md += ["", _measured_with_md()]
-    (out / "index.md").write_text("\n".join(md) + "\n")
+    (out / "index.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     return headline
 
 
@@ -985,7 +985,7 @@ def write_comparison(outdir, results, meta):
     same, _ = like_for_like([(n, r["metrics"]) for n, r in results])
     (out / "results.json").write_text(json.dumps(
         {"devices": names, "headline": headline, "like_for_like": same,
-         "conditions": {n: condition_text(r["metrics"]) for n, r in results}, "conclusions": concl}, indent=1, default=str))
+         "conditions": {n: condition_text(r["metrics"]) for n, r in results}, "conclusions": concl}, indent=1, default=str), encoding="utf-8")
     body = (f"<p class=result>{html.escape(headline)}</p>{_conclusions_html(concl)}{_measured_html(mm) if mm else ''}<p class=legend>{html.escape(LEGEND)} No cell is marked: no repeatability interval has been measured yet, so no difference is called an improvement. 'floor' marks a figure within 6 dB of that "
             f"device's reference floor, so it may be limited by the measurement.</p>"
             f"<h2>Summary</h2><div class=card><table><tr><th>Metric</th>{head}</tr>{''.join(trs)}</table></div>"
@@ -994,10 +994,10 @@ def write_comparison(outdir, results, meta):
             f"<details><summary>More overlays</summary><div class=grid>{det}</div></details>"
             f"<p>Per-device reports: " + ", ".join(f"<a href='../{html.escape(n)}/index.html'>{html.escape(n)}</a>" for n in names)
             + ". Raw numbers: <a href=results.csv>results.csv</a>; conclusions as data: <a href=results.json>results.json</a>.</p>")
-    (out / "index.html").write_text(_page("Comparison report", body, f"{len(names)} devices; profile {meta['profile']}."))
+    (out / "index.html").write_text(_page("Comparison report", body, f"{len(names)} devices; profile {meta['profile']}."), encoding="utf-8")
     for _kind, key_, svg, *_ in plots:
-        (out / "plots" / f"{key_}.svg").write_text(svg)
-    with open(out / "results.csv", "w", newline="") as f:
+        (out / "plots" / f"{key_}.svg").write_text(svg, encoding="utf-8")
+    with open(out / "results.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(["device", "metric", "value"])
         for n, r in results:
@@ -1008,5 +1008,5 @@ def write_comparison(outdir, results, meta):
         md.append(f"| {k} | " + " | ".join((rows_by[n][k]["value"] + (" (floor)" if rows_by[n][k]["flag"] else "")) if k in rows_by[n] else _absent(klass[n], k) for n in names) + " |")
     md += _notes_md([f"{n}: {t}" for n, r in results for t in r.get("notes", [])])
     md += ["", _measured_with_md()]
-    (out / "index.md").write_text("\n".join(md) + "\n")
+    (out / "index.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     return headline
