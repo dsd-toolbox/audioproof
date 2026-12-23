@@ -58,7 +58,7 @@ used and how many samples overloaded.
   `dsd::DsdWriter`, `dsd::write_file`, `dsd::convert` (DSF <-> DFF, bit exact).
 * `decode::decode_stream` / `decode::decode`: DSD to PCM, streaming, the same, bit for bit to
   `resample_poly` with the same taps.
-* `pcm::PcmStream`: streaming WAV (`dsd2pcm` 0.2.1 `WavReader`, `default-features = false`) and AIFF (`aiff::AiffReader`, marked for a later merge). `wav::write_wav` writes a WAV file.
+* `pcm::PcmStream`: streaming WAV (header and sample formats from `dsd2pcm` 0.2.1, `default-features = false`) and AIFF (`aiff::AiffReader`, marked for a later merge). A float WAV with a NaN or infinite sample is an error that names the first one. `wav::write_wav` writes a WAV file.
 * `signals::*`: the test-signal generators of the Python tool.
 * `modulator::{design_ntf, dsm_run, encode, encode_stream}`.
 
