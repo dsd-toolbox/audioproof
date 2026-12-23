@@ -311,12 +311,7 @@ Since 0.1.3 the interpolator in front of the reference modulator runs each filte
 
 A single 0.1.3 report is one draw from this distribution, as a 0.1.1 report was: its SINAD reads 146.9 dB where the 0.1.1 report read 147.0 dB, and its multitone floor 152.7 dB where 0.1.1 read 150.7 dB. The stimulus cache and the parallel runner change nothing at all: a cached run, a run with any number of jobs and a serial run without the cache write the same `results.json`, number for number (`tests/test_perf.py`).
 
-To run the ensemble again (12 seeds, four runs at a time; about four minutes of one core per seed, and up to 2.5 GB of memory per run):
-
-<!-- docs-run: skip="ensemble of repeated runs for the release gate, many CPU-hours" -->
-```sh
-sh scripts/repeatability/run.sh ensemble 12 4
-```
+The program that ran the ensemble was part of the Python version. It is in the history, at commit `9bf11baa8789`.
 
 ## Known limits
 

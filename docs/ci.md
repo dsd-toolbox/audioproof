@@ -8,7 +8,7 @@ Which check runs where, and what it proves.
 |---|---|---|
 | `rust-lint` | pull request, main | public-text audit, `cargo fmt`, `clippy` and `cargo doc` without warnings, `cargo deny` (licences, advisories, sources, duplicate versions) |
 | `rust-test` | pull request, main | the library without the command line, then every test in a release build: known answers, the comparison with the recorded reference results, peak memory, program size and number of crates, hostile files, cancelling |
-| `rust-fuzz` | pull request that changes a file reader | 60 seconds of fuzzing for each reader. It does not block the merge; read a red run before merging |
+| `rust-fuzz` | pull request that changes a file reader; weekly | 60 seconds of fuzzing for each reader, and 10 minutes for each once a week. It does not block the merge; read a red run before merging |
 | `workflows` | pull request, main | security audit of the GitHub workflows |
 | `docs` | pull request, main | page layout, links, facts and marked command blocks |
 | `CI` on GitHub | after a merge, nightly | every test on Linux x86-64, Linux on ARM and Windows, and a build with Rust 1.85 |
