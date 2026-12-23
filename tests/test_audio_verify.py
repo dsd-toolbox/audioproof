@@ -69,8 +69,22 @@ def _run(tmp_path, mode, **kw):
     return code, json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))
 
 
-def test_good_decoder_passes(tmp_path, small_corpus):
-    code, r = _run(tmp_path, "good")
+@pytest.fixture(scope="module")
+def good_run(tmp_path_factory):
+    """One run of the good decoder over the small corpus, shared by the two tests that read it (it is deterministic)."""
+    full = flacgen.builtin_corpus()
+    mp = pytest.MonkeyPatch()
+    mp.setattr(flacgen, "builtin_corpus", lambda: list(full[::9]))
+    mp.setenv("DSD_MEASURE_NO_CACHE", "1")   # what tests/conftest.py sets for a single test
+    mp.setenv("DSD_MEASURE_JOBS", "1")
+    try:
+        yield _run(tmp_path_factory.mktemp("good"), "good")
+    finally:
+        mp.undo()
+
+
+def test_good_decoder_passes(good_run):
+    code, r = good_run
     assert code == 0 and r["result"] == "pass" and r["failed"] == 0 and r["cases"] > 30
 
 
@@ -103,8 +117,8 @@ def test_a_windows_path_in_the_command_keeps_its_backslashes(monkeypatch):
     assert harness.split_command(r'"C:\Program Files\d.exe" {input} {output}') == [r"C:\Program Files\d.exe", "{input}", "{output}"]
 
 
-def test_damaged_files_rejected_by_both_are_counted(tmp_path, small_corpus):
-    code, r = _run(tmp_path, "good")
+def test_damaged_files_rejected_by_both_are_counted(good_run):
+    code, r = good_run
     assert r["damaged_rejected_by_both"] > 0
 
 
