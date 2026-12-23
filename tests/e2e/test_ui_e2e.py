@@ -11,6 +11,14 @@ from playwright.sync_api import expect
 DONE = "#progress-text:has-text('Measurement finished.')"
 
 
+def wait_done(page, done=DONE, timeout=120000):
+    """Wait for the end of a run. A run that ended with an error fails here at once, with what the page says."""
+    page.wait_for_selector(f"{done}, p.error:not([hidden])", timeout=timeout)
+    error = page.locator("p.error:not([hidden])")
+    if error.count():
+        raise AssertionError(f"the page shows: {error.first.inner_text()}\n{page.locator('#log').text_content()}")
+
+
 def drop_file(page, name, data, zone="drop-a"):
     """A real drag-and-drop event carrying a File (not just setting the input)."""
     page.evaluate(
@@ -45,7 +53,7 @@ def ui_run_dirs(ui):
 
 def test_run_quick_and_figures_equal_cli(page, ui, tmp_path):
     run_ui(page, "Reference decoder (DSD to PCM)")
-    page.wait_for_selector(DONE, timeout=120000)
+    wait_done(page)
     frame = page.frame_locator("#report")
     assert "measurement report" in frame.locator("h1").inner_text()
     assert "Measured with dsd-measure" in page.locator("#measured-with").inner_text()
@@ -61,7 +69,7 @@ def test_run_quick_and_figures_equal_cli(page, ui, tmp_path):
 def test_report_page_shows_cli_summary_values(page, ui, tmp_path):
     from dsd_measure.report import summary_pairs
     run_ui(page, "Reference decoder (DSD to PCM)")
-    page.wait_for_selector(DONE, timeout=120000)
+    wait_done(page)
     run_dir = ui_run_dirs(ui)[-1]
     (res,) = list((run_dir / "report").glob("*/results.json"))
     pairs = summary_pairs(json.loads(res.read_text(encoding="utf-8"))["metrics"])
@@ -75,7 +83,7 @@ def test_compare_two_runs_side_by_side(page_plots):
     page = page_plots
     for label in ("Reference decoder (DSD to PCM)", "Reference modulator (PCM to DSD)"):
         run_ui(page, label)
-        page.wait_for_selector(DONE, timeout=120000)
+        wait_done(page)
         expect(page.locator("#run")).to_be_enabled()
     boxes = page.locator("#history input[type=checkbox]")
     expect(boxes).to_have_count(2)  # the history list loads just after the run ends
@@ -130,7 +138,7 @@ def test_compare_two_files_side_by_side(page, tone_dsfs):
         drop_file(page, f"{key}.dsf", tone_dsfs[key].read_bytes(), zone)
     page.wait_for_selector("#st-b:has-text('DSF, DSD64, 1 channel')")
     page.get_by_role("button", name="Compare the two files").click()
-    page.wait_for_selector("#pb-files .ptext:has-text('Analysis finished.')", timeout=180000)
+    wait_done(page, "#pb-files .ptext:has-text('Analysis finished.')", 180000)
     table = page.locator("#out-files table")
     table.wait_for()
     heads = table.locator("th").all_inner_texts()
@@ -152,7 +160,7 @@ def test_analyse_one_file_short_file_says_dr_not_measured(page, dsf_bytes):
     drop_file(page, "short.dsf", dsf_bytes, "drop-1")
     page.wait_for_selector("#st-1:has-text('DSF, DSD64, 2 channel')")
     page.get_by_role("button", name="Analyse the file").click()
-    page.wait_for_selector("#pb-one .ptext:has-text('Analysis finished.')", timeout=120000)
+    wait_done(page, "#pb-one .ptext:has-text('Analysis finished.')", 120000)
     page.locator("#out-one table").wait_for()
     assert "not measured" in page.locator("#out-one table").inner_text()
 
@@ -162,7 +170,7 @@ def test_analyse_one_file_known_tone(page, tone_dsfs):
     drop_file(page, "loud.dsf", tone_dsfs["loud"].read_bytes(), "drop-1")
     page.wait_for_selector("#st-1:has-text('1 channel')")
     page.get_by_role("button", name="Analyse the file").click()
-    page.wait_for_selector("#pb-one .ptext:has-text('Analysis finished.')", timeout=180000)
+    wait_done(page, "#pb-one .ptext:has-text('Analysis finished.')", 180000)
     page.locator("#out-one table").wait_for()
     text = page.locator("#out-one table").inner_text()
     assert "-20.0" in text and "-23.0" in text  # peak and RMS of a -20 dBFS sine, in dBFS
@@ -284,7 +292,7 @@ def row_button(page, row, name):
 
 def test_name_view_suite_run_again_and_delete(page):
     run_ui(page, "Reference decoder (DSD to PCM)")
-    page.wait_for_selector(DONE, timeout=120000)
+    wait_done(page)
     expect(page.get_by_role("button", name="Open the report folder")).to_be_visible()
     page.locator("#history li").first.wait_for()
     page.get_by_label(re.compile("^Name for")).fill("before the update")
@@ -295,7 +303,7 @@ def test_name_view_suite_run_again_and_delete(page):
     expect(page.locator("#suite-title")).to_contain_text("read only")
     assert page.locator("#suite-text").evaluate("e => e.isContentEditable") is False
     row_button(page, 0, "Run again").click()
-    page.wait_for_selector(DONE, timeout=120000)
+    wait_done(page)
     expect(page.locator("#history li")).to_have_count(2)
     expect(page.locator("#history li").nth(1)).to_contain_text("before the update")
     # the newest first; delete it, but only after being asked
@@ -325,7 +333,7 @@ def test_full_saved_results_ask_before_anything_is_deleted(page, ui):
     expect(page.locator("#run")).to_be_enabled()
     run_ui(page, "Reference decoder (DSD to PCM)")
     page.get_by_role("button", name="Delete it and start").click()
-    page.wait_for_selector(DONE, timeout=120000)
+    wait_done(page)
     assert not dirs[0].exists() and dirs[1].exists()
 
 
@@ -341,7 +349,7 @@ def test_a_named_result_is_never_deleted_to_make_room(page, ui):
     page.wait_for_selector("#ask:not([hidden])")
     assert "Old converter 1" in page.locator("#ask-text").inner_text()  # the oldest unnamed one, not "keep me"
     page.get_by_role("button", name="Keep up to 25 results, then start").click()
-    page.wait_for_selector(DONE, timeout=120000)
+    wait_done(page)
     assert all(d.exists() for d in dirs)
 
 
