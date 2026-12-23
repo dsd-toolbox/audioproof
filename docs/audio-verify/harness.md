@@ -1,11 +1,11 @@
-[dsd-measure](../../README.md) › [Documentation](../README.md) › audio-verify harness
+[dsd-measure](../../README.md) › [Documentation](../README.md) › audio-verify: the harness
 
 # audio-verify: the harness
 
 `audio-verify run` checks a decoder (or, in measured mode, any audio converter) that you give as a command. It is part of the dsd-measure package and needs no other tool.
 
 <!-- docs-run: skip="needs a decoder of your own" -->
-```
+```sh
 audio-verify run --codec flac --command "my-decoder {input} {output}" -o report --json report/result.json
 ```
 
@@ -33,3 +33,6 @@ A file fails when the decoded samples differ from the reference (the report name
 ## See also
 
 - [Documentation](../README.md)
+- [Command line options](../options.md)
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
