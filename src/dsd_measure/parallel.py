@@ -146,8 +146,54 @@ def _terminate(*_):
     raise KeyboardInterrupt  # so a running tool's process group is killed (adapters.run_checked)
 
 
+_JOB = None  # the worker's job object (Windows); Windows closes it when the worker ends, however it ends
+
+
+def _tie_children(k32=None):
+    """Windows: every process this one starts from now on ends when this one ends.
+
+    The worker joins a job object of its own with "kill on close" set and holds the only handle to it. This also
+    covers a worker the process pool ends by itself: once one worker is gone it calls ``TerminateProcess`` on the
+    others, which gives them no chance to stop their tool. Returns False when Windows refuses."""
+    global _JOB
+    import ctypes
+    from ctypes import wintypes
+
+    class Basic(ctypes.Structure):  # JOBOBJECT_BASIC_LIMIT_INFORMATION
+        _fields_ = [("process_time", ctypes.c_int64), ("job_time", ctypes.c_int64), ("flags", ctypes.c_uint32),
+                    ("min_set", ctypes.c_size_t), ("max_set", ctypes.c_size_t), ("processes", ctypes.c_uint32),
+                    ("affinity", ctypes.c_size_t), ("priority", ctypes.c_uint32), ("scheduling", ctypes.c_uint32)]
+
+    class Extended(ctypes.Structure):  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        _fields_ = [("basic", Basic), ("io", ctypes.c_uint64 * 6), ("memory", ctypes.c_size_t * 4)]
+
+    if k32 is None:
+        k32 = ctypes.WinDLL("kernel32")
+        k32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+        k32.CreateJobObjectW.restype = wintypes.HANDLE
+        k32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        k32.GetCurrentProcess.argtypes = []
+        k32.GetCurrentProcess.restype = wintypes.HANDLE
+        k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    job = k32.CreateJobObjectW(None, None)
+    if not job:
+        return False
+    info = Extended()
+    info.basic.flags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    # 9: JobObjectExtendedLimitInformation
+    if not (k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info))
+            and k32.AssignProcessToJobObject(job, k32.GetCurrentProcess())):
+        k32.CloseHandle(job)
+        return False
+    _JOB = job
+    return True
+
+
 def _init_worker():
     signal.signal(signal.SIGTERM, _terminate)
+    if cmdline.is_windows():
+        _tie_children()
 
 
 def _adapter(spec, state):
@@ -191,7 +237,8 @@ def _stop(ex, grace=5.0):
     """Stop the workers of ``ex`` now. SIGTERM first: a worker then kills the tool it is running
     and removes its work folder (``_terminate``); whatever is still alive after ``grace`` seconds
     is killed. Windows has no SIGTERM: a worker ends at once there and cannot stop its tool, so the
-    whole process tree of each worker is ended instead."""
+    whole process tree of each worker is ended instead (and ``_tie_children`` ends the tools of a
+    worker that the pool stops first)."""
     procs = list((getattr(ex, "_processes", None) or {}).values())
     ex.shutdown(wait=False, cancel_futures=True)
     for p in procs:

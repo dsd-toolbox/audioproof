@@ -524,6 +524,32 @@ def test_stopping_the_workers_on_windows_ends_their_whole_process_tree(monkeypat
     assert calls == [["taskkill", "/F", "/T", "/PID", "4711"]]
 
 
+@pytest.mark.parametrize("refused", [None, "CreateJobObjectW", "SetInformationJobObject", "AssignProcessToJobObject"])
+def test_a_windows_worker_joins_a_job_that_ends_its_tools_with_it(monkeypatch, refused):
+    """The pool ends the other workers itself once one is gone, before ``_stop`` reaches their tools."""
+    import ctypes
+    calls = []
+
+    class Kernel32:
+        def __getattr__(self, name):
+            def call(*args):
+                calls.append(name)
+                if name == "SetInformationJobObject":
+                    job, kind, info, size = args
+                    # the size Windows expects, and the flag at its place (after two 64-bit times)
+                    assert (job, kind, size) == (77, 9, 144 if ctypes.sizeof(ctypes.c_void_p) == 8 else 112)
+                    assert ctypes.cast(info, ctypes.POINTER(ctypes.c_uint32))[4] == 0x2000
+                if name == "AssignProcessToJobObject":
+                    assert args == (77, 55)
+                return 0 if name == refused else {"CreateJobObjectW": 77, "GetCurrentProcess": 55}.get(name, 1)
+            return call
+
+    monkeypatch.setattr(parallel, "_JOB", None)
+    assert parallel._tie_children(Kernel32()) is (refused is None)
+    assert parallel._JOB == (77 if refused is None else None)  # kept open for the life of the worker
+    assert ("CloseHandle" in calls) == (refused in ("SetInformationJobObject", "AssignProcessToJobObject"))
+
+
 @pytest.mark.serial
 def test_interrupt_stops_the_workers_and_their_tools(tmp_path, monkeypatch):
     """Ctrl-C (or any error) in a parallel run: the tool a worker is running is killed and nothing is left."""
