@@ -384,6 +384,25 @@ fn ref_encode_dsd(
 /// Below this a noise figure is digital silence: the figures of a chain with a modulator in it stay above -250 dBFS.
 const SILENCE_DBFS: f64 = -250.0;
 
+/// Mark every level of a hold as stable or not (`stable`). A loop that clipping keeps bounded can be broken without ever giving
+/// 28 equal bits, so its sound counts as well: THD+N at the start or the end that is above -40 dB, or more than 20 dB worse
+/// than at the level `base`, is not stable. A figure that is missing is not stable either.
+fn judge_stability(levels: &mut Map<String, Value>, base: &str) {
+    let worst = |s: &Value| -> f64 {
+        ["thdn_start_db", "thdn_end_db"]
+            .iter()
+            .map(|k| s[*k].as_f64().unwrap_or(f64::INFINITY))
+            .fold(f64::NEG_INFINITY, f64::max)
+    };
+    let limit = levels
+        .get(base)
+        .map_or(-40.0, |s| (worst(s) + 20.0).min(-40.0));
+    for s in levels.values_mut() {
+        let stable = s["saturated"].as_bool() == Some(false) && worst(s) <= limit;
+        s["stable"] = json!(stable);
+    }
+}
+
 /// The audio band of a record at 44.1 or 48 kHz, and how many samples of the record one of its samples stands for.
 fn audio_band(y: &[f64], fs: u32) -> Result<(Vec<f64>, usize)> {
     let base = if fs % 44_100 == 0 { 44_100 } else { 48_000 };
@@ -1469,6 +1488,7 @@ impl Ctx<'_, '_> {
                 }
             }
         }
+        judge_stability(&mut out, "0 dB SACD");
         self.m.insert(
             "stability".into(),
             json!({"hold_s": self.prof.hold_s, "levels": out}),
@@ -2291,6 +2311,32 @@ pub fn measure_device_jobs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_loop_that_clipping_keeps_bounded_is_not_stable() {
+        let level = |saturated: bool, start: f64, end: f64| json!({"saturated": saturated, "thdn_start_db": start, "thdn_end_db": end});
+        let judge = |peak: Value| {
+            let mut m = Map::new();
+            m.insert("ref".into(), level(false, -120.0, -119.0));
+            m.insert("peak".into(), peak);
+            judge_stability(&mut m, "ref");
+            assert_eq!(m["ref"]["stable"], true);
+            m["peak"]["stable"].as_bool().unwrap()
+        };
+        assert!(judge(level(false, -118.0, -105.0)));
+        // SINAD of 6 to 11 dB, and no run of 28 equal bits
+        assert!(!judge(level(false, -11.0, -6.0)));
+        assert!(!judge(level(false, -118.0, -90.0)));
+        assert!(!judge(level(true, -118.0, -118.0)));
+        assert!(!judge(
+            json!({"saturated": false, "thdn_start_db": null, "thdn_end_db": -118.0})
+        ));
+        // a device that is broken at every level is not stable by comparison with itself
+        let mut m = Map::new();
+        m.insert("ref".into(), level(false, -30.0, -30.0));
+        judge_stability(&mut m, "ref");
+        assert_eq!(m["ref"]["stable"], false);
+    }
 
     #[test]
     fn an_impulse_is_found_under_louder_ultrasonic_noise() {

@@ -178,7 +178,7 @@ Archimago's 2021-10 and 2022-06 posts use SoX-DSD as the modulator and measure D
 | dr-sdm-8 | sdm-8 | DSD64 | -60.0 | default | 82.2 | -85.1 | -97.8 |
 | dr-clans-8 | clans-8 | DSD64 | -60.0 | default | 62.9 | -63.6 | -77.3 |
 
-| Run | 50 kHz (dBFS/Hz) | 100 kHz (dBFS/Hz) | Highest 1/3 octave (kHz) | 20-40 kHz (dBFS) | 40-96 kHz (dBFS) |
+| Run | 1/3 octave at 50 kHz (dBFS/Hz) | 1/3 octave at 100 kHz (dBFS/Hz) | Highest 1/3 octave (kHz) | 20-40 kHz (dBFS) | 40-96 kHz (dBFS) |
 |---|---:|---:|---:|---:|---:|
 | a21-clans-4 | -104.3 | -82.9 | 226 | -77.4 | -43.5 |
 | a21-clans-6 | -100.7 | -77.7 | 226 | -78.2 | -38.0 |

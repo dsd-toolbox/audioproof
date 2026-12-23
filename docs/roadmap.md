@@ -32,7 +32,6 @@ A hostile methodology review of 0.1.2 found the claims in the reports too strong
 
 Found by the second internal review of 0.1.1 and left for 0.1.2. None changes a figure that a conclusion uses.
 
-- **Stability flag.** `saturated` (28 equal bits) misses a loop that clipping keeps bounded but broken (SINAD 6 to 11 dB at the peak level still reads "Stable"). Plan: also call a hold unstable when its THD+N is more than 20 dB worse than at 0 dB SACD or above -40 dB. The stability conclusion stays off until then.
 - **Polarity** searches a window shifted by the device delay, not the whole record; the polarity conclusion stays off.
 - **Flat response** in the conclusions is read from five tones, not the whole tone list, and 0.5 dB is the threshold a reviewer will dispute.
 - **Nits:** the multitone floor uses 3 periods and the full profile 8; (the "IMD sweep, worst SMPTE" and 15 kHz "strongest unwanted tone" labels are fixed, see the changelog) the idle noise of a single-bit loop is below its noise with a tone (compare dynamic range); class B crosstalk is the modulator's own noise; the class B floor row reads -280.9 dB; two unused signals in `measure.py`; a null-only run logs a report path that does not exist; the alias floor flag uses the noise at 1 kHz.
