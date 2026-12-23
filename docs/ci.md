@@ -19,12 +19,13 @@ The short set is meant to finish in about 10 minutes. A later push to the same p
 | Build | install the package and compile the C core |
 | Fast tests | pytest, not the tests marked `slow`, on Python 3.11 and 3.14, two shards each |
 | Reader fuzz | `scripts/fuzz_readers.py` for 60 seconds |
+| Rust port | only when `rust/` changes: format, clippy, documentation, licences and advisories; the tests in a release build |
 
 Python 3.11 is the oldest version the package claims and 3.14 is the newest the pull-request image carries. The two run at the same time. The fast tests are about 11 of the full suite's 17 minutes on a quiet machine, so each shard is about half of that.
 
 Inside a shard, `scripts/pytest_shard.py` runs the tests in two passes. The first runs every test not marked `serial` or `slow` on pytest-xdist workers, as many as the job has CPUs (its cgroup limit and affinity mask, at most 4; one CPU or no pytest-xdist means one process; `DSD_TEST_WORKERS` overrides). The second runs the tests marked `serial` (the parallel-equals-serial and interrupt tests, which time and fork) and the `slow` ones alone in one process, as before, so nothing is loosened. The same tests are collected and run; `tests/test_ci_tier.py` checks the split. Files are packed into shards by the seconds in `tests/durations.json`; `python3 scripts/pytest_shard.py --record LOG` rewrites it from a `pytest --durations=0` log, and a file with no entry counts by its size.
 
-A pull request that only changes files under `docs/` (not `docs/quality/` and not `docs/high-rates.md`, which tests read) skips the build, the tests and the fuzz. The workflow itself still runs, and the docs lint and the public-text audit still run. A skipped workflow would block the pull request, so the filter is inside the workflow (the same rule as `scripts/ci_paths.py`, which the tests check; it runs no pull-request code), not a path that stops the workflow from starting.
+A pull request that only changes files under `rust/` or `docs/` (not `docs/quality/` and not `docs/high-rates.md`, which tests read) skips the build, the tests and the fuzz. The workflow itself still runs, and the docs lint and the public-text audit still run. A skipped workflow would block the pull request, so the filter is inside the workflow (the same rule as `scripts/ci_paths.py`, which the tests check; it runs no pull-request code), not a path that stops the workflow from starting.
 
 ## After merge, and nightly
 

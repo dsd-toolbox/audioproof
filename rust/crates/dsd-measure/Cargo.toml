@@ -1,0 +1,29 @@
+[package]
+name = "dsd-measure"
+description = "DSD and PCM converter measurement library and CLI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["cli"]
+cli = ["dep:clap", "dep:toml", "plots"]
+plots = ["dep:plotters"]
+
+[[bin]]
+name = "dsd-measure"
+path = "src/main.rs"
+required-features = ["cli"]
+
+[dependencies]
+dsd-signal = { version = "0.1.0", path = "../dsd-signal" }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
+dsd2pcm = { version = "0.2.1", default-features = false }
+clap = { version = "4.6", optional = true }
+toml = { version = "1.2", optional = true, default-features = false, features = ["parse", "serde"] }
+plotters = { version = "0.3.7", optional = true, default-features = false, features = ["svg_backend", "line_series", "point_series", "area_series"] }
+
+[dev-dependencies]
+serde_json = { version = "1", features = ["float_roundtrip"] }

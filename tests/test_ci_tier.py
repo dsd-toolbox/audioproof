@@ -1,11 +1,15 @@
 """The pull-request path filter, the test shards, and the reader fuzzer's one-input function."""
 
 import importlib.util
+import json
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 LAB_DIR = "." + "forge" + "jo"  # the lab tree name, built so the public-text audit sees no literal
@@ -48,6 +52,39 @@ def test_workflow_filter_matches_the_script():
     assert 'item.get("previous_filename")' in text
     assert "spec_from_file_location" not in text
     assert "/tmp/" not in text
+
+
+def test_a_change_of_the_rust_port_alone_skips_the_python_jobs():
+    assert paths.docs_only(["rust/crates/dsd-measure/src/main.rs", "docs/ci.md"])
+    assert not paths.docs_only(["rust/Cargo.toml", "src/dsd_measure/cli.py"])
+    assert not paths.docs_only([".forgejo/workflows/ci.yml"])
+
+
+def _lab_ci():
+    lab_ci = ROOT / LAB_DIR / "workflows" / "ci.yml"
+    return yaml.safe_load(lab_ci.read_text(encoding="utf-8"))["jobs"]
+
+
+@pytest.mark.skipif(not (ROOT / LAB_DIR).is_dir(), reason="the lab tree is not in the public tree")
+def test_the_required_check_lets_only_the_rust_jobs_skip_and_only_without_a_rust_change():
+    jobs = _lab_ci()
+    assert set(jobs["fast-ok"]["needs"]) >= {"changes", "lint", "test", "build", "fuzz", "workflows", "docs", "rust-lint", "rust-test"}
+    script = jobs["fast-ok"]["steps"][0]["run"].split("<<'PY'\n")[1].rsplit("PY", 1)[0]
+
+    def verdict(rust="false", **other):
+        needs = {k: {"result": "success", "outputs": {}} for k in jobs["fast-ok"]["needs"]}
+        needs["changes"]["outputs"] = {"code": "true", "rust": rust}
+        for k, v in other.items():
+            needs[k.replace("_", "-")]["result"] = v
+        env = {**os.environ, "NEEDS": json.dumps(needs)}
+        return subprocess.run([sys.executable, "-I", "-"], input=script, env=env, capture_output=True, text=True).returncode
+
+    skipped = {"rust_lint": "skipped", "rust_test": "skipped"}
+    assert verdict() == 0 and verdict(**skipped) == 0
+    assert verdict(rust="true", **skipped) == 1  # the port changed and its jobs did not run
+    assert verdict(rust="", **skipped) == 1  # no answer is not "no change"
+    assert verdict(changes="failure", **skipped) == 1
+    assert verdict(rust="true", rust_test="failure") == 1 and verdict(lint="skipped") == 1 and verdict(test="cancelled") == 1
 
 
 def test_shards_cover_every_unit_file_once_and_skip_the_browser_tests():

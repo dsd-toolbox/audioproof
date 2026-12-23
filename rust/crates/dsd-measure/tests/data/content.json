@@ -1,0 +1,41 @@
+{
+"st32": {
+"file": "content_st32.wav",
+"rate_hz": 32000,
+"channels": 2,
+"duration_s": 7.0,
+"format": "WAV",
+"level_reference": "0 dBFS = full-scale PCM",
+"dr": 7,
+"dr_channels_db": [
+7.39,
+7.3
+],
+"integrated_lufs": -10.24,
+"loudness_range_lu": 0.59,
+"sample_peak_dbfs": -0.0,
+"true_peak_dbtp": 1.17,
+"plr_db": 11.41,
+"crest_factor_db": 13.6,
+"clipped_runs": 0
+},
+"mono48": {
+"file": "content_mono48.wav",
+"rate_hz": 48000,
+"channels": 1,
+"duration_s": 7.0,
+"format": "WAV",
+"level_reference": "0 dBFS = full-scale PCM",
+"dr": 8,
+"dr_channels_db": [
+7.55
+],
+"integrated_lufs": -13.28,
+"loudness_range_lu": 0.59,
+"sample_peak_dbfs": -0.0,
+"true_peak_dbtp": 1.13,
+"plr_db": 14.41,
+"crest_factor_db": 13.61,
+"clipped_runs": 0
+}
+}

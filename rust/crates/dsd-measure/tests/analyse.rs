@@ -1,0 +1,237 @@
+//! Every analyser against the recorded Python results (small synthetic records).
+mod common;
+use common::*;
+use dsd_measure::analyse::*;
+use serde_json::Value;
+
+fn f(c: &Value, k: &str) -> f64 {
+    c["args"][k].as_f64().unwrap()
+}
+fn u(c: &Value, k: &str) -> usize {
+    c["args"][k].as_u64().unwrap() as usize
+}
+
+/// Recursive comparison: numbers within `tol` (absolute and relative), everything else equal.
+fn same(path: &str, got: &Value, want: &Value, tol: f64, worst: &mut f64) {
+    match (got, want) {
+        (Value::Number(a), Value::Number(b)) => {
+            let (a, b) = (a.as_f64().unwrap(), b.as_f64().unwrap());
+            let d = (a - b).abs() / b.abs().max(1.0);
+            *worst = worst.max(d);
+            assert!(d <= tol, "{path}: {a} vs {b}");
+        }
+        (Value::Object(a), Value::Object(b)) => {
+            assert_eq!(
+                a.keys().collect::<std::collections::BTreeSet<_>>(),
+                b.keys().collect::<std::collections::BTreeSet<_>>(),
+                "{path}: keys"
+            );
+            for (k, v) in a {
+                same(&format!("{path}.{k}"), v, &b[k], tol, worst);
+            }
+        }
+        (Value::Array(a), Value::Array(b)) => {
+            assert_eq!(a.len(), b.len(), "{path}: length");
+            for (i, (x, y)) in a.iter().zip(b).enumerate() {
+                same(&format!("{path}[{i}]"), x, y, tol, worst);
+            }
+        }
+        _ => assert_eq!(got, want, "{path}"),
+    }
+}
+
+const TOL: f64 = 1e-9;
+
+fn win(s: &str) -> Win {
+    if s == "bh7" {
+        Win::Bh7
+    } else {
+        Win::Rect
+    }
+}
+
+#[test]
+fn analysers_match_python() {
+    let v = Vectors::load("analyse");
+    let mut worst = 0.0f64;
+    let mut n = 0;
+    for c in &v.cases {
+        let fname = c["fn"].as_str().unwrap();
+        let want = &c["result"];
+        let x = || v.inp(c, "x");
+        let got: Value = match fname {
+            "power_spectrum" => {
+                let p = power_spectrum(
+                    &x(),
+                    u(c, "nfft"),
+                    win(c["args"]["window"].as_str().unwrap()),
+                );
+                check("power_spectrum", &p, &v.out(c, "p"), 1e-12);
+                continue;
+            }
+            "bh7" => {
+                check("bh7", &bh7(u(c, "n")), &v.out(c, "w"), 1e-14);
+                continue;
+            }
+            "tone_metrics" => tone_metrics(
+                &x(),
+                f(c, "fs"),
+                f(c, "f0"),
+                u(c, "nfft"),
+                (20.0, 20000.0),
+                9,
+                c["args"]["wide"].as_f64(),
+            ),
+            "dynamic_range" => {
+                dynamic_range(&x(), f(c, "fs"), f(c, "f0"), u(c, "nfft"), (20.0, 20000.0))
+            }
+            "dynamic_range_windows" => dynamic_range_windows(
+                &x(),
+                f(c, "fs"),
+                f(c, "f0"),
+                u(c, "nfft"),
+                3,
+                (20.0, 20000.0),
+            ),
+            "noise_floor" => {
+                let (o, _, p) = noise_floor(
+                    &x(),
+                    f(c, "fs"),
+                    u(c, "nfft"),
+                    8,
+                    &[(20.0, 20000.0), (20000.0, 40000.0), (40000.0, 96000.0)],
+                );
+                check("noise_floor p", &p, &v.out(c, "p"), 1e-12);
+                o
+            }
+            "ultrasonic_peak" => ultrasonic_peak(
+                &x(),
+                f(c, "fs"),
+                u(c, "nfft"),
+                8,
+                20000.0,
+                None,
+                &ULTRASONIC_BANDS,
+            ),
+            "imd_smpte" => imd_smpte(&x(), f(c, "fs"), u(c, "nfft"), f(c, "f1"), f(c, "f2"), 4),
+            "imd_ccif" => imd_ccif(&x(), f(c, "fs"), u(c, "nfft"), f(c, "f1"), f(c, "f2")),
+            "multitone_metrics" => {
+                let bins: Vec<usize> = c["args"]["bins"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|b| b.as_u64().unwrap() as usize)
+                    .collect();
+                multitone_metrics(&x(), f(c, "fs"), u(c, "nfft"), &bins, 8, None, 20000.0)
+            }
+            "jtest_metrics" => {
+                jtest_metrics(&x(), f(c, "fs"), u(c, "nfft"), 8, 24, None, 6.0, -3.0)
+            }
+            "linearity" => {
+                let marks: Vec<(f64, usize, usize)> = c["args"]["marks"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|m| {
+                        (
+                            m[0].as_f64().unwrap(),
+                            m[1].as_u64().unwrap() as usize,
+                            m[2].as_u64().unwrap() as usize,
+                        )
+                    })
+                    .collect();
+                linearity(&x(), &marks, f(c, "fs"), f(c, "f0"), u(c, "nfft"), 0.0)
+            }
+            "crosstalk" => {
+                serde_json::json!({"v": crosstalk(&v.inp(c, "driven"), &v.inp(c, "silent"), f(c, "fs"), f(c, "f0"), u(c, "nfft"))})
+            }
+            "channel_match" => channel_match(
+                &v.inp(c, "a"),
+                &v.inp(c, "b"),
+                f(c, "fs"),
+                f(c, "f0"),
+                u(c, "nfft"),
+            ),
+            "dc_offset" => dc_offset(&x()),
+            "polarity" => serde_json::json!({"v": polarity(&v.inp(c, "o"), &v.inp(c, "i"))}),
+            "gain_error_db" => {
+                let g = gain_error_db(&x(), f(c, "fs"), f(c, "expected"), 0.5);
+                serde_json::json!({"v": if g.is_finite() { serde_json::json!(g) } else { Value::Null }})
+            }
+            "impulse_metrics" => impulse_metrics(&v.inp(c, "h"), f(c, "fs"), -60.0),
+            "step_metrics" => step_metrics(&v.inp(c, "s"), f(c, "fs")),
+            "response_from_impulse" => {
+                let (fr, mag, ph) = response_from_impulse(&v.inp(c, "h"), f(c, "fs"), u(c, "nfft"));
+                check("resp f", &fr, &v.out(c, "f"), 1e-15);
+                check("resp mag", &mag, &v.out(c, "mag"), 1e-9);
+                check("resp phase", &ph, &v.out(c, "ph"), 1e-9);
+                continue;
+            }
+            "group_delay_us" => {
+                let (fr, gd) = group_delay_us(&v.inp(c, "h"), f(c, "fs"), u(c, "nfft"));
+                check("gd f", &fr, &v.out(c, "f"), 1e-15);
+                check("gd", &gd, &v.out(c, "gd"), 1e-6);
+                continue;
+            }
+            "response_metrics" => {
+                response_metrics(&v.inp(c, "f"), &v.inp(c, "mag"), 1000.0, (20.0, 20000.0))
+            }
+            "alias_images" => alias_images(&x(), f(c, "fs"), f(c, "f0"), u(c, "nfft")),
+            "spur_report" => spur_report(&x(), f(c, "fs"), f(c, "f0"), u(c, "nfft"), -100.0),
+            "bit_density" => {
+                let b: Vec<i8> = v.inp(c, "b").iter().map(|&x| x as i8).collect();
+                check("bit_density", &bit_density(&b, 28), &v.out(c, "d"), 0.0);
+                continue;
+            }
+            "longest_run" => {
+                let b: Vec<i8> = v.inp(c, "b").iter().map(|&x| x as i8).collect();
+                serde_json::json!({"v": longest_run(&b)})
+            }
+            "stability" => {
+                let b: Vec<i8> = v.inp(c, "b").iter().map(|&x| x as i8).collect();
+                let mut s = StabilityScan::new(28);
+                for piece in b.chunks(777) {
+                    s.feed(piece);
+                }
+                s.report().unwrap()
+            }
+            other => panic!("no test for {other}"),
+        };
+        same(fname, &got, want, TOL, &mut worst);
+        n += 1;
+    }
+    println!("{n} analyser results compared, worst relative difference {worst:.2e}");
+}
+
+/// One level reference for tones and noise: the rms of a full-scale sine (AES17). A sine that peaks at -6.02 dBFS
+/// reads -6.02 dBFS, and its level minus the noise level is the true signal-to-noise ratio. Checked against the
+/// arithmetic, not against Python, because both once read tones 3.01 dB low (analysis version 2).
+#[test]
+fn tone_and_noise_levels_use_the_same_reference() {
+    use dsd_measure::analyse as an;
+    let (fs, n) = (48000.0, 1usize << 16);
+    let f0 = 1365.0 * fs / n as f64; // a whole number of periods
+    let level = 20.0 * 0.5f64.log10();
+    // the "noise" is a second sine 100 dB down, so its rms is known exactly
+    let f1 = 4001.0 * fs / n as f64;
+    let x: Vec<f64> = (0..n)
+        .map(|k| {
+            let t = 2.0 * std::f64::consts::PI * k as f64 / fs;
+            0.5 * (f0 * t).sin() + 0.5e-5 * (f1 * t).sin()
+        })
+        .collect();
+    assert!((an::tone_level_db(&x, fs, f0, n) - level).abs() < 1e-3);
+    let m = an::tone_metrics(&x, fs, f0, n, (20.0, 20000.0), 9, None);
+    let tone = m["fundamental_dbfs"].as_f64().unwrap();
+    let noise = m["noise_dbfs"].as_f64().unwrap();
+    assert!(
+        (tone - level).abs() < 1e-3,
+        "tone reads {tone}, not {level}"
+    );
+    assert!(
+        (tone - noise - 100.0).abs() < 0.01,
+        "SNR reads {}",
+        tone - noise
+    );
+    assert!((tone - noise + m["thdn_db"].as_f64().unwrap()).abs() < 0.01);
+}
