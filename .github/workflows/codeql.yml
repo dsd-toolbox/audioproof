@@ -12,9 +12,9 @@ on:
   workflow_dispatch:
 
 concurrency:
-  # The newest run of a pull request or of main replaces the older one; weekly runs finish.
+  # The newest run of a pull request replaces the older one; runs on main and weekly runs finish.
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
