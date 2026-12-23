@@ -35,6 +35,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - Windows: stopping a parallel run (Ctrl-C, an error, or a worker process that crashes) also ends the converters it had started. They ran on until they finished by themselves.
 - The Windows setup program shows both licences, MIT and Apache-2.0.
 - `dsd-measure ui`: a second measurement no longer shows "Measurement finished." from the one before while it starts.
+- The macOS installer package always puts `dsd-measure.app` in Applications. When the Mac already had a copy of the app in another place, the installer could replace that copy instead and leave Applications without the app (#393).
 
 ## 0.1.4 - 2026-12-18
 

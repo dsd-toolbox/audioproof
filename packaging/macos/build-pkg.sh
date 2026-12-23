@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build the macOS installer package for the Mac it runs on:
 #   dist/dsd-measure-VERSION-macos-ARCH.pkg (ARCH arm64 or x86-64), plus its .sha256.
-# Needs, in dist/, the macOS wheel for this Mac (scripts/build-wheel.sh), and curl, tar, shasum, pkgbuild.
+# Needs, in dist/, the macOS wheel for this Mac (scripts/build-wheel.sh), and curl, tar, shasum, pkgbuild, pkgutil.
 # The package puts a Python 3.13 (python-build-standalone), the locked dependencies and the wheel under
 # /usr/local/lib/dsd-measure, a `dsd-measure` command in /usr/local/bin and dsd-measure.app in /Applications.
 # The package is not signed or notarised (that is a separate release decision): the SHA-256 is published with it.
@@ -46,6 +46,28 @@ grep -q "$PWD/$lib/dsd-measure" "$cmdcheck/dsd-measure" || { echo "build-pkg: th
 (cd "$cmdcheck" && sh ./dsd-measure versions >/dev/null)
 rm -rf "$cmdcheck"
 out="dist/dsd-measure-$version-macos-$arch.pkg"
-pkgbuild --root "$b/root" --identifier org.dsd-toolbox.dsd-measure --version "$version" --install-location / "$out"
+# pkgbuild marks an app "relocatable" by default: the installer then looks for another copy with the same bundle
+# identifier (an old one in a user's folder, or the staged tree above) and installs over that one, so nothing appears
+# in /Applications. Turn that off for every bundle, and read the finished package back to be sure (issue 393).
+pkgbuild --analyze --root "$b/root" "$b/components.plist"
+"$py" -I -c '
+import plistlib, sys
+with open(sys.argv[1], "rb") as f:
+    bundles = plistlib.load(f)
+if "Applications/dsd-measure.app" not in [c["RootRelativeBundlePath"] for c in bundles]:
+    sys.exit("build-pkg: pkgbuild did not find dsd-measure.app in the staged tree")
+for c in bundles:
+    c["BundleIsRelocatable"] = False
+with open(sys.argv[1], "wb") as f:
+    plistlib.dump(bundles, f)
+' "$b/components.plist"
+pkgbuild --root "$b/root" --component-plist "$b/components.plist" --identifier org.dsd-toolbox.dsd-measure --version "$version" --install-location / "$out"
+pkgutil --expand "$out" "$b/expanded"
+"$py" -I -c '
+import sys, xml.etree.ElementTree as ET
+moved = [e.get("id") for e in ET.parse(sys.argv[1]).getroot().findall("relocate/bundle")]
+if moved:
+    sys.exit(f"build-pkg: the package still lets the installer move {moved}")
+' "$b/expanded/PackageInfo"
 (cd dist && shasum -a 256 "$(basename "$out")" > "$(basename "$out").sha256")
 cat "$out.sha256"
