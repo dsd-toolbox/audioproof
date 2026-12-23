@@ -4,6 +4,13 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
+**Read this if you used an earlier version.**
+
+- **0.1.0 to 0.1.4 wrote tone levels 3.01 dB too low** in `results.json` and `results.csv`. They used the wrong reference: a full-scale sine read -3.01 dBFS. Affected are `fundamental_dbfs`, the multitone `tone_*_dbfs` and `residual_*_dbfs`, the J-Test `carrier_dbfs` and the linearity `measured_dbfs`, and any signal-to-noise ratio you worked out from one of them and a noise figure (3.01 dB too small).
+  - Not affected: THD, THD+N, SINAD, dynamic range, noise figures, level errors, the plots, and every figure on the report pages.
+  - To correct an old file, add 3.01 dB to the figures named above. `metrics.analysis_version` tells old from new: 2 or lower needs the correction, 3 does not. To repeat a measurement, run the same command or suite file with this version. The [release gate](docs/options.md#release-gate) does not compare files of different analysis versions.
+- **`audio-verify` on Windows could pass a decoder that crashes.** This is for users of the main branch only, because no release contained the command: a decoder that crashed on a damaged file was counted as having refused it. It is counted as a crash now. No result of `audio-verify` has been published.
+
 ### Changed
 
 - Pull requests run the short checks: ruff, the fast tests on Python 3.11 and 3.14, the docs lint, a build of the C core and a one-minute reader fuzz. The full suite, sanitizers, platform wheels and ClusterFuzzLite run on the public main branch after merge, and nightly. [Continuous integration](docs/ci.md) says which check runs where, and where a new one goes.
@@ -20,10 +27,12 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Fixed
 
+- `dsd-measure modcheck --source dsd64`: the two rows after a full-scale burst judge the device. The DSD64 burst file stayed saturated after the burst, so the dynamic range row failed for every device; the file now recovers after the burst ([a DSD source](docs/high-rates.md#a-dsd-source)).
 - Windows: `dsd-measure null`, `dsd-measure modcheck` and `audio-verify` start a converter named by its full path. Their command was split with the POSIX rules, which drop every backslash; they now use the same rules as `run` and `quick`.
-- Windows: `audio-verify` counts a decoder that ends with a Windows error status (an access violation, for example) as a crash. On damaged input it was counted as a plain refusal, so a crashing decoder could pass.
 - `--plan` shows a command that has other braces than `{input}` and `{output}` (an `awk` program, for example) instead of stopping with an error.
+- Windows: stopping a parallel run (Ctrl-C, or an error) also ends the converters it had started. They ran on until they finished by themselves.
 - The Windows setup program shows both licences, MIT and Apache-2.0.
+- `dsd-measure ui`: a second measurement no longer shows "Measurement finished." from the one before while it starts.
 
 ## 0.1.4 - 2026-12-18
 

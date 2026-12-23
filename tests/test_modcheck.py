@@ -226,6 +226,27 @@ def test_the_burst_rows_tell_a_stream_that_recovers_from_one_that_does_not():
 
 
 @pytest.mark.slow
+def test_the_burst_rows_judge_the_device_and_not_the_dsd64_source(tmp_path, monkeypatch):
+    """From DSD64 a device that passes its input through meets both rows, and one that breaks on the burst misses both."""
+    all_signals = mc.signal_set
+    monkeypatch.setattr(mc, "signal_set", lambda *a, **k: {t: x for t, x in all_signals(*a, **k).items()
+                                                           if t in ("impulse", "tone_m60", "overload")})
+    (tmp_path / "stim").mkdir()
+    (tmp_path / "stim" / "overload.dsf").write_bytes(b"kept from an older version")  # not read
+    copy = f"{sys.executable} -c 'import shutil, sys; shutil.copyfile(sys.argv[1], sys.argv[2])' {{input}} {{output}} {{rate}}"
+    seen = {}
+    for name, command in (("copy", copy), ("breaks", STUB)):
+        res = mc.run(command, [mc.DSD64], source="dsd64", stimuli=tmp_path / "stim", log=lambda *_: None)
+        r, src = res["rates"][0], res["source_figures"]
+        assert not r["errors"], r["errors"]
+        assert src["overload_recovered"] is True and abs(src["overload_dr_loss_db"]) < 1.0, src
+        rows = {v["key"]: v for v in r["verdict"]}
+        seen[name] = [rows[k]["pass"] for k in ("overload_dr_loss_db", "overload_recovered")]
+        assert r["tables"]["burst_saturated"], name  # the source still carries a burst that saturates
+    assert seen == {"copy": [True, True], "breaks": [False, False]}
+
+
+@pytest.mark.slow
 def test_the_reference_modulator_meets_every_limit_at_dsd512(tmp_path):
     """The meter's own floor at DSD512 is clear of every limit, so a limit that is missed is the converter's."""
     res = mc.run(None, [22579200], out=tmp_path, log=lambda *_: None)

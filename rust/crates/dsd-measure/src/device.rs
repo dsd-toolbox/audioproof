@@ -13,7 +13,6 @@ use crate::pcm::PcmStream;
 use crate::wav::{write_wav, Subtype};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 /// Converter class under test.
@@ -63,12 +62,23 @@ pub const READ_PIECE: usize = 1 << 22;
 /// The reference modulator clips its input at the 71.43 % peak level, plus a hair for the test signal.
 pub const PEAK_LIMIT: f64 = 0.7143 * 1.0005;
 
-static WORK_N: AtomicUsize = AtomicUsize::new(0);
-
-/// A private temporary directory, removed with the value.
+/// A private temporary directory, removed with the value: a new one with a random name that only this user can enter.
 pub struct Work {
-    dir: PathBuf,
+    dir: tempfile::TempDir,
     n: usize,
+}
+
+/// A new directory in `base`, never one that is already there: a converter's files must not go through a folder or a
+/// link that another user of the machine prepared. `random` is the number of random characters after `prefix`.
+fn private_dir(base: &Path, prefix: &str, random: usize) -> std::io::Result<tempfile::TempDir> {
+    let mut b = tempfile::Builder::new();
+    b.prefix(prefix).rand_bytes(random);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        b.permissions(std::fs::Permissions::from_mode(0o700));
+    }
+    b.tempdir_in(base)
 }
 
 impl Work {
@@ -76,23 +86,15 @@ impl Work {
         let b = base
             .map(|p| p.to_path_buf())
             .unwrap_or_else(std::env::temp_dir);
-        let dir = b.join(format!(
-            "dsdm-{}-{}",
-            std::process::id(),
-            WORK_N.fetch_add(1, Ordering::Relaxed)
-        ));
-        std::fs::create_dir_all(&dir)?;
-        Ok(Work { dir, n: 0 })
+        std::fs::create_dir_all(&b)?; // a base the user named; the folder in it is always new
+        Ok(Work {
+            dir: private_dir(&b, "dsd-measure-", 12)?,
+            n: 0,
+        })
     }
     pub fn path(&mut self, name: &str) -> PathBuf {
         self.n += 1;
-        self.dir.join(format!("{}-{name}", self.n))
-    }
-}
-
-impl Drop for Work {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
+        self.dir.path().join(format!("{}-{name}", self.n))
     }
 }
 
@@ -854,5 +856,59 @@ impl Device for CliDeviceC {
             )));
         }
         Ok(DsdOut::from_one(f))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_or_a_link_that_is_already_there_is_never_used() {
+        let base = private_dir(&std::env::temp_dir(), "dsdm-test-", 12).unwrap();
+        // no random characters: the candidate path is known, as if another user had guessed it
+        let taken = base.path().join("taken");
+        std::fs::create_dir(&taken).unwrap();
+        let e = private_dir(base.path(), "taken", 0).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
+        #[cfg(unix)]
+        {
+            let target = base.path().join("target");
+            std::fs::create_dir(&target).unwrap();
+            for (link, to) in [
+                ("to-folder", &target),
+                ("to-nothing", &base.path().join("no")),
+            ] {
+                std::os::unix::fs::symlink(to, base.path().join(link)).unwrap();
+                assert!(private_dir(base.path(), link, 0).is_err(), "{link}");
+            }
+            assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0);
+            assert!(!base.path().join("no").exists());
+        }
+        // the same call with a free name works, so the refusals above are about what was there
+        assert!(private_dir(base.path(), "free", 0).is_ok());
+    }
+
+    #[test]
+    fn a_work_folder_is_new_private_and_removed() {
+        let base = private_dir(&std::env::temp_dir(), "dsdm-test-", 12).unwrap();
+        let (mut a, b) = (
+            Work::new(Some(base.path())).unwrap(),
+            Work::new(Some(base.path())).unwrap(),
+        );
+        let (pa, pb) = (a.dir.path().to_path_buf(), b.dir.path().to_path_buf());
+        assert_ne!(pa, pb);
+        assert!(a.path("x.wav").starts_with(&pa));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for p in [&pa, &pb] {
+                let mode = std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+                assert_eq!(mode, 0o700, "{}", p.display());
+            }
+        }
+        std::fs::write(a.path("y.wav"), b"x").unwrap();
+        drop((a, b));
+        assert!(!pa.exists() && !pb.exists());
     }
 }
