@@ -83,4 +83,10 @@ def read_wav(path):
     else:
         raise ValueError(f"unsupported WAV format tag={tag} bits={bits}")
     n = len(x) // ch
-    return x[: n * ch].reshape(n, ch).T.copy(), fs
+    x = x[: n * ch]
+    if tag == 3:
+        bad = np.flatnonzero(~np.isfinite(x))
+        if len(bad):
+            i = int(bad[0])
+            raise ValueError(f"WAV data holds {x[i]} at sample {i // ch}, channel {i % ch}: not a finite number")
+    return x.reshape(n, ch).T.copy(), fs
