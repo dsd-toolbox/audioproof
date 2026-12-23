@@ -29,7 +29,7 @@ A pull request that only changes files under `rust/` or `docs/` (not `docs/quali
 
 ## After merge, and nightly
 
-GitHub Actions runs these on the public main branch and on a nightly schedule. They do not run on a pull request. Actions are pinned to a commit, the workflow permission is `contents: read`, there is a cache, and each job's timeout is under 6 hours.
+GitHub Actions runs these on the public main branch and on a nightly schedule. They do not run on a pull request. Actions are pinned to a commit, the workflow permission is `contents: read`, there is a cache, and each job's timeout is under 6 hours. A newer commit does not cancel a run that has started on main. GitHub keeps one waiting run per workflow, so a run that has not started can still be replaced by a newer one.
 
 | Check | What it is | Jobs |
 |---|---|---|
