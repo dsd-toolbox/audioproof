@@ -258,7 +258,7 @@ fn jobs(m: &clap::ArgMatches) -> usize {
 
 fn only_list(m: &clap::ArgMatches) -> Option<Vec<String>> {
     m.get_many::<String>("only").map(|v| {
-        v.flat_map(|x| x.split(','))
+        v.flat_map(|x| x.split([',', ' ']))
             .map(|x| x.trim().to_string())
             .filter(|x| !x.is_empty())
             .collect()

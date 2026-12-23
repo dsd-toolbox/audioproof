@@ -2207,6 +2207,19 @@ pub fn measure_device_jobs(
 ) -> Result<Value> {
     let prof = Profile::named(profile)
         .ok_or_else(|| Error::Invalid(format!("unknown profile {profile}")))?;
+    // a name with a typing error would run nothing and still look like a pass
+    if let Some(o) = only {
+        let unknown = o.iter().find(|n| !STEPS.contains(&n.as_str()));
+        if o.is_empty() || unknown.is_some() {
+            return Err(Error::Invalid(format!(
+                "{}; the tests are {}",
+                unknown.map_or("no test is named".into(), |n| format!(
+                    "no test has the name {n}"
+                )),
+                STEPS.join(", ")
+            )));
+        }
+    }
     let default = profile_tests(profile);
     let want = |name: &str| match (only, &default) {
         (Some(o), _) => o.iter().any(|s| s == name),

@@ -493,3 +493,16 @@ fn an_impossible_delay_is_not_measured() {
     let why = r["not_run"]["polarity"].as_str().unwrap_or("none");
     assert!(why.contains("outside the test signal"), "{why}: {r}");
 }
+
+#[test]
+fn a_test_name_that_does_not_exist_is_refused() {
+    let dev = ReferenceDevice::new_class_a(2_822_400, 88_200);
+    for only in [
+        vec![],
+        vec!["overlaod".to_string()],
+        vec!["noise".to_string(), "x".to_string()],
+    ] {
+        let e = measure_device(&dev, "tiny", 44100, Some(&only), &NoControl).unwrap_err();
+        assert!(e.to_string().contains("the tests are"), "{e}");
+    }
+}
