@@ -38,10 +38,31 @@ jobs:
           PYTHON=python sh scripts/build-wheel.sh
       - name: Build the package
         run: sh packaging/macos/build-pkg.sh
-      - name: Install ffmpeg
+      - name: Install ffmpeg (arm64, Homebrew)
+        if: matrix.arch == 'arm64'
+        timeout-minutes: 15
         run: |
           brew install ffmpeg
           ffmpeg -version | head -1
+      # On an Intel Mac Homebrew compiles ffmpeg, which takes longer than the job may (issue 393). This is the
+      # static x86-64 ffmpeg 9.0.2 inside the imageio-ffmpeg wheel on PyPI, for this check only; it is not shipped.
+      # To update: take URL, sha256 and program name of the macosx x86_64 wheel from https://pypi.org/project/imageio-ffmpeg/
+      - name: Install ffmpeg (x86-64, pinned download)
+        if: matrix.arch == 'x86-64'
+        timeout-minutes: 5
+        env:
+          URL: https://files.pythonhosted.org/packages/9a/ba/3fec33193ac1ac28eb1a096d753955fa1db6cb09affc9eb935f3f6abbb2f/imageio_ffmpeg-0.8.2-py3-none-macosx_10_13_x86_64.whl
+          SHA256: f9cbd6416cf0238f0e94167d91b3326b22d4588eeae1fd788c2e7cac9fc0c7c5
+          PROGRAM: imageio_ffmpeg/binaries/ffmpeg-macos-x86_64-v9.0.2
+        run: |
+          d="$RUNNER_TEMP/ffmpeg"
+          mkdir -p "$d/bin"
+          curl -sSfL --retry 3 -o "$d/ffmpeg.whl" "$URL"
+          echo "$SHA256  $d/ffmpeg.whl" | shasum -a 256 -c -
+          python -I -m zipfile -e "$d/ffmpeg.whl" "$d/wheel"
+          install -m 755 "$d/wheel/$PROGRAM" "$d/bin/ffmpeg"
+          echo "$d/bin" >> "$GITHUB_PATH"
+          "$d/bin/ffmpeg" -version | head -1
       - name: Install, run, remove
         run: |
           # Every check names itself and, when it fails, says so with the state it saw
