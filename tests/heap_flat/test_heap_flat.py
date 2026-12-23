@@ -58,6 +58,10 @@ needs_calibrated_n = pytest.mark.skipif(N < 100, reason="the margins are calibra
 needs_slope = pytest.mark.skipif(N < 3, reason="a single conversion gives no slope: N = 1 is a smoke run of the one-shot bound only")
 
 
+#: Frames kept per allocation: enough to name the caller. They are not part of the traced size.
+FRAMES = 4
+
+
 def heap_levels(fn, n, warmups=3):
     """Traced bytes at a quiescent point after each of ``n`` conversions (after ``warmups`` untraced ones: three, because SciPy's and NumPy's caches fill over the first conversions).
 
@@ -67,7 +71,7 @@ def heap_levels(fn, n, warmups=3):
         fn()
     buf = array.array("q", [0]) * (n + 1)
     gc.collect()
-    tracemalloc.start()
+    tracemalloc.start(FRAMES)
     try:
         gc.collect()
         buf[0] = tracemalloc.get_traced_memory()[0]
@@ -75,9 +79,20 @@ def heap_levels(fn, n, warmups=3):
             fn()
             gc.collect()
             buf[i + 1] = tracemalloc.get_traced_memory()[0]
+        if growth_per_conversion(list(buf)) > 4096:
+            print(_largest_new(list(buf)))  # pytest shows it with the failure: it names what was kept, and where
     finally:
         tracemalloc.stop()
     return list(buf)
+
+
+def _largest_new(levels, n=6):
+    """The readings, and the largest allocations since the start of the readings with the place that made them."""
+    top = tracemalloc.take_snapshot().statistics("traceback")[:n]
+    lines = [f"HEAP_FLAT readings: {levels}"]
+    for t in top:
+        lines += [f"{t.size} bytes in {t.count} blocks:"] + [f"  {ln}" for ln in t.traceback.format()]
+    return "\n".join(lines + [f"threads: {sorted(t.name for t in threading.enumerate())}"])
 
 
 #: Fewer than three conversions give no slope. N = 1 is a smoke run: the one conversion after warm-up may keep this many
