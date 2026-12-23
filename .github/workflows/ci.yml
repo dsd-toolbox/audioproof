@@ -1,4 +1,4 @@
-# The Rust workspace on Linux, macOS and Windows after each merge, and nightly. Pull requests run elsewhere (docs/ci.md).
+# The Rust workspace on Linux and Windows after each merge, and nightly. macOS runs nightly (macos.yml), pull requests elsewhere (docs/ci.md).
 name: CI
 
 on:
@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest, macos-latest]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest]
     env:
       CARGO_TERM_COLOR: never
     steps:

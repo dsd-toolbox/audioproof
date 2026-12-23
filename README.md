@@ -15,7 +15,7 @@ dsd-measure is a Rust library and command line tool that checks the audio qualit
 
 **No Rust release exists yet.** The releases up to v0.1.4 are the older Python version, which is no longer maintained. **They write tone levels 3.01 dB too low** in `results.json` and `results.csv`; [the changelog](CHANGELOG.md) names the figures and how to correct them. THD, SINAD, dynamic range and noise are not affected.
 
-Linux x86-64: every change is tested. Linux on ARM, Windows and macOS: the tests run after each merge, and [CI](https://github.com/dsd-toolbox/dsd-measure/actions/workflows/ci.yml) shows whether they pass.
+Linux x86-64: every change is tested. Linux on ARM and Windows: the tests run after each merge. macOS: they run every night. The [workflow runs](https://github.com/dsd-toolbox/dsd-measure/actions) show whether they pass.
 
 ## Quick start
 

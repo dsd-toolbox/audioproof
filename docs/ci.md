@@ -11,7 +11,8 @@ Which check runs where, and what it proves.
 | `rust-fuzz` | pull request that changes a file reader | 60 seconds of fuzzing for each reader. It does not block the merge; read a red run before merging |
 | `workflows` | pull request, main | security audit of the GitHub workflows |
 | `docs` | pull request, main | page layout, links, facts and marked command blocks |
-| `CI` on GitHub | after a merge, nightly | every test on Linux x86-64, Linux on ARM, Windows and macOS |
+| `CI` on GitHub | after a merge, nightly | every test on Linux x86-64, Linux on ARM and Windows |
+| `macOS` on GitHub | nightly | every test on macOS |
 | CodeQL | GitHub pull request, tag, nightly | security analysis |
 
 `fast-ok` is green only when `rust-lint`, `rust-test`, `workflows` and `docs` are. A new check goes into that list.
