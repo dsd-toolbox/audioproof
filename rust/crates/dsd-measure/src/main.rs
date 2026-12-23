@@ -11,6 +11,7 @@ use dsd_measure::dsd::Kind;
 use dsd_measure::error::{Error, Result};
 use dsd_measure::{fileanalysis, gate, measure, modcheck, nulltest, pcm, plots};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -331,6 +332,39 @@ fn cmd_dr(path: &Path) -> Result<Value> {
     Ok(r)
 }
 
+/// The folder name for a device name: every character but letters, digits, `-` and `_` becomes `-`, so that
+/// the result stays in the output folder. The same rule as `safe_name` in the Python tool (`plan.py`).
+fn safe_name(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_alphanumeric() || matches!(c, '-' | '_') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect()
+}
+
+/// Two names that become one folder would overwrite each other's results: refused before anything is measured.
+fn check_folder_names(devices: &[toml::Value]) -> Result<()> {
+    let mut seen: BTreeMap<String, &str> = BTreeMap::new();
+    for name in devices
+        .iter()
+        .filter_map(|d| d.get("name").and_then(|v| v.as_str()))
+    {
+        let folder = safe_name(name);
+        if let Some(first) = seen.get(&folder) {
+            return Err(Error::Invalid(format!(
+                "devices {first:?} and {name:?} would both write the report folder {folder:?}: \
+                 give them names that differ in letters, digits, - or _"
+            )));
+        }
+        seen.insert(folder, name);
+    }
+    Ok(())
+}
+
 fn cmd_run(
     suite_path: &Path,
     out_override: Option<&String>,
@@ -369,6 +403,7 @@ fn cmd_run(
         .get("device")
         .and_then(|v| v.as_array())
         .ok_or_else(|| Error::Format("suite has no [[device]] tables".into()))?;
+    check_folder_names(devices)?;
     std::fs::create_dir_all(&out_dir)?;
     let ctl = progress_flag();
     let mut had_error = false;
@@ -434,7 +469,7 @@ fn cmd_run(
         if res["errors"].as_array().is_some_and(|e| !e.is_empty()) {
             had_error = true;
         }
-        let dev_dir = out_dir.join(name);
+        let dev_dir = out_dir.join(safe_name(name));
         std::fs::create_dir_all(&dev_dir)?;
         std::fs::write(
             dev_dir.join("results.json"),
