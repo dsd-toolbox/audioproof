@@ -6,7 +6,7 @@ Compared on 20 Dec 2026 from the clap definitions in `crates/dsd-measure/src/mai
 
 Every command of the Rust CLI treats a bad value as a usage error: status 2 and a message starting `error:` (clap adds a usage line after it), never a panic. Tests: `crates/dsd-measure/tests/cli_errors.rs` (four cases per command: bad number or bad value, missing file or missing required argument, unknown option, empty argument; plus unreadable input, which ends with status 1 and no panic). Input paths (`file`, `dr`, `modulate`, `run`, `null`, `gate`) are checked to exist when the command line is read, and an empty text value (`--out ""`, `--device ""`, `--command ""`) is refused.
 
-`run` names a device's folder as the Python tool does: every character of the device name but letters, digits, `-` and `_` becomes `-`. Two devices whose names give the same folder are refused (status 1) before anything is measured.
+`run` names a device's folder as the Python tool does: every character of the device name but letters, digits, `-` and `_` becomes `-`. Two devices whose names give the same folder are refused (status 1) before anything is measured. Rust also counts some combining marks and symbols (such as Ⓐ) as letters, which Python does not, so a name with them can give another folder name; it still stays in the output folder.
 
 ## Differences
 
