@@ -69,8 +69,10 @@ def test_cache_returns_the_same_bits_and_info(stim_cache):
     assert b2.dtype == np.int8 and np.array_equal(b1, b2) and i1 == i2
     assert set(np.unique(b2)) == {-1, 1}
     files = list((stim_cache / "stimuli").glob("*.stim"))
-    assert len(files) == 1 and (os.stat(files[0]).st_mode & 0o777) == 0o600
-    assert (os.stat(stim_cache / "stimuli").st_mode & 0o777) == 0o700
+    assert len(files) == 1
+    if os.name != "nt":  # Windows has no POSIX mode bits
+        assert (os.stat(files[0]).st_mode & 0o777) == 0o600
+        assert (os.stat(stim_cache / "stimuli").st_mode & 0o777) == 0o700
 
 
 def test_cached_bits_equal_uncached_bits(stim_cache, monkeypatch):
@@ -179,6 +181,7 @@ def test_the_size_limit_is_kept_while_writing(stim_cache, monkeypatch):
     assert stimcache.usage()["entries"] >= 3
 
 
+@pytest.mark.skipif(os.name == "nt", reason="no group/other mode bits on Windows")
 def test_a_cache_folder_open_to_others_is_refused(stim_cache):
     encode.encode(_tone(), 88200)
     os.chmod(stim_cache / "stimuli", 0o777)
@@ -189,6 +192,7 @@ def test_a_cache_folder_open_to_others_is_refused(stim_cache):
         os.chmod(stim_cache / "stimuli", 0o700)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="no group/other mode bits on Windows")
 def test_a_run_stops_at_once_when_the_cache_folder_is_not_private(stim_cache, tmp_path, capsys):
     stim_cache.mkdir()
     os.chmod(stim_cache, 0o755)  # as a CI restore step leaves a folder it created

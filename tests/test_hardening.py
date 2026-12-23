@@ -25,8 +25,9 @@ def test_cache_dir_follows_xdg_and_is_created_private(tmp_path, monkeypatch):
     assert encode._cache_dir() == tmp_path / "dsd-measure"
     lib = encode._build_lib()
     assert lib.parent == tmp_path / "dsd-measure"
-    assert stat.S_IMODE(lib.parent.stat().st_mode) == 0o700
-    assert not stat.S_IMODE(lib.stat().st_mode) & 0o022
+    if os.name != "nt":  # Windows has no POSIX mode bits
+        assert stat.S_IMODE(lib.parent.stat().st_mode) == 0o700
+        assert not stat.S_IMODE(lib.stat().st_mode) & 0o022
     assert not list(lib.parent.glob(".build-*"))  # the temp file was renamed away
 
 
@@ -43,7 +44,8 @@ def test_planted_file_in_tmp_is_not_used(tmp_path, monkeypatch):
         monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
         lib = encode._build_lib()
         assert lib.parent == tmp_path / "dsd-measure" and lib != old
-        assert lib.read_bytes()[:4] == b"\x7fELF" or sys.platform == "darwin"
+        magic = {"darwin": None, "win32": b"MZ"}.get(sys.platform, b"\x7fELF")  # Mach-O, PE, ELF
+        assert magic is None or lib.read_bytes()[:len(magic)] == magic
     finally:
         if not planted:
             old.unlink()
@@ -148,6 +150,7 @@ def _alive(pid):
         return False
 
 
+@pytest.mark.skipif(os.name == "nt", reason="process groups, sleep and shell job control are POSIX; Windows kill is not covered here (see #475)")
 @pytest.mark.parametrize("shell", [True, False])
 def test_timeout_kills_the_whole_process_group(tmp_path, shell):
     pidfile = tmp_path / "pid"
