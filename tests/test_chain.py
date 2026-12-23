@@ -1,6 +1,7 @@
 """Round-trip and end-to-end tests: files, modulator, decoder, adapters, runner, report."""
 
 import json
+import sys
 
 import numpy as np
 import pytest
@@ -83,7 +84,9 @@ def test_cli_adapter_runs_a_command(tmp_path):
     fs = 88200
     bits, _ = encode.encode(sg.sine(1000, REF_DBFS, fs, fs // 2), fs)
     dsf.write_dsf(tmp_path / "canned.dsf", bits, 2822400)
-    ad = adapters.Cli("copy", f"cp {tmp_path}/canned.dsf {{output}} # {{input}}", klass="B", workdir=tmp_path / "w",
+    copy = tmp_path / "copy.py"
+    copy.write_text("import shutil, sys\nshutil.copyfile(sys.argv[1], sys.argv[2])\n", encoding="utf-8")
+    ad = adapters.Cli("copy", f"{sys.executable} {copy} {tmp_path / 'canned.dsf'} {{output}} {{input}}", klass="B", workdir=tmp_path / "w",
                       shell=True)
     got, rate = ad.pcm_to_dsd(np.zeros(fs // 2), fs)
     assert rate == 2822400 and np.array_equal(got, bits)

@@ -31,6 +31,9 @@ site="$b/app/python/Lib/site-packages"; mkdir -p "$site"
 "$PY" -m pip install -q --disable-pip-version-check --no-compile --no-deps --target "$site" "$wheel"
 cp packaging/windows/dsd-measure.cmd "$b/app/"
 cp LICENSE-MIT LICENSE-APACHE NOTICE "$b/app/"
+# The licence page of the setup program: both licences, as the README says.
+{ printf 'dsd-measure is licensed under the MIT License or the Apache License 2.0, at your option. Both texts follow.\n\n'
+  cat LICENSE-MIT; printf '\n----------------------------------------\n\n'; cat LICENSE-APACHE; } > "$b/licences.txt"
 # Check the staged tree before packing it: the prebuilt core must come from the wheel.
 "$b/app/python/python.exe" -I -c "from dsd_measure import encode; l = encode._build_lib(); assert '_prebuilt' in l.parts, l; print('core:', l)"
 "$b/app/dsd-measure.cmd" versions >/dev/null
