@@ -152,6 +152,7 @@ def _alive(pid):
 
 @pytest.mark.skipif(os.name == "nt", reason="process groups, sleep and shell job control are POSIX; Windows kill is not covered here (see #475)")
 @pytest.mark.parametrize("shell", [True, False])
+@pytest.mark.serial
 def test_timeout_kills_the_whole_process_group(tmp_path, shell):
     pidfile = tmp_path / "pid"
     if shell:

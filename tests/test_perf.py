@@ -259,6 +259,7 @@ def _load(out):
 FAST = ["impulse", "tone_15k", "polarity", "overload", "imd", "stability"]
 
 
+@pytest.mark.serial
 def test_parallel_run_equals_serial_run(tmp_path, stim_cache, monkeypatch):
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join(sys.path))
     s = _suite(tmp_path, [REF_A, REF_B, _stub_dev()])
@@ -280,6 +281,7 @@ def test_parallel_run_equals_serial_run(tmp_path, stim_cache, monkeypatch):
     assert any("3 jobs" in m for m in lines)
 
 
+@pytest.mark.serial
 def test_parallel_run_without_the_cache_equals_serial_too(tmp_path, monkeypatch):
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join(sys.path))
     s = _suite(tmp_path, [REF_A])
@@ -301,6 +303,7 @@ def test_a_failing_device_fails_the_same_way_in_parallel(tmp_path, monkeypatch):
     assert all("simulated failure" in nr[t] for t in ("tone_15k", "polarity"))
 
 
+@pytest.mark.serial
 def test_a_named_work_folder_keeps_its_device_in_one_worker(tmp_path, monkeypatch):
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join(sys.path))
     work = tmp_path / "work"
@@ -501,6 +504,7 @@ def test_gate_command_exit_status_and_output(tmp_path, capsys):
     assert cli.main(["gate", old, str(tmp_path / "nowhere")]) == 2
 
 
+@pytest.mark.serial
 def test_interrupt_stops_the_workers_and_their_tools(tmp_path, monkeypatch):
     """Ctrl-C (or any error) in a parallel run: the tool a worker is running is killed and nothing is left."""
     import subprocess

@@ -509,6 +509,7 @@ def test_upload_byte_quota_deletes_the_oldest(tmp_path):
         s.close()
 
 
+@pytest.mark.serial
 def test_stalled_upload_is_dropped_and_leaves_no_file(srv, monkeypatch):
     import socket
     import time
