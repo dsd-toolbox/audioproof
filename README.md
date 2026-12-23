@@ -3,6 +3,7 @@
 # dsd-measure
 
 [![CI](https://github.com/dsd-toolbox/dsd-measure/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dsd-toolbox/dsd-measure/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/dsd-toolbox/dsd-measure/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/dsd-toolbox/dsd-measure/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/dsd-toolbox/dsd-measure/badge)](https://scorecard.dev/viewer/?uri=github.com/dsd-toolbox/dsd-measure)
 [![Release](https://img.shields.io/github/v/release/dsd-toolbox/dsd-measure)](https://github.com/dsd-toolbox/dsd-measure/releases/latest)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)](pyproject.toml)
@@ -16,7 +17,7 @@ A deterministic measurement kit for DSD to PCM converters and PCM to DSD modulat
 |---|---|---|
 | Linux (x86-64 and aarch64) | `pipx` from this repository; needs a C compiler for the reference modulator, unless you install a prebuilt Linux wheel ([Install](docs/install.md#prebuilt-wheels-linux)) | [Install](docs/install.md) |
 | macOS (Apple Silicon) | Homebrew, then `pipx`; steps in the guide | [Install](docs/install.md) |
-| Windows 11 | WSL with Ubuntu, then the Linux steps; steps in the guide | [Install](docs/install.md) |
+| Windows 11 | WSL with Ubuntu, then the Linux steps; steps in the guide. A native Windows x64 setup program exists in the repository (`packaging/windows/`) but is unsigned and not yet published | [Install](docs/install.md) |
 
 Tested on: Fedora 43 in a container; macOS 27.2 in a VM on Apple hardware (Apple Silicon); Windows 11 with WSL2 and Ubuntu 26.04 in a VM. Every Quick start command was run as written except these: on macOS the Homebrew installer (Homebrew was already in the VM) and `open` (the VM has no desktop session to open a browser in); on Windows `wsl --install -d Ubuntu` with its restart (the test installed WSL and Ubuntu in a headless VM instead).
 
@@ -73,7 +74,7 @@ If macOS asks to install the command line developer tools during the first step,
 
 ### Windows 11 (through WSL)
 
-dsd-measure does not run natively on Windows yet. It runs inside WSL, the Linux that Windows can install for itself. Step 1: open the Start menu, type PowerShell, right-click Windows PowerShell, choose Run as administrator, and run:
+dsd-measure does not have a published native Windows release yet; use WSL, the Linux that Windows can install for itself. (A native Windows x64 setup program is in the repository under `packaging/windows/`, unsigned and not yet published; see [Install](docs/install.md#windows-setup-program).) Step 1: open the Start menu, type PowerShell, right-click Windows PowerShell, choose Run as administrator, and run:
 
 <!-- docs-run: skip="Windows PowerShell command, run on Windows by the release test plan (docs/release-test-plan.md), not in the Linux container" -->
 ```powershell
@@ -111,12 +112,13 @@ To check the tool itself, `dsd-measure init` writes a suite file and `dsd-measur
 
 One command runs the kinds of test reviewers publish, on files and writes a report that opens with its conclusions in plain sentences, each backed by a figure and a stated [reference line](docs/conclusions.md) with its source and status, then a one-screen summary and a few key plots with the raw numbers beside them. Its own measurement floor is about -147 dB at DSD64 and is shown in every report, so a reader can see where the tool, not the device, sets a figure.
 
-dsd-measure measures a **device under test**: your converter, a DSD to PCM decoder (class A) or a PCM to DSD modulator (class B). It can be a command-line tool, a plug-in, or a recording of a hardware DAC.
+dsd-measure measures a **device under test**: your converter, a DSD to PCM decoder (class A), a PCM to DSD modulator (class B), or a DSD to DSD rate converter (class C). It can be a command-line tool, a plug-in, or a recording of a hardware DAC.
 
 The **source data is synthetic**. The toolkit generates deterministic test signals itself (tones, two-tone pairs, a 32-tone multitone, J-Test, impulses and silence; no music), so a run regenerates the same signals on the same package versions (equality across platforms is not verified). `dsd-measure signals --list` describes each one in a sentence.
 
 - **Class A, DSD to PCM:** the signals are encoded to DSD by the built-in reference modulator and fed to your decoder as DSF or DFF files. The PCM it returns is analysed.
 - **Class B, PCM to DSD:** the signals are fed to your modulator as PCM (WAV). The DSD it returns is turned back into PCM by the built-in reference decoder, then analysed.
+- **Class C, DSD to DSD:** the signals are encoded to DSD by the built-in reference modulator and fed to your rate converter as DSF files. The DSD it returns is decoded by the built-in reference decoder, then analysed.
 
 **Compare** means that every `[[device]]` in one suite file is measured with the identical signals and shown side by side in a comparison report. The built-in reference chain is always the floor: the least distortion and noise the tool itself can see, so a result close to it is flagged as limited by the measurement, not by the device.
 
@@ -172,7 +174,8 @@ To measure a different tool, use `adapter = "cli"` and give its `command`: `{inp
 ## Documentation
 
 - [User guide](docs/user-guide.md): measuring a converter, reading the report, troubleshooting.
-- [Command line options](docs/options.md) and [suite file](docs/options.md#suite-file).
+- [Command line options](docs/options.md), [guided commands](docs/options.md#guided-commands) (`check`, `compare`, `schema`) and [suite file](docs/options.md#suite-file).
+- [Dynamic range and loudness](docs/user-guide.md#dynamic-range-and-loudness-of-one-track): `dsd-measure dr` for WAV, AIFF, FLAC (in-tree decoder), DSF and DFF files, folders and release comparisons.
 - [Use dsd-measure in your project's CI](docs/ci-gate.md): the release gate as a GitHub Actions step.
 - [DSD512 and DSD1024](docs/high-rates.md): one command that judges a modulator at the high DSD rates against fixed limits, for a converter's CI.
 - [Web interface](docs/web-ui.md): `dsd-measure ui`, a local page in the browser to compare converters and to compare or analyse DSD files.

@@ -181,7 +181,7 @@ def test_versions_and_hashes_reach_the_provenance_and_results(tmp_path):
     suite = tmp_path / "s.toml"
     suite.write_text(f'[suite]\nname = "t"\nprofile = "quick"\n[[device]]\nname = "stub"\nadapter = "cli"\nclass = "A"\n'
                      f'command = {json.dumps(f"{sys.executable} {exe} {{input}} {{output}}")}\nversion = "stub 1.0"\n', encoding="utf-8")
-    out, failed = run_suite(suite, tmp_path / "out", "quick", only=["levels"], log=lambda *a, **k: None)
+    out, failed = run_suite(suite, tmp_path / "out", "quick", only=["polarity"], log=lambda *a, **k: None)
     prov = json.loads((out / "stub" / "provenance.json").read_text(encoding="utf-8"))
     dv = prov["device_versions"]
     assert dv["declared_version"] == "stub 1.0" and dv["sha256"] == adapters.sha256_file(sys.executable)
@@ -223,7 +223,7 @@ def test_a_comparison_run_warns_and_the_report_says_so(tmp_path):
                      '[[device]]\nname = "a"\nadapter = "reference"\nclass = "A"\nout_rate = 44100\n'
                      '[[device]]\nname = "b"\nadapter = "reference"\nclass = "A"\nout_rate = 88200\n', encoding="utf-8")
     lines = []
-    out, _ = run_suite(suite, tmp_path / "out", "quick", only=["levels"], log=lambda m="", end="\n": lines.append(m))
+    out, _ = run_suite(suite, tmp_path / "out", "quick", only=["polarity"], log=lambda m="", end="\n": lines.append(m))
     assert any(l.startswith("WARNING: not like-for-like") for l in lines)  # noqa: E741
     cj = json.loads((out / "comparison" / "results.json").read_text(encoding="utf-8"))
     assert cj["like_for_like"] is False and "44.1 kHz" in cj["conditions"]["a"] and "88.2 kHz" in cj["conditions"]["b"]

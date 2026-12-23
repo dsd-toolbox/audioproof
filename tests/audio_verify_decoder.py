@@ -40,6 +40,11 @@ def main(mode, src, dst):
     pcm = reference(buf, os.path.dirname(dst) or ".")
     if pcm is None:
         if mode == "crash":
+            try:   # a crash here is on purpose: no core dump (it costs seconds on a busy disk)
+                import resource
+                resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+            except (ImportError, ValueError, OSError):
+                pass
             os.abort()
         sys.exit(1)
     bits = ((int.from_bytes(buf[18:26], "big") >> 36) & 0x1F) + 1
