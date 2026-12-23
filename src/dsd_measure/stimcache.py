@@ -97,7 +97,7 @@ def _source_tag():
     here = Path(enc.__file__).parent
     h = hashlib.sha256()
     for part in (MAGIC, __version__.encode(), REFERENCE_CHAIN_VERSION.encode(),
-                 (here / "encode.py").read_bytes(), (here / "csrc" / "dsm.c").read_bytes(),
+                 (here / "encode.py").read_bytes(), (here / "csrc" / "dsm.c").read_bytes(), enc.NTF_FILE.read_bytes(),
                  " ".join(enc.CFLAGS).encode(), np.__version__.encode(), scipy.__version__.encode(),
                  platform.machine().encode()):
         h.update(struct.pack("<Q", len(part)))
