@@ -20,7 +20,6 @@ so memory does not grow with the DSD rate beyond one decoded window.
 import hashlib
 import json
 import platform
-import shlex
 import tempfile
 import time
 from pathlib import Path
@@ -558,9 +557,10 @@ class Command:
             raise UserError("the command needs {input} and {output} (and {rate} where the tool takes the DSD rate)")
 
     def run(self, inp, out, rate):
+        from . import cmdline
         from .adapters import run_checked
         from .dsdstream import DsdFile
-        cmd = [self._sub(w.replace("{rate}", str(rate)), input=str(inp), output=str(out)) for w in shlex.split(self.template)]
+        cmd = [self._sub(w.replace("{rate}", str(rate)), input=str(inp), output=str(out)) for w in cmdline.split(self.template)]
         try:
             run_checked(cmd, timeout=self.timeout)
         except FileNotFoundError as e:

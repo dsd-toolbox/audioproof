@@ -35,9 +35,12 @@ def exercise(data):
                 if kind == 0:
                     read_dsf(path)
                 opened = DsdFile(path)
-                n = max(0, min(int(opened.samples), 100_000))
-                for ch in {0, opened.channels - 1}:
-                    opened.bits(ch, 0, n)
+                try:
+                    n = max(0, min(int(opened.samples), 100_000))
+                    for ch in {0, opened.channels - 1}:
+                        opened.bits(ch, 0, n)
+                finally:
+                    opened.close()
         except ValueError:
             return
 

@@ -11,10 +11,18 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Added
 
+- `dsd-measure dr --plot DIR`: short-term loudness over time for a file or an album, and with `--against` the third-octave spectra of two releases and their difference. A disc image (`.iso`) now gets a message that says how to go on (GitHub issue 9).
 - `audio-verify run`: a bit-exact check of a FLAC decoder against the reference reader in the tree. It runs your command on a built-in corpus (every subframe kind, channel layout and 8/16/24-bit depth, written without an external encoder) and on any `.flac` files in a folder you name, then on a corruption sweep and seeded fuzzing. A mismatch names the file and the first differing sample; a crash or hang on damaged input fails. Exit status 0 pass, 1 finding, 2 could not run. FLAC only for now; refs #458, #456.
 - `dsd-measure limits RESULTS --thresholds FILE`: measured mode, pass/fail on absolute limits for one result, with presets for lossy codecs, resamplers and DSD/PCM converters ([options](docs/options.md#measured-limits)).
 - Web interface: **Add a converter ...** picks any converter program with the computer's own file chooser, without a terminal. The page never sees a path; the program is kept with its size and hash in an owner-only settings file, checked before every run, and a new or changed program asks for confirmation first (issue 2, guided front end G2).
 - `dsd-measure ui`: results you can keep. Name a saved measurement, delete it (after asking), run it again with the same settings, open its report folder, and read the suite file it used (read only). The limit of saved results is a visible choice (10 to 200, default 50); when it is full the page says which results would go and asks before deleting anything, and a named result is never deleted to make room. Plain-language step names, progress with time left in words, error messages that say what to try, and a first-run introduction. Browser tests for each. Part of the guided front end (milestone G5 of the guided front end plan); refs #4, #126.
+
+### Fixed
+
+- Windows: `dsd-measure null`, `dsd-measure modcheck` and `audio-verify` start a converter named by its full path. Their command was split with the POSIX rules, which drop every backslash; they now use the same rules as `run` and `quick`.
+- Windows: `audio-verify` counts a decoder that ends with a Windows error status (an access violation, for example) as a crash. On damaged input it was counted as a plain refusal, so a crashing decoder could pass.
+- `--plan` shows a command that has other braces than `{input}` and `{output}` (an `awk` program, for example) instead of stopping with an error.
+- The Windows setup program shows both licences, MIT and Apache-2.0.
 
 ## 0.1.4 - 2026-12-18
 

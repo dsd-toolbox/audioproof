@@ -3,7 +3,6 @@
 import copy
 import json
 import re
-import stat
 import sys
 from pathlib import Path
 
@@ -15,6 +14,7 @@ from dsd_measure import conclusions as cn
 from dsd_measure import outformat as of
 from dsd_measure.report import write_comparison
 from dsd_measure.run import run_suite
+from platform_tools import program
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -144,15 +144,10 @@ def test_sox_default_modulator_is_sdm_8_and_the_level_mapping_is_recorded(tmp_pa
     assert adapters.ReftoolSox("s", "unused", klass="A").level_mapping().startswith("not applicable")
 
 
-def _script(path, body):
-    path.write_text("#!/bin/sh\n" + body, encoding="utf-8")
-    path.chmod(path.stat().st_mode | stat.S_IXUSR)
-    return path
-
-
 def test_cli_adapter_records_version_and_executable_hash(tmp_path, monkeypatch):
     monkeypatch.setenv(adapters.RECORD_PATHS_ENV, "1")  # the path and the full program are recorded only on request
-    exe = _script(tmp_path / "mytool", 'if [ "$1" = "--version" ]; then echo "mytool 4.5.6 (build 7)"; echo second; exit 0; fi\n')
+    exe = program(tmp_path / "mytool", 'if [ "$1" = "--version" ]; then echo "mytool 4.5.6 (build 7)"; echo second; exit 0; fi',
+                  'if "%~1"=="--version" (\necho mytool 4.5.6 ^(build 7^)\necho second\nexit /b 0\n)')
     a = adapters.Cli("t", f"{exe} {{input}} {{output}}")
     v = a.tool_versions()
     assert v["version"] == "mytool 4.5.6 (build 7)" and v["sha256"] == adapters.sha256_file(exe)
@@ -160,15 +155,15 @@ def test_cli_adapter_records_version_and_executable_hash(tmp_path, monkeypatch):
 
 
 def test_a_program_that_prints_no_version_is_recorded_as_none_not_guessed(tmp_path):
-    exe = _script(tmp_path / "quiet", "exit 1\n")
+    exe = program(tmp_path / "quiet", "exit 1", "exit /b 1")
     v = adapters.Cli("t", f"{exe} {{input}} {{output}}").tool_versions()
     assert v["version"] is None and v["sha256"]
     assert adapters.Cli("t", "no-such-program-here {input} {output}").tool_versions()["sha256"] is None
 
 
 def test_a_version_command_and_a_declared_version(tmp_path):
-    wrapper = _script(tmp_path / "wrap", "exit 3\n")
-    vc = _script(tmp_path / "vc", "echo 'realtool 9.9'\n")
+    wrapper = program(tmp_path / "wrap", "exit 3", "exit /b 3")
+    vc = program(tmp_path / "vc", "echo 'realtool 9.9'", "echo realtool 9.9")
     a = adapters.Cli("t", f"{wrapper} x {{input}} {{output}}", version_command=str(vc), version="9.9 declared")
     v = a.tool_versions()
     assert v["version"] == "realtool 9.9" and v["declared_version"] == "9.9 declared"
@@ -185,7 +180,7 @@ def test_versions_and_hashes_reach_the_provenance_and_results(tmp_path):
     exe = Path(__file__).with_name("stubtool.py")
     suite = tmp_path / "s.toml"
     suite.write_text(f'[suite]\nname = "t"\nprofile = "quick"\n[[device]]\nname = "stub"\nadapter = "cli"\nclass = "A"\n'
-                     f'command = "{sys.executable} {exe} {{input}} {{output}}"\nversion = "stub 1.0"\n', encoding="utf-8")
+                     f'command = {json.dumps(f"{sys.executable} {exe} {{input}} {{output}}")}\nversion = "stub 1.0"\n', encoding="utf-8")
     out, failed = run_suite(suite, tmp_path / "out", "quick", only=["levels"], log=lambda *a, **k: None)
     prov = json.loads((out / "stub" / "provenance.json").read_text(encoding="utf-8"))
     dv = prov["device_versions"]

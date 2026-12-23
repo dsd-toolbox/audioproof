@@ -6,23 +6,20 @@ import tomllib
 from pathlib import Path
 
 from dsd_measure import adapters
+from platform_tools import program
 
 ROOT = Path(__file__).resolve().parent.parent
 
 
 def _script(tmp_path):
-    p = tmp_path / "home" / "alice" / "bin" / "mytool"
-    p.parent.mkdir(parents=True)
-    p.write_text("#!/bin/sh\necho mytool 1.2.3\n", encoding="utf-8")
-    p.chmod(0o755)
-    return p
+    return program(tmp_path / "home" / "alice" / "bin" / "mytool", "echo mytool 1.2.3", "echo mytool 1.2.3")
 
 
 def test_the_program_is_recorded_by_name_and_version_without_a_path(tmp_path, monkeypatch):
     monkeypatch.delenv(adapters.RECORD_PATHS_ENV, raising=False)
     p = _script(tmp_path)
     rec = adapters.program_identity(f"{p} {{input}} {{output}}")
-    assert rec["program"] == "mytool" and rec["version"] == "mytool 1.2.3" and rec["sha256"]
+    assert rec["program"] == p.name and rec["version"] == "mytool 1.2.3" and rec["sha256"]
     assert rec["path"] is None
     assert "alice" not in repr(rec) and str(tmp_path) not in repr(rec)
 

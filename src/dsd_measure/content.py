@@ -77,6 +77,9 @@ def load(path):
             "level_reference": "0 dB = full-scale DSD (all bits one), decoded value 1.0 = 0 dBFS",
         }
         return pcm, DSD_PCM_RATE, info
+    if ext == ".iso":
+        raise UserError(f"{path}: a disc image is not read here. Extract its tracks to DSF first, for example with pysacd, "
+                        "then run dsd-measure dr on the folder")
     raise UserError(f"{path}: file type {ext or '(none)'} is not supported yet (WAV, AIFF, FLAC, DSF and DFF are)")
 
 
@@ -230,6 +233,14 @@ def analyse(path):
 AUDIO_SUFFIXES = (".wav", ".aif", ".aiff", ".aifc", ".flac", ".dsf", ".dff")
 
 
+def audio_files(folder):
+    """The audio files directly in ``folder``, sorted by name."""
+    files = sorted(p for p in Path(folder).iterdir() if p.is_file() and p.suffix.lower() in AUDIO_SUFFIXES)
+    if not files:
+        raise UserError(f"{folder}: no WAV, AIFF, FLAC, DSF or DFF files in this folder")
+    return files
+
+
 def analyse_album(folder):
     """Analyse every audio file directly in ``folder`` (sorted by name); add the album DR.
 
@@ -237,10 +248,7 @@ def analyse_album(folder):
     DR value are listed but left out of the mean.
     """
     d = Path(folder)
-    files = sorted(p for p in d.iterdir() if p.is_file() and p.suffix.lower() in AUDIO_SUFFIXES)
-    if not files:
-        raise UserError(f"{folder}: no WAV, AIFF, DSF or DFF files in this folder")
-    tracks = [analyse(p) for p in files]
+    tracks = [analyse(p) for p in audio_files(d)]
     drs = [t["dr"] for t in tracks if t["dr"] is not None]
     album = int(math.floor(sum(int(v) for v in drs) / len(drs) + 0.5)) if drs else None
     return {"album": d.name, "tracks": tracks, "album_dr": album, "tracks_with_dr": len(drs)}
