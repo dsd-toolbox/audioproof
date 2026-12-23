@@ -188,9 +188,10 @@
     const profile = document.querySelector("input[name=profile]:checked").value;
     if (!conv) return showError("No converter is available. Install FFmpeg, dsd2pcm or SoX, or use the built-in reference.");
     $("run").disabled = true;
+    $("progress-text").textContent = "Starting ...";  // not the last run's "Measurement finished." while the server answers
     try {
       const r = await startWithRoom("/api/runs", { converter: conv.value, profile });
-      if (r) await begin(r.id); else $("run").disabled = false;
+      if (r) await begin(r.id); else { $("run").disabled = false; $("progress-box").hidden = true; }
     } catch (e) { showError(e.message); $("run").disabled = false; $("progress-box").hidden = true; }
   }
   async function begin(id) {
@@ -268,10 +269,12 @@
   }
   async function runAgain(r) {
     showError("");
+    const idle = $("cancel").hidden;  // leave the display of a measurement that is still running alone
+    if (idle) $("progress-text").textContent = "Starting ...";
     try {
       const x = await startWithRoom(`/api/runs/${r.id}/rerun`, {});
-      if (x) { selectTab("conv"); await begin(x.id); }
-    } catch (e) { showError(e.message); }
+      if (x) { selectTab("conv"); await begin(x.id); } else if (idle) $("progress-box").hidden = true;
+    } catch (e) { showError(e.message); if (idle) $("progress-box").hidden = true; }
   }
   async function showSuite(r, desc) {
     const box = $("suite-box"); box.hidden = false;

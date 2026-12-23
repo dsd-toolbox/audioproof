@@ -152,7 +152,8 @@ def test_workers_follow_the_cgroup_limit_not_the_host(tmp_path):
         if cpu_max is not None:
             (tmp_path / "cpu.max").write_text(cpu_max)
         return shard.workers(env, cgroup_root=tmp_path)
-    cpus = len(os.sched_getaffinity(0))
+    # only Linux has an affinity mask; elsewhere the script counts the CPUs too
+    cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
     assert w("200000 100000\n") == (2 if cpus >= 2 else 0)               # a two-CPU quota: two workers
     assert w("150000 100000\n") == (2 if cpus >= 2 else 0)               # a fractional quota rounds up
     assert w("100000 100000\n") == 0                                      # one CPU: one process

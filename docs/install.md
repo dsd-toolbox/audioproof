@@ -33,7 +33,7 @@ A maintainer builds the wheels with `scripts/build-wheel.sh` in a `manylinux_2_2
 
 ### Windows setup program
 
-`packaging/windows/build-installer.sh` builds a per-user Windows setup program (`dsd-measure-VERSION-windows-x64-setup.exe`, no administrator rights) around the Windows wheel. It carries an embedded Python 3.13 and the locked dependencies, so nothing else needs to be installed; it adds a Start menu entry for the browser UI and, if you tick the box, puts `dsd-measure` on your PATH. It is built with Inno Setup 6 by the `installer-windows` workflow. The setup program is not signed until a signing certificate exists; the SHA-256 of each file is published with it (`sha256sum -c` on the `.sha256` file, or `Get-FileHash` in PowerShell).
+`packaging/windows/build-installer.sh` builds a per-user Windows setup program (`dsd-measure-VERSION-windows-x64-setup.exe`, no administrator rights) around the Windows wheel. It carries an embedded Python 3.13 and the locked dependencies, so nothing else needs to be installed; it adds a Start menu entry for the browser UI and, if you tick the box, puts `dsd-measure` on your PATH. It is built with Inno Setup 6 by the `installer-windows` workflow (hosted `windows-latest` runner, by hand and on a release tag). The setup program is not signed until a signing certificate exists; the SHA-256 of each file is published with it (`sha256sum -c` on the `.sha256` file, or `Get-FileHash` in PowerShell).
 
 ## macOS
 
