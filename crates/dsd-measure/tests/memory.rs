@@ -1,6 +1,9 @@
 //! Peak memory of the streaming encoder on a generated DSD256 stimulus, at two lengths:
 //! the peak must not grow with the length. Each length runs in its own process so that
 //! `VmHWM` of /proc/self/status belongs to it alone.
+//! Linux only: the peak is read from /proc.
+#![cfg(target_os = "linux")]
+
 use dsd_measure::modulator::*;
 use dsd_measure::{signals, Result};
 use std::process::Command;
