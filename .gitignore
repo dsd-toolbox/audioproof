@@ -1,9 +1,6 @@
-.venv/
-__pycache__/
-*.egg-info/
+target/
+target-cache/
+.cargo-home/
+fuzz/target/
+fuzz/artifacts/
 report/
-.pytest_cache/
-.ruff_cache/
-build/
-dist/
-packaging/macos/build/

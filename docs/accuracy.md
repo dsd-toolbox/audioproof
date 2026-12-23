@@ -4,6 +4,8 @@
 
 How the numbers of dsd-measure are checked, how well they agree with signals whose answer is known, with a second analyser written separately and with other tools, and where they are known to stop being exact. Everything here can be re-run: `scripts/validate.sh` makes every table on this page.
 
+> The figures, commands and file names on this page belong to the Python version 0.1.x, which was the reference for the Rust version. The Rust version is held against its recorded results ([tests](../crates/dsd-measure/tests/parity_quick.rs)). The Python source is at the tag v0.1.4.
+
 ## Contents
 
 - [The claim in one table](#the-claim-in-one-table)
@@ -99,7 +101,6 @@ Worst error is the largest absolute difference between the analyser and the know
 | ultrasonic density, dBFS/Hz | 2 | 0.0200 | 0.1 |  |  |  |
 | ultrasonic integrated 40-96 kHz, dBFS | 1 | 0.0000 | 0.1 |  |  |  |
 | ultrasonic peak 1/3-octave centre, Hz | 1 | 4431 | 4431 (1/3 octave) |  |  |  |
-
 
 Things this table does not say in one line:
 
@@ -253,7 +254,7 @@ It was measured on the quick suite of the reference chain (DSD64, class A at 44.
 
 These figures are for one set of coefficients. The range over other last bits is wider; see [the last bits of the design](#the-last-bits-of-the-design).
 
-"Allowed between two runs" is three standard deviations of a difference (3 x 1.414 x the larger standard deviation of the two interpolators below), rounded up; the [release gate](options.md#release-gate) uses these values. The figures of the reference chain are the worst case, because they are all noise: a converter that is clear of the floor repeats better. A decoder (class A) that is deterministic gets the identical bitstream in both runs, so its own figures repeat exactly; the spread then matters only between versions of dsd-measure. The multitone range and the alias image are read from single bins, which is why they spread most. The decoder alone has no modulator in front of it and reads the same in every run.
+"Allowed between two runs" is three standard deviations of a difference (3 x 1.414 x the larger standard deviation of the two interpolators below), rounded up; the release gate uses these values. The figures of the reference chain are the worst case, because they are all noise: a converter that is clear of the floor repeats better. A decoder (class A) that is deterministic gets the identical bitstream in both runs, so its own figures repeat exactly; the spread then matters only between versions of dsd-measure. The multitone range and the alias image are read from single bins, which is why they spread most. The decoder alone has no modulator in front of it and reads the same in every run.
 
 The multitone range of the 0.1.1 reference chain was published as 150.7 dB. With 12 seeds the same 0.1.1 chain reads 151.0 to 153.7 dB (mean 152.4 dB): 150.7 dB was one draw from the low end, and a tolerance of 1 dB around it was narrower than the figure repeats.
 
@@ -384,7 +385,7 @@ scripts/validate.sh all --out validation   # everything on this page, about 20 m
 ## See also
 
 - [Measurement footprint](footprint.md)
-- [Design](design.md)
+- Design
 - [Reference tools](reference-tools.md)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

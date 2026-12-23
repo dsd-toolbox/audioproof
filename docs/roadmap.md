@@ -4,11 +4,18 @@
 
 What is planned and what has been done.
 
+## Now: the Rust version
+
+- The commands other projects use in their release checks: test signals as files (`signals`), and a null test that decodes a DSD file.
+- The full profile against the recorded reference results.
+- Limits for binary size, memory, dependencies and run time, held in CI.
+- `audio-verify`: a bit-exact check of codecs. It existed only in the Python version.
+
 ## Done: real-music difference test
 
-Status: done, in `dsd-measure null`.
+Status: done in the Python version. The Rust version compares two WAV or AIFF files; decoding a DSD file by itself is still missing.
 
-Decode a DSD file you supply, with two or more decoders, and report the difference between the outputs (a null test): the level of the difference and its spectrum, aligned in time and level first. It is distinct from the synthetic tests: it cannot be repeated without the same file, and it shows that two decoders differ, not which one is right. See the [user guide](user-guide.md#compare-decoders-on-your-own-music) and [options](options.md#null-test).
+Decode a DSD file you supply, with two or more decoders, and report the difference between the outputs (a null test): the level of the difference and its spectrum, aligned in time and level first. It is distinct from the synthetic tests: it cannot be repeated without the same file, and it shows that two decoders differ, not which one is right. See the user guide and options.
 
 ## Not done in 0.1.2 (methodology review)
 
@@ -34,7 +41,7 @@ Found by the second internal review of 0.1.1 and left for 0.1.2. None changes a 
 
 ## See also
 
-- [User guide](user-guide.md)
 - [Measurement footprint](footprint.md)
+- [Command line options](options.md)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

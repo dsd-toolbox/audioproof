@@ -1,7 +1,4 @@
-# Full test suite after merge, and nightly. Pull requests run the short set elsewhere;
-# this workflow does not run on a pull request, so unreviewed pull-request code is not
-# required here. Four CPython versions, two shards each. One full run is about 17 minutes
-# of tests, so a shard is about 9 minutes plus the install. See docs/ci.md.
+# The Rust workspace on Linux, macOS and Windows after each merge, and nightly. Pull requests run elsewhere (docs/ci.md).
 name: CI
 
 on:
@@ -9,72 +6,35 @@ on:
     branches: [main]
   schedule:
     - cron: "41 2 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   test:
-    name: test (${{ matrix.python }}, ${{ matrix.shard }})
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "3.12", "3.13", "3.14"]
-        shard: ["1/2", "2/2"]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest, macos-latest]
+    env:
+      CARGO_TERM_COLOR: never
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ matrix.python }}
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/pip
-          key: pip-${{ runner.os }}-${{ runner.arch }}-py${{ matrix.python }}-${{ hashFiles('pyproject.toml', 'requirements.lock') }}
-          restore-keys: |
-            pip-${{ runner.os }}-${{ runner.arch }}-py${{ matrix.python }}-
-      - name: Install
-        run: |
-          python -m pip install --require-hashes -r requirements.lock -r requirements-dev.lock
-          python -m pip install --no-deps -e .
+          fetch-depth: 0
       - name: Public-text audit
-        if: ${{ matrix.shard == '1/2' }}
+        if: ${{ matrix.os == 'ubuntu-24.04' }}
         env:
           PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
         run: sh scripts/audit-public.sh
       - name: Test
-        env:
-          SHARD: ${{ matrix.shard }}
-        run: python scripts/pytest_shard.py "$SHARD" -- -q
-
-  fuzz:  # nightly only: the reader fuzz for 1200 s and the C core under ASan and UBSan
-    if: github.event_name == 'schedule'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-      - name: Install
-        run: python -m pip install -e '.[dev]'
-      - name: Reader fuzz
-        run: python scripts/fuzz_readers.py --seconds 1200 --seed 1 --out fuzz-out
-      - name: dsm.c under ASan and UBSan
-        if: ${{ !cancelled() }}
-        run: python tests/csan/run.py asan
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
-        with:
-          name: fuzz-reproducers
-          path: fuzz-out
-          if-no-files-found: ignore
+        run: cargo test --release --workspace --locked

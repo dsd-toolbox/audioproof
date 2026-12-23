@@ -4,6 +4,8 @@
 
 What dsd-measure can and cannot claim today, in plain words. A hostile methodology review of 0.1.2 found the analysers sound against known answers and the claims too strong; this page is the list of claims that are not yet supported, and what stands behind each one.
 
+> The figures, commands and file names on this page belong to the Python version 0.1.x, which was the reference for the Rust version. The Rust version is held against its recorded results ([tests](../crates/dsd-measure/tests/parity_quick.rs)). The Python source is at the tag v0.1.4.
+
 ## What a report supports today
 
 - This tool reads this file, at this level, rate and format, on these synthetic signals. The figures are checked against known answers and cross-checked with SoX and ffmpeg by the authors (see [accuracy](accuracy.md)).
@@ -17,7 +19,7 @@ What dsd-measure can and cannot claim today, in plain words. A hostile methodolo
 4. Audibility of anything. The reports give measured levels and, where a threshold from the literature is cited, name the source and say whether the authors have read it. They make no statement that a difference is or is not heard. The null test gives a depth, not a verdict on hearing.
 5. AES17 measurements or conformance. Only the 20 kHz band edge and the dBFS-re-sine convention follow AES17-2020; see [what follows AES17](#what-follows-aes17).
 6. Independent validation. Every check so far was made by the authors with their own tools. There is no outside analyser, no Audio Precision, REW, Multitone Analyzer or DeltaWave reading, and no outside reviewer yet.
-7. That anyone gets the same numbers on any machine. A run is deterministic on the same package versions. The dependencies are locked ([reproduce](reproduce.md)) and `dsd-measure stimuli --check` compares every test signal with a committed table on each platform CI runs; PCM signals must match, the reference modulator's bitstream is reported. A platform that has not been checked is not claimed.
+7. That anyone gets the same numbers on any machine. A run is deterministic on the same package versions. The dependencies are locked (reproduce) and `dsd-measure stimuli --check` compares every test signal with a committed table on each platform CI runs; PCM signals must match, the reference modulator's bitstream is reported. A platform that has not been checked is not claimed.
 8. That a difference smaller than a measured repeatability interval is an improvement or a regression. No such interval exists, so no table marks a better figure.
 9. Anything about idle tones, limit cycles, modulator stability, polarity, filter type or ultrasonic safety. These are measured or listed, and not concluded.
 10. Anything about hardware DACs, native DSD playback or music. The signals are synthetic; the null test reads one recording and says how far apart two decoders are on it, not which is right.
@@ -74,7 +76,7 @@ Repeatability intervals over at least eight realisations; a matrix of third-part
 ## See also
 
 - [Accuracy](accuracy.md)
-- [Conclusions](conclusions.md)
+- Conclusions
 - [Roadmap](roadmap.md)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

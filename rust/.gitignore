@@ -1,9 +1,0 @@
-target-cache/
-.cargo-home/
-target/
-bigdata/
-.venv/
-fuzz/target/
-fuzz/artifacts/
-__pycache__/
-fresh/

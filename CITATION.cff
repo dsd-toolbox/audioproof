@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use dsd-measure, please cite it as below."
 title: "dsd-measure"
-abstract: "A deterministic measurement kit for DSD to PCM converters and PCM to DSD modulators."
+abstract: "A Rust library and command line tool that checks the audio quality of DSD and PCM converters."
 type: software
 authors:
   - name: "The dsd-measure authors"

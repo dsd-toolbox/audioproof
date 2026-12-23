@@ -1,20 +1,22 @@
 # Agent notes: dsd-measure
 
-Facts taken from this repository's own CONTRIBUTING.md; read it first.
+The product is the Rust workspace in this repository: `crates/dsd-signal` (numerical routines) and `crates/dsd-measure` (library and command line). Read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
 ## Build and test
-Before every push run `make check`. A pull request runs the short checks (ruff, fast tests, docs, a build, a one-minute fuzz). The full suite, sanitizers, platform wheels and ClusterFuzzLite run on GitHub after merge and nightly. The candidate gate stays with the release. See [docs/ci.md](docs/ci.md).
-<!-- docs-run: skip="needs a development checkout with the Makefile and a Python environment" -->
-```
-make check                       # PYTHON=.venv/bin/python make check to pick the interpreter
-```
-`make check` runs ruff and the fast tests (not marked slow) under a memory cap when `systemd-run` exists; `scripts/ci.sh` just calls it. Update the README and `docs/` in the same pull request.
 
-## The Rust port
-`rust/` is a Cargo workspace of its own; read [rust/README.md](rust/README.md). The Python tool is the reference: fix a fault there first, then carry it over with the same test data. A pull request that changes only `rust/` runs only the Rust jobs.
+<!-- docs-run: skip="needs a Rust toolchain" -->
+```
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --release --workspace --locked
+```
 
-## Quality gates and where they run
-Per change: `make check` and the continuous-integration checks on the pull request. Before a release a candidate gate runs on a `v*-rc*` tag and must be green for the exact tagged commit. The plan is docs/release-test-plan.md.
+Use the release build: the tests analyse minutes of DSD, and the memory tests measure what a user gets. [docs/ci.md](docs/ci.md) lists the checks.
+
+## The recorded reference
+
+The files in `crates/dsd-measure/tests/data` and `crates/dsd-signal/tests/data` are results of the Python version. Its source and the scripts that recorded them are on the branch `archive/python`. The comparison is in `tests/parity_quick.rs`. A figure that moves needs a reason: never widen a tolerance to make a test pass.
 
 ## Public text
+
 `scripts/audit-public.sh` checks tracked files and commit identities against the private-names list (CI: the `PRIVATE_NAMES` secret). No host names, private addresses, local paths or personal details. A public comment from an agent ends with `🤖 AI agent (Claude Code) · dsd-measure maintenance`.

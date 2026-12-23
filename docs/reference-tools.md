@@ -4,6 +4,8 @@
 
 dsd-measure compares its results with a few third-party tools, each run as a black box. This page says what they are, how the containers pin and build them, how to run them and how to check the result.
 
+> The figures, commands and file names on this page belong to the Python version 0.1.x, which was the reference for the Rust version. The Rust version is held against its recorded results ([tests](../crates/dsd-measure/tests/parity_quick.rs)). The Python source is at the tag v0.1.4.
+
 ## The tools
 
 | Tool | What it is for | Licence | Source |
