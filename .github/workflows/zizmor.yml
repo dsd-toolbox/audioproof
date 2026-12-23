@@ -14,7 +14,8 @@ permissions:
 
 concurrency:
   group: zizmor-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A running check of main is not cancelled by a newer commit: a release candidate needs the checks of its own commit.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   zizmor:
