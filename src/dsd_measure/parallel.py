@@ -142,10 +142,6 @@ class _SeededChain(Chain):
         return self._lat[0]
 
 
-def _terminate(*_):
-    raise KeyboardInterrupt  # so a running tool's process group is killed (adapters.run_checked)
-
-
 _JOB = None  # the worker's job object (Windows); Windows closes it when the worker ends, however it ends
 
 
@@ -191,13 +187,16 @@ def _tie_children(k32=None):
 
 
 def _init_worker():
-    signal.signal(signal.SIGTERM, _terminate)
+    from .adapters import Stop
     if cmdline.is_windows():
         _tie_children()
+    for s in (signal.SIGTERM, signal.SIGINT):  # so a running tool's process group is killed (adapters.run_checked)
+        signal.signal(s, Stop.signal)
 
 
 def _adapter(spec, state):
-    from .adapters import make_adapter
+    from .adapters import Stop, make_adapter
+    Stop.check()  # an interrupted worker gets the next queued test from the pool: do not begin it
     a = make_adapter(spec)
     for k, v in state.items():
         setattr(a, k, v)
@@ -235,7 +234,7 @@ def _tests(spec, state, profile, in_rate, names, lat):
 
 def _stop(ex, grace=5.0):
     """Stop the workers of ``ex`` now. SIGTERM first: a worker then kills the tool it is running
-    and removes its work folder (``_terminate``); whatever is still alive after ``grace`` seconds
+    and removes its work folder (``adapters.Stop``); whatever is still alive after ``grace`` seconds
     is killed. Windows has no SIGTERM: a worker ends at once there and cannot stop its tool, so the
     whole process tree of each worker is ended instead (and ``_tie_children`` ends the tools of a
     worker that the pool stops first)."""
