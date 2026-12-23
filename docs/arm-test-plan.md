@@ -14,6 +14,8 @@ All three legs are in the `arm64.yml` workflow and run only for a release-candid
 | `arm-full` | after `arm-pr` is green | `sh scripts/ci-arm.sh full` |
 | `arm-wide` | by hand on a release-candidate tag | other userlands; on the first, the full profile |
 
+A start by hand on a tag does not cancel the run that the tag push started; the legs of both wait for the board. A leg that never starts, because the board is busy or away, opens no issue: the run shows it as waiting.
+
 There is no nightly ARM run. `arm-full` keeps `modcheck.json` and the `results.json` of the two reference reports as an artifact, for the comparison with x86-64 ([High rates](high-rates.md)).
 
 ## The board
