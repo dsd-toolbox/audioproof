@@ -20,6 +20,7 @@ required-features = ["cli"]
 dsd-signal = { version = "0.1.0", path = "../dsd-signal" }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
+tempfile = "3"
 dsd2pcm = { version = "0.2.1", default-features = false }
 clap = { version = "4.6", optional = true }
 toml = { version = "1.2", optional = true, default-features = false, features = ["parse", "serde"] }
