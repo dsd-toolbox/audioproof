@@ -21,6 +21,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Added
 
+- `rust/`: the Rust port of the measuring part, for development. The released tool is still the Python one ([state](rust/README.md)).
 - `dsd-measure dr --plot DIR`: short-term loudness over time for a file or an album, and with `--against` the third-octave spectra of two releases and their difference. A disc image (`.iso`) now gets a message that says how to go on (GitHub issue 9).
 - `audio-verify run`: a bit-exact check of a FLAC decoder against the reference reader in the tree. It runs your command on a built-in corpus (every subframe kind, channel layout and 8/16/24-bit depth, written without an external encoder) and on any `.flac` files in a folder you name, then on a corruption sweep and seeded fuzzing. A mismatch names the file and the first differing sample; a crash or hang on damaged input fails. Exit status 0 pass, 1 finding, 2 could not run. FLAC only for now; refs #458, #456.
 - `dsd-measure limits RESULTS --thresholds FILE`: measured mode, pass/fail on absolute limits for one result, with presets for lossy codecs, resamplers and DSD/PCM converters ([options](docs/options.md#measured-limits)).

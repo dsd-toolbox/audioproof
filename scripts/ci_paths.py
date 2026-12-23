@@ -12,7 +12,8 @@ reads one path per line and prints ``true`` (run the code jobs) or ``false``.
 import re
 import sys
 
-_DOCS = re.compile(r"^docs/(?!quality/|high-rates\.md$)")
+#: ``rust/`` is the Rust port, a program of its own with its own jobs: the Python jobs have nothing to test in it.
+_DOCS = re.compile(r"^(docs/(?!quality/|high-rates\.md$)|rust/)")
 
 
 def docs_only(paths):

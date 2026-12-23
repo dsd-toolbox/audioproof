@@ -1,0 +1,1 @@
+[{"fn":"rng","args":{"seed":7},"in":{},"out":{"r":{"off":0,"len":1000,"dtype":"<f8"}},"scalars":{},"note":null},{"fn":"rng","args":{"seed":11},"in":{},"out":{"r":{"off":8000,"len":1000,"dtype":"<f8"}},"scalars":{},"note":null}]
