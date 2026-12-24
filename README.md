@@ -9,7 +9,7 @@
 [![MSRV 1.85](https://img.shields.io/badge/MSRV-1.85-orange)](Cargo.toml)
 [![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](#licence-and-credits)
 
-audioproof checks the audio quality of DSD and PCM converters in continuous integration. It is a command line tool and a Rust library for developers of audio software.
+audioproof checks the audio quality of DSD and PCM converters in continuous integration. A converter is any program that reads one audio file and writes another: a DSD decoder, a DSD encoder, a rate converter, a volume or dither stage. audioproof is a command line tool and a Rust library for the developers of such programs.
 
 ## Platforms
 
@@ -24,7 +24,7 @@ Each release has `SHA256SUMS` and build provenance: `gh attestation verify FILE 
 
 ## Quick start
 
-On Linux x86-64, take the program from the release page and measure the built-in modulator. This needs about a minute and less than 1 GB of memory:
+On Linux x86-64, take the program from the release page and measure the built-in modulator, a PCM to DSD converter (class B). This needs about a minute and less than 1 GB of memory:
 
 <!-- docs-run: expect="^wrote report/results.json" expect="audioproof {version}" -->
 ```sh
@@ -39,18 +39,19 @@ audioproof quick reference --class B
 
 The last command writes `report/results.json` with every figure, and plots in `report/plots`.
 
-To measure your own converter, give its command. `{input}` and `{output}` stand for the files that audioproof makes and reads:
+To measure your own converter, give its command and its class. `{input}` and `{output}` stand for the files that audioproof makes and reads. Class A is DSD to PCM, a decoder; class B is PCM to DSD, a modulator:
 
-<!-- docs-run: skip="needs a converter; mydecoder stands for it" -->
+<!-- docs-run: skip="needs a converter; mydecoder and mymodulator stand for it" -->
 ```sh
 audioproof quick mydecoder --class A --command "mydecoder {input} {output}"
+audioproof quick mymodulator --class B --command "mymodulator {input} {output}"
 ```
 
-Then keep the result of a good build and let CI fail when a new build is worse:
+Then keep the folder `report` of a good build as `baseline`, and let CI fail when a new build is worse:
 
 <!-- docs-run: skip="needs two results" -->
 ```sh
-audioproof gate baseline/results.json report/results.json
+audioproof gate baseline report
 ```
 
 The command runs with your rights, so use only commands and suite files you trust. The [user guide](docs/user-guide.md) goes on from here.
@@ -83,7 +84,7 @@ The tool makes its own test signals, feeds them to the converter and analyses wh
 - `null` shows how far apart two decoders are on the same DSD file.
 - `audio-verify` checks that a FLAC decoder is bit-exact and survives damaged files.
 
-The figures are measurements of files, made with synthetic signals. They do not say what is audible, and a figure near the floor of the tool says more about the tool than about the converter. [Accuracy](docs/accuracy.md) says what each figure can and cannot show.
+The figures are measurements of files. [Accuracy](docs/accuracy.md) says what each figure can and cannot show.
 
 This project was called dsd-measure until December 2026. The releases up to 0.1.4 have that name and are an older Python version, which is no longer maintained. They wrote tone levels 3.01 dB too low; the [changelog](CHANGELOG.md) says which figures and how to correct them.
 
