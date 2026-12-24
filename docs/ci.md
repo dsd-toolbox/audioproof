@@ -12,6 +12,7 @@ Which check runs where, and what it proves.
 | `workflows` | pull request, main | security audit of the GitHub workflows |
 | `docs` | pull request, main | page layout, links, facts and marked command blocks |
 | `CI` on GitHub | after a merge, nightly | every test on Linux x86-64, Linux on ARM and Windows, and a build with Rust 1.85; nightly also the full profile of class A and B against the recorded results, on Linux x86-64 |
+| `release` on GitHub | release tag, by hand | every test on Linux x86-64, Linux on ARM and Windows, and the [release files](release.md#the-files) |
 | `macOS` on GitHub | nightly | every test on macOS |
 | CodeQL | GitHub pull request, tag, nightly | security analysis |
 
