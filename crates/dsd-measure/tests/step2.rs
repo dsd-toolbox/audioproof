@@ -5,6 +5,7 @@ use dsd_measure::control::{Control, NoControl};
 use dsd_measure::device::{CliDevice, Device, DeviceClass, DsdOut, ReferenceDevice, Work};
 use dsd_measure::error::Result;
 use dsd_measure::gate;
+use dsd_measure::levels::{db_to_amp, peak_dbfs, ref_dbfs};
 use dsd_measure::measure::{finish_result, measure_device};
 use dsd_measure::modcheck;
 use dsd_measure::nulltest::{self, ArrayTrack, NullOptions};
@@ -573,4 +574,60 @@ fn a_command_is_told_the_rate_of_each_row() {
         "{}",
         fixed["not_run"]
     );
+}
+
+/// Known answer: a tone goes through the built-in DSD64 to DSD256 converter and comes out as the same tone. What is left after
+/// the calculated tone is taken away, with no fit of level, phase or delay, is an error of the tone itself and the noise of the chain. The converter once cut every sample at the peak level, with the ultrasonic noise
+/// on it: at 0 dB SACD 61 dB below the tone was left.
+#[test]
+fn the_rate_converter_gives_back_the_tone_it_got() {
+    let (fs, secs, f) = (88_200u32, 2usize, 997.0f64);
+    let w = 2.0 * std::f64::consts::PI * f;
+    for (level, floor) in [
+        (ref_dbfs(), -140.0),
+        (peak_dbfs(), -120.0),
+        (ref_dbfs() - 60.0, -80.0),
+    ] {
+        let a = db_to_amp(level);
+        let x: Vec<f64> = (0..secs * fs as usize)
+            .map(|k| a * (w * k as f64 / fs as f64).sin())
+            .collect();
+        let mut work = Work::new(None).unwrap();
+        let first = ReferenceDevice::new(2_822_400)
+            .pcm_to_dsd(&[x], fs, "tone", &mut work, &NoControl)
+            .unwrap();
+        let dev = ReferenceDevice::new_class_c(2_822_400, 11_289_600);
+        let out = dev
+            .dsd_to_dsd(&first, "tone", &mut work, &NoControl)
+            .unwrap();
+        assert_eq!(out.rate, 11_289_600);
+        let y = out.decode(0, 44_100, 20_000.0, &NoControl).unwrap();
+        // whole periods of 1 s, away from both ends, and only the band up to 20 kHz
+        let rest: Vec<f64> = (0..y.len())
+            .map(|k| y[k] - a * (w * k as f64 / 44_100.0).sin())
+            .collect();
+        let n = 32_768;
+        let p = dsd_measure::analyse::power_spectrum(
+            &rest[22_050..],
+            n,
+            dsd_measure::analyse::Win::Bh7,
+        );
+        let to = (20_000.0 * n as f64 / 44_100.0) as usize;
+        let bin = (f * n as f64 / 44_100.0).round() as usize;
+        let tone: f64 = p[bin - 10..=bin + 10].iter().sum();
+        let noise: f64 = p[..to].iter().sum::<f64>() - tone;
+        let db = |v: f64| 10.0 * (v / (a * a / 2.0)).log10();
+        println!(
+            "{level:.1} dBFS: tone {:.1} dB, noise {:.1} dB",
+            db(tone),
+            db(noise)
+        );
+        assert!(db(noise) < floor, "{level} dBFS: noise {} dB", db(noise));
+        // the error of the tone comes from the first modulator and grows with the level: 4 parts in a million at the peak level
+        assert!(
+            db(tone) < floor.max(-106.0),
+            "{level} dBFS: the tone is off by {} dB",
+            db(tone)
+        );
+    }
 }

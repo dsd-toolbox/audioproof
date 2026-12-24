@@ -369,14 +369,21 @@ pub trait Device: Sync {
     }
 }
 
-/// Reference class C conversion: decode each channel to 352.8 kHz PCM, then modulate to `target_rate`.
+/// Reference class C conversion: decode each channel to 88.2 (or 96) kHz PCM, then modulate to `target_rate`.
+///
+/// The low rate takes away the ultrasonic noise of the DSD. At 352.8 kHz that noise stays in the PCM and adds up to 0.25 to its
+/// peaks: with a signal at the peak level it drives the second modulator beyond its limit.
 pub fn reference_rate_convert(
     dsd: &DsdOut,
     target_rate: u32,
     work: &mut Work,
     ctl: &dyn Control,
 ) -> Result<DsdOut> {
-    let mid_rate = 352_800u32;
+    let mid_rate = if dsd.rate % 44_100 == 0 {
+        88_200
+    } else {
+        96_000
+    };
     let mut files = Vec::with_capacity(dsd.channels());
     for c in 0..dsd.channels() {
         let pcm = dsd.decode(c, mid_rate, 20000.0, ctl)?;
@@ -384,12 +391,15 @@ pub fn reference_rate_convert(
         let path = work.path(&format!("refconv-{c}.dsf"));
         let chunk = 1 << 16;
         let src = || -> Box<dyn Iterator<Item = Vec<f64>> + '_> {
-            Box::new(
-                pcm.chunks(chunk)
-                    .map(|p| p.iter().map(|v| v.clamp(-PEAK_LIMIT, PEAK_LIMIT)).collect()),
-            )
+            // no limit at the peak level: what is left of the noise goes a little beyond it, and a cut sample is a click
+            Box::new(pcm.chunks(chunk).map(<[f64]>::to_vec))
         };
-        encode_to_file(&src, n, mid_rate, target_rate, Kind::Dsf, &path, ctl)?;
+        let info = encode_to_file(&src, n, mid_rate, target_rate, Kind::Dsf, &path, ctl)?;
+        if info.overload_samples > 0 {
+            return Err(Error::Invalid(
+                "the built-in rate converter is overloaded by this signal".into(),
+            ));
+        }
         files.push(DsdFile::open(&path)?);
     }
     Ok(DsdOut::from_mono(files))
