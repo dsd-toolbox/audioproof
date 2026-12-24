@@ -4,6 +4,18 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
+**Analysis version 5.** `gate` and `compare` refuse to compare with results of older versions: measure the old build again.
+
+### Changed
+
+- **Ringing, filter corners and group delay of a DSD to PCM converter are read without the noise of the test signal**, from single bits turned round in a DSD stream. Before, at output rates of 88.2 kHz and more, they were mostly noise. Now they are exact to the word length of the output, down to about -116 dB for 24 bits, and also measured at 48, 96 and 192 kHz. `impulse.ringing` has the lengths at -60, -80 and -100 dB.
+- `pre_ringing_samples` and `post_ringing_samples` count output samples for class A. They counted samples at 352.8 kHz.
+- **No figure and no plot where nothing could be measured.** `impulse`, `group_delay_us` and `filter_summary` are null then. They held numbers beside `"measurable": false`, and `filter_summary` had no mark at all.
+
+### Fixed
+
+- A `[[device]]` with neither `command` nor `adapter` is an error. It was measured as the built-in converter, so a forgotten command gave that one's good figures under the converter's name. For the built-in one write `adapter = "reference"`.
+
 ## 0.3.0 - 2026-12-24
 
 Measuring PCM: rate converters, stages that keep the rate, and files that have to be identical. No figure of 0.2.1 changes.

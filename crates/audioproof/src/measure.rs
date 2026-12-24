@@ -13,6 +13,7 @@ use crate::error::{Error, Result};
 use crate::fileanalysis::round2;
 use crate::floor::{self, slice};
 use crate::levels::{peak_dbfs, ref_dbfs};
+use crate::onebit;
 use crate::outformat;
 use crate::repeat::Realisation;
 use crate::rng::Pcg64;
@@ -35,7 +36,7 @@ pub const REF_FS: f64 = 352800.0;
 pub const REF_NFFT: usize = 1 << 18;
 /// Version of the metric definitions in results.json (as in Python).
 /// 3: tone levels (fundamental, multitone, J-Test carrier, linearity) in dBFS re the rms of a full-scale sine, as noise is.
-pub const ANALYSIS_VERSION: u32 = 4;
+pub const ANALYSIS_VERSION: u32 = 5;
 pub const DITHER_LSB: f64 = 4.656612873077393e-10; // 2^-31
 pub const THIRD_OCTAVE: [f64; 31] = [
     20.0, 25.0, 31.5, 40.0, 50.0, 63.0, 80.0, 100.0, 125.0, 160.0, 200.0, 250.0, 315.0, 400.0,
@@ -546,6 +547,17 @@ impl<'a> Chain<'a> {
             ys.push(out.decode(c, decode_rate, passband, self.ctl)?);
         }
         Ok((ys, decode_rate))
+    }
+
+    /// Bits as they are through a class A device: the first channel of the answer, with the level the device gives it.
+    fn play_bits(&mut self, bits: &[i8], tag: &str) -> Result<Vec<f64>> {
+        let p = self.work.path(&format!("{tag}_in.dsf"));
+        crate::dsd::write_file(&p, Kind::Dsf, &[bits.to_vec()], self.dsd_rate)?;
+        let dsd = DsdOut::from_one(DsdFile::open(&p)?);
+        let (ys, _) = self.play_dsd(&dsd, tag, REF_FS as u32, 20000.0)?;
+        ys.into_iter()
+            .next()
+            .ok_or_else(|| Error::Format("the output has no channel".into()))
     }
 
     /// PCM `x[channel]` at `in_rate` through the device (and reference modulator for A/C, or reference decoder for B).
@@ -1084,6 +1096,10 @@ impl Ctx<'_, '_> {
         let a_mode = self.is_a();
         let ir = self.in_rate;
         let lat = self.latency_s()?;
+        if self.ch.dev.klass() == DeviceClass::A {
+            self.one_bit(lat, not_run)?;
+            return self.step_response(lat, 1, 1);
+        }
         let rin = if a_mode { REF_FS as u32 } else { ir };
         let unit_rate = if a_mode { REF_FS as u32 } else { grid_rate(ir) };
         let (num, den, sp, half) = if a_mode {
@@ -1110,6 +1126,79 @@ impl Ctx<'_, '_> {
             self.impulse_response(&y, fs, &ts, unit_rate, lat);
         }
         self.step_response(lat, num, den)
+    }
+
+    /// Class A: from single bits turned round in the DSD, see [`crate::onebit`].
+    fn one_bit(&mut self, lat: f64, not_run: &mut Map<String, Value>) -> T {
+        let (dsd, fs) = (self.ch.dsd_rate, self.ch.out_rate.unwrap_or(REF_FS as u32));
+        let plan = match onebit::Plan::new(dsd, fs) {
+            Ok(p) => p,
+            Err(e) => {
+                not_run.insert("impulse".into(), json!(e.to_string()));
+                return Ok(());
+            }
+        };
+        let stream = plan.stream()?;
+        let plain = self.ch.play_bits(&stream, "onebit_plain")?;
+        let turned = self.ch.play_bits(&plan.turned(&stream), "onebit_turned")?;
+        let r = match onebit::response(&plan, &stream, &plain, &turned, lat) {
+            Ok(r) => r,
+            Err(e) => {
+                not_run.insert("impulse".into(), json!(e.to_string()));
+                return Ok(());
+            }
+        };
+        let gain: f64 = r.h.iter().sum();
+        let h: Vec<f64> = r.h.iter().map(|v| v / gain).collect();
+        let floor = r.floor_db();
+        let per_sample = r.fs / fs as f64;
+        // one place for the ringing at each level that is above the floor
+        let at = |db: f64| {
+            let m = an::impulse_metrics(&h, r.fs, db);
+            let bits = |k: &str| f(&m, k) / per_sample;
+            (floor <= db).then(|| {
+                json!({"below_db": db, "pre_samples": bits("pre_ringing_samples"), "post_samples": bits("post_ringing_samples"),
+                       "pre_ms": m["pre_ringing_ms"], "post_ms": m["post_ringing_ms"]})
+            })
+        };
+        let ringing: Vec<Value> = [-60.0, -80.0, -100.0].into_iter().filter_map(at).collect();
+        let m = an::impulse_metrics(&h, r.fs, floor.max(-60.0));
+        let ok = floor <= -60.0;
+        let figure = |v: Value| if ok { v } else { Value::Null };
+        let mut im = json!({
+            "measurable": ok, "floor_used_db": floor, "output_rate": fs,
+            "method": "single bits turned round in a DSD stream, on the grid of the DSD rate",
+            "ringing": ringing,
+            "pre_ringing_samples": figure(json!(f(&m, "pre_ringing_samples") / per_sample)),
+            "post_ringing_samples": figure(json!(f(&m, "post_ringing_samples") / per_sample)),
+        });
+        for k in [
+            "pre_ringing_ms",
+            "post_ringing_ms",
+            "pre_energy_fraction",
+            "symmetry",
+            "filter_type",
+        ] {
+            im[k] = figure(m[k].clone());
+        }
+        if !ok {
+            im["not_measurable_reason"] = json!(format!("the output is too noisy: the response to a single bit can be read down to {floor:.0} dB only, and -60 dB are needed"));
+        }
+        let center = h
+            .iter()
+            .enumerate()
+            .fold(
+                (0, 0.0f64),
+                |b, (i, v)| if v.abs() > b.1 { (i, v.abs()) } else { b },
+            )
+            .0;
+        self.plots.insert(
+            "impulse".into(),
+            json!({"fs": r.fs, "h": h, "center": center, "output_rate": fs}),
+        );
+        self.m.insert("impulse".into(), im);
+        self.filter_figures(&h, r.fs, fs, true, ok, r.response_floor_db());
+        Ok(())
     }
 
     fn impulse_response(
@@ -1175,28 +1264,73 @@ impl Ctx<'_, '_> {
         } else {
             "output samples"
         });
-        let mut hh = vec![0.0; 1 << 17];
-        hh[..h.len()].copy_from_slice(&h);
-        let (fr, mag, _) = an::response_from_impulse(&hh, fs_eff, 1 << 17);
+        if !ok {
+            for k in [
+                "pre_ringing_samples",
+                "post_ringing_samples",
+                "pre_ringing_ms",
+                "post_ringing_ms",
+                "pre_energy_fraction",
+                "symmetry",
+                "filter_type",
+            ] {
+                im[k] = Value::Null;
+            }
+            self.plots.remove("impulse");
+        }
+        self.m.insert("impulse".into(), im);
+        self.filter_figures(&h, fs_eff, fs, a_mode, ok, f64::NAN);
+    }
+
+    /// Corners and group delay from an impulse response `h`. When it could not be read (`ok` is false) there is no figure and no
+    /// plot: what the noise says about them looks like a figure and is none.
+    fn filter_figures(
+        &mut self,
+        h: &[f64],
+        fs_eff: f64,
+        fs: u32,
+        a_mode: bool,
+        ok: bool,
+        floor_db: f64,
+    ) {
+        let n = if fs_eff > 1e6 { 1 << 20 } else { 1 << 17 };
+        let (fr, mag, _) = an::response_from_impulse(h, fs_eff, n);
         let r1k = an::interp(1000.0, &fr, &mag);
         let rel: Vec<f64> = mag.iter().map(|v| v - r1k).collect();
         let first_below = |th: f64, from: f64| -> Value {
+            // a corner below what the measurement can show is not one
+            if !ok || floor_db > -th {
+                return Value::Null;
+            }
             fr.iter()
                 .zip(&rel)
                 .find(|(f, r)| **f > from && **r < -th)
                 .map_or(Value::Null, |(f, _)| json!(f))
         };
         let fsum = json!({
+            "measurable": ok,
             "minus_0p1_db_hz": first_below(0.1, 15000.0),
             "minus_3_db_hz": first_below(3.0, 15000.0),
             "minus_60_db_hz": first_below(60.0, 15000.0),
             "output_nyquist_hz": if a_mode { json!(fs as f64 / 2.0) } else { Value::Null },
             "stopband_edge_hz": if a_mode { json!(fs as f64 - 20000.0) } else { Value::Null },
         });
-        let (fl, ml) = thin_log(&fr[1..], &mag[1..], 24.0, 10.0);
+        self.m.insert("filter_summary".into(), fsum);
+        if !ok {
+            self.m.insert(
+                "group_delay_us".into(),
+                json!({"at_1k": null, "at_10k": null, "at_20k": null, "measurable": false}),
+            );
+            return;
+        }
+        let top = fr
+            .iter()
+            .position(|f| *f > REF_FS / 2.0)
+            .unwrap_or(fr.len());
+        let (fl, ml) = thin_log(&fr[1..top], &mag[1..top], 24.0, 10.0);
         self.plots
             .insert("filter".into(), json!({"f": fl, "mag_db": ml}));
-        let (f2, gd) = an::group_delay_us(&h, fs_eff, 1 << 17);
+        let (f2, gd) = an::group_delay_us(h, fs_eff, n);
         let gd_pts: Vec<(f64, f64)> = f2
             .iter()
             .zip(&gd)
@@ -1208,9 +1342,7 @@ impl Ctx<'_, '_> {
         let gg: Vec<f64> = gd_pts.iter().step_by(step_g).map(|p| p.1).collect();
         self.plots
             .insert("group_delay".into(), json!({"f": fg, "gd_us": gg}));
-        let gdm = json!({"at_1k": an::interp(1000.0, &f2, &gd), "at_10k": an::interp(10000.0, &f2, &gd), "at_20k": an::interp(20000.0, &f2, &gd), "measurable": ok});
-        self.m.insert("impulse".into(), im);
-        self.m.insert("filter_summary".into(), fsum);
+        let gdm = json!({"at_1k": an::interp(1000.0, &f2, &gd), "at_10k": an::interp(10000.0, &f2, &gd), "at_20k": an::interp(20000.0, &f2, &gd), "measurable": true});
         self.m.insert("group_delay_us".into(), gdm);
     }
 
