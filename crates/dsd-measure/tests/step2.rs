@@ -141,6 +141,21 @@ fn modcheck_helpers() {
     );
 }
 
+/// Every row is measured, those of the second channel too, and the built-in modulator is inside its own limits.
+#[cfg(feature = "cli")]
+#[test]
+fn modcheck_passes_the_reference_modulator() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_dsd-measure"))
+        .args(["modcheck", "--reference", "--rates", "512", "-o"])
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{text}");
+    assert!(!text.contains("not measured"), "{text}");
+}
+
 #[test]
 fn finish_result_moves_decoder_only_for_class_b() {
     let dev_b = ReferenceDevice::new(2822400);

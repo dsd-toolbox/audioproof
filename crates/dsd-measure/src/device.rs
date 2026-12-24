@@ -126,6 +126,12 @@ impl DsdOut {
             log: vec![],
         }
     }
+    /// A temporary mono file that stands for both channels of a stereo output.
+    pub fn dual_mono(f: DsdFile) -> Self {
+        let mut d = Self::from_one(f);
+        d.map = vec![(0, 0), (0, 0)];
+        d
+    }
     pub fn from_mono(files: Vec<DsdFile>) -> Self {
         let rate = files[0].rate;
         let map = (0..files.len()).map(|i| (i, 0)).collect();

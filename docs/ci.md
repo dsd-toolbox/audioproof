@@ -21,6 +21,20 @@ The tests of peak memory and of the number of threads read `/proc`, so they run 
 
 No check runs Python code of this product. The recorded reference results come from the last Python version; the scripts that made them are in the history of this repository, at commit `9bf11baa8789`.
 
+## The ARM check
+
+Real aarch64 hardware runs every test in a release build, then `modcheck --reference` at DSD64 to DSD1024. It starts on a release candidate and by hand. It blocks nothing: a red run on a candidate opens an issue. Emulation is not used, and fuzzing runs on x86-64 only.
+
+The board has 6 cores and 7 GiB of memory. No step comes near that limit. Measured on 24 Dec 2026:
+
+| Step | Time | Peak memory of the largest process |
+|---|---:|---:|
+| Build | 3 min 10 s | 473 MiB |
+| Tests | 28 min 33 s | 477 MiB |
+| `modcheck`, five rates | 4 min 54 s | 246 MiB |
+
+The run keeps its `modcheck.json`, to [compare the bits with x86-64](high-rates.md#the-same-bits-on-two-machines).
+
 ## See also
 
 - [Release](release.md)

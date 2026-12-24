@@ -1283,7 +1283,7 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
                 };
                 encode_to_file(&src, n, opts.in_rate, rate, Kind::Dsf, &p, ctl).and_then(|info| {
                     extra.insert("reference_design".into(), json!(info.ntf));
-                    DsdFile::open(&p).map(DsdOut::from_one)
+                    DsdFile::open(&p).map(DsdOut::dual_mono)
                 })
             } else {
                 let cmd = opts
