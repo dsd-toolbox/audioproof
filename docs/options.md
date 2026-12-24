@@ -39,7 +39,17 @@ Every decoder gets the same file, and each is compared with the first. With only
 - `NAME=COMMAND` with `{input}` and `{output}`. In front of the command, `dsd:` says that it writes DSD, `pcm44100:` (any rate) gives it PCM decoded from the file, and `dff:` gives it a DSDIFF file.
 - The name of a `[[device]]` in the file given with `--suite`.
 
+The comparison finds the delay, gain and polarity between two outputs and takes them away before it looks at the rest. They are in the result (`delay_us`, `gain_db`, `polarity_inverted`) and do not lower the null depth. For a check between two builds use `--gate`: it ends with status 1 when the gain is above 0.000001 dB, the delay above 0.001 microseconds, the polarity inverted, the null depth below 100 dB, the lengths different, or the alignment cannot be trusted. `--max-gain-db`, `--max-offset-us`, `--allow-inverted`, `--min-depth-db` and `--max-length-ms` change these limits. Only the shorter length is compared, and the result has both (`lengths`). With `--gain none` the gain is not looked for: a difference in level then shows in the null depth, and `--max-gain-db` has nothing to check.
+
 All outputs are held in memory: about 1.7 GB for five minutes of stereo at 352.8 kHz per decoder.
+
+## The gate
+
+`dsd-measure gate OLD NEW` compares two results and ends with status 1 when a figure of the new one is worse than its repeatability allows.
+
+**Nothing measured is never a pass.** The gate fails when a figure is missing in the old result, the new one or both. There are two exceptions: a figure that cannot exist for the device (only a class A device has alias images, and only below 352.8 kHz), and a figure you name with `--accept`, for example `--accept alias_tones.worst_image_db`. A test that failed, such as a converter that did not start or a silent output, is no result to compare: the gate refuses it.
+
+Both results have to come from the same conditions: analysis version, device class, DSD rate, output rate, profile, tests, rate and source of the test signals. They are in `results.json` under `run` and `metrics`. `--scale 2` doubles what every figure may move.
 
 ## The suite file
 

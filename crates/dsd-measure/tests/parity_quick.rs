@@ -67,6 +67,11 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     ("ABC", "/design_floor/text", "as above"),
     (
         "ABC",
+        "/decoder_alone/alias_rejection_db",
+        "Python's is 8 to 13 dB too good, its test tones cancelled in pairs; src/floor.rs holds ours against the filters' taps",
+    ),
+    (
+        "ABC",
         "/thd_wide_vs_frequency/5000",
         "a harmonic at the edge of being counted, see common::wide_thd_below_its_bound; its bound is compared",
     ),

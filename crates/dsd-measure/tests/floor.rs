@@ -40,8 +40,16 @@ fn reference_floor_matches_python() {
         let got = floor::reference_floor(rate, &NoControl).unwrap();
         let vs = variants(&format!("ref_{rate}"));
         let (mut g, mut vs2) = (got.clone(), vs.clone());
-        let ga = g["decoder_alone"].take();
-        let alone: Vec<Value> = vs2.iter_mut().map(|v| v["decoder_alone"].take()).collect();
+        let mut ga = g["decoder_alone"].take();
+        let mut alone: Vec<Value> = vs2.iter_mut().map(|v| v["decoder_alone"].take()).collect();
+        // Python's is 8 to 13 dB too good: its test tones cancelled in pairs. Ours is held against the filters' taps in
+        // src/floor.rs.
+        for v in alone.iter_mut().chain([&mut ga]) {
+            v.as_object_mut()
+                .unwrap()
+                .remove("alias_rejection_db")
+                .unwrap();
+        }
         in_envelope_min(&format!("ref_{rate}"), &g, &vs2, 3.0, 0.0100001, &|k, _| {
             inputs[k]
                 .as_array()
