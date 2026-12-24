@@ -59,7 +59,7 @@ Every sample is compared, as a value: 16-bit audio in a 24-bit file is the same 
 | `shifted` | all common samples are the same, but some are missing or added at the start or the end | 1; 0 with `--allow-silence` when all of these are silent |
 | `different` | samples differ, or the sample rate or the number of channels does | 1 |
 
-It names the first frame and channel that differ, how many frames differ, and the largest difference. `--json FILE` writes the same as JSON. Status 2 means that nothing was compared: a file cannot be read, or the reference holds only silence.
+It names the first frame and channel that differ, how many frames differ, and the largest difference. `--json FILE` writes the same as JSON. Status 2 means that nothing was compared: a file cannot be read, or the reference holds only silence. 8-bit WAV files are not read yet.
 
 Use a signal that does not repeat. A steady tone that lost whole periods looks the same as one that is shorter. A file that is not identical is held in memory, 8 bytes for each sample of each channel. To see how far apart two files of the same rate are after a change of level, use [`null`](#the-null-test).
 

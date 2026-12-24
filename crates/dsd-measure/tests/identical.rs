@@ -69,7 +69,7 @@ fn every_flac_file_of_the_corpus_is_identical_to_its_wav_file() {
     let f = Files::new();
     let (flac, wav) = (f.0.path().join("a.flac"), f.0.path().join("a.wav"));
     let corpus = verify::corpus();
-    assert!(corpus.len() > 5);
+    let mut compared = 0;
     for (name, bytes) in corpus {
         std::fs::write(&flac, bytes).unwrap();
         verify::decode_to_wav(&flac, &wav).unwrap();
@@ -78,11 +78,18 @@ fn every_flac_file_of_the_corpus_is_identical_to_its_wav_file() {
             .iter()
             .flatten()
             .any(|&v| v != 0);
+        // the WAV reader refuses 8-bit files; that has to be an error, never a verdict
+        let eight = name.contains("8bit");
         match compare(&flac, &wav, 1.0, &NoControl) {
-            Ok(r) => assert_eq!(r["result"], "identical", "{name}: {r}"),
-            Err(e) => assert!(!sound, "{name}: {e}"),
+            Ok(r) => {
+                assert!(sound && !eight, "{name}: {r}");
+                assert_eq!(r["result"], "identical", "{name}: {r}");
+                compared += 1;
+            }
+            Err(e) => assert!(!sound || eight, "{name}: {e}"),
         }
     }
+    assert!(compared > 5, "only {compared} files were compared");
 }
 
 #[test]
