@@ -672,11 +672,16 @@ pub fn run(command: Option<&str>, pairs: &[(u32, u32)], ctl: &dyn Control) -> Re
             return Err(Error::Invalid(format!("the command has no {word}")));
         }
     }
-    let external = |i: &Path, o: &Path, rate: u32, work: &mut Work| {
-        match run_template(command.unwrap_or_default(), i, o, Some(rate), work, ctl) {
-            Err(Error::Io(e)) => Err(Error::Invalid(format!("the command did not start: {e}"))),
-            r => r,
-        }
+    let external = |i: &Path, o: &Path, rate: u32, work: &mut Work| match run_template(
+        command.unwrap_or_default(),
+        i,
+        o,
+        Some(rate),
+        work,
+        ctl,
+    ) {
+        Err(Error::Io(e)) => Err(Error::Invalid(format!("the command did not start: {e}"))),
+        r => r,
     };
     let converter: &Convert = if command.is_some() {
         &external

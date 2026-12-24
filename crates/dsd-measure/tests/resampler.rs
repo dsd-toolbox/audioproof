@@ -211,12 +211,12 @@ fn a_16_bit_output_raises_the_floor_and_says_so() {
     // that repeats 2 or 4 times in the window has it in a half or a quarter of the bins, 3 or 6 dB higher
     let per_bin = 10.0 * (2f64.powi(-30) / 12.0 / (0.125 * 4880.0)).log10();
     for s in r["stop_band"]["points"].as_array().unwrap() {
-        let floor = num(&s["floor_db"]);
-        // a tone that the filter takes away leaves less than half a step, which is 90.3 dB below the tone: rounded to silence
-        let silent = (floor + 90.309).abs() < 0.01;
+        // the points are images of tones at 44100 Hz less this; the filter leaves tones up to 20 kHz as they are. Of a tone
+        // that it takes down to a few steps the rounding error is no longer noise.
+        let above = num(&s["floor_db"]) - per_bin;
         assert!(
-            silent || (-1.0..7.0).contains(&(floor - per_bin)),
-            "{per_bin}: {s}"
+            num(&s["hz"]) < 24_100.0 || (-1.0..7.0).contains(&above),
+            "{above} dB: {s}"
         );
         assert_eq!(s["at_floor"], true, "{s}");
     }
@@ -224,9 +224,22 @@ fn a_16_bit_output_raises_the_floor_and_says_so() {
     for w in ["worst", "worst_in_band"].map(|k| &r["images"][k]) {
         assert_eq!(w["at_floor"], true, "{w}");
     }
-    assert!(r["stop_band"]["down_100_db_from_hz"].is_null());
     near(&r["impulse"]["floor_db"], -90.3, 1.0, "impulse");
     near(&r["noise_and_distortion_db"], -92.0, 1.5, "all noise");
+}
+
+/// The filter takes tones above half the output rate below half a step, and rounding makes silence of them. That does not
+/// show an attenuation of more than the 90.3 dB from the tone to half a step.
+#[test]
+fn an_alias_that_was_rounded_to_silence_is_not_called_absent() {
+    let r = filtered(long_filter, 96_000, 44_100, Subtype::Pcm16, |y| y).unwrap();
+    let stop = &r["stop_band"];
+    let points = stop["points"].as_array().unwrap();
+    let last = points.last().unwrap();
+    near(&last["floor_db"], -90.309, 0.01, "half a step");
+    assert_eq!(last["at_floor"], true);
+    assert!(stop["down_100_db_from_hz"].is_null(), "{stop}");
+    assert!(num(&stop["down_60_db_from_hz"]) < 23_000.0, "{stop}");
 }
 
 #[test]
