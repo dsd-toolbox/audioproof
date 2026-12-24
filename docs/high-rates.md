@@ -1,10 +1,10 @@
-[dsd-measure](../README.md) › [Documentation](README.md) › DSD512 and DSD1024
+[audioproof](../README.md) › [Documentation](README.md) › DSD512 and DSD1024
 
 # DSD512 and DSD1024
 
-How dsd-measure judges a PCM-to-DSD or DSD-to-DSD modulator at 22.5792 MHz (DSD512) and 45.1584 MHz (DSD1024), and at 24.576 and 49.152 MHz in the 48 kHz family: one command, a fixed set of measurements, a pass limit for each, and a check of the meter itself.
+How audioproof judges a PCM-to-DSD or DSD-to-DSD modulator at 22.5792 MHz (DSD512) and 45.1584 MHz (DSD1024), and at 24.576 and 49.152 MHz in the 48 kHz family: one command, a fixed set of measurements, a pass limit for each, and a check of the meter itself.
 
-> The commands and options on this page are those of the Rust version. The figures belong to the Python version 0.1.x, which was the reference for it, unless a table names a commit. The Rust version is held against its recorded results ([tests](../crates/dsd-measure/tests/parity_quick.rs)). The files it names are in the history of this repository, at commit `9bf11baa8789`.
+> The commands and options on this page are those of the Rust version. The figures belong to the Python version 0.1.x, which was the reference for it, unless a table names a commit. The Rust version is held against its recorded results ([tests](../crates/audioproof/tests/parity_quick.rs)). The files it names are in the history of this repository, at commit `9bf11baa8789`.
 
 ## Contents
 
@@ -24,7 +24,7 @@ How dsd-measure judges a PCM-to-DSD or DSD-to-DSD modulator at 22.5792 MHz (DSD5
 
 <!-- docs-run: skip="needs a modulator to measure; MODULATOR stands for its program" -->
 ```sh
-dsd-measure modcheck --command "MODULATOR {input} {output} --rate {rate}" --rates 512 1024 -o modcheck
+audioproof modcheck --command "MODULATOR {input} {output} --rate {rate}" --rates 512 1024 -o modcheck
 ```
 
 `{input}` is the file the modulator reads (a stereo 32-bit WAV at 88.2 kHz, or a DSD64 DSF file with `--source dsd64`), `{output}` the DSF file it must write and `{rate}` the DSD rate in Hz. The command is run once per signal and rate, without a shell. The result is `modcheck/modcheck.json` (every figure, its limit and its verdict, per rate), `modcheck/modcheck.md` (one table) and the exit status:
@@ -122,13 +122,13 @@ Noise 100 kHz-1 MHz with zero input, in dBFS, of the reference modulator's desig
 | Order 5, out-of-band gain 1.3 | | | | -41.5 | -58.7 |
 | Order 5, out-of-band gain 1.5 | | | | -37.2 | -62.6 |
 
-To change a limit, change `LIMITS` in `crates/dsd-measure/src/modcheck.rs` and this page together.
+To change a limit, change `LIMITS` in `crates/audioproof/src/modcheck.rs` and this page together.
 
 ## Lower rates beside the high ones
 
 <!-- docs-run: skip="needs a modulator to measure; MODULATOR stands for its program" -->
 ```sh
-dsd-measure modcheck --command "MODULATOR {input} {output} --rate {rate}" --rates 64 128 256 512 1024 --form full -o table
+audioproof modcheck --command "MODULATOR {input} {output} --rate {rate}" --rates 64 128 256 512 1024 --form full -o table
 ```
 
 writes one table with a column per rate. The DSD64, DSD128 and DSD256 columns are marked as reference rows: the limits are printed for them but not applied, because a DSD64 stream cannot be quiet to 100 kHz. A figure that is worse at DSD512 than at DSD256 is then in plain sight in one row.
@@ -204,7 +204,7 @@ The burst file is made in three parts. The reference modulator has no overload p
 
 <!-- docs-run: skip="minutes at DSD1024; the slow tests run it at DSD512" -->
 ```sh
-dsd-measure modcheck --reference --rates 512 1024 -o floor
+audioproof modcheck --reference --rates 512 1024 -o floor
 ```
 
 measures the built-in reference modulator (a documented open design, see Design) with the same signals and the same analysis. Its bitstream is as close to an ideal one as the kit can make at these rates, so what this run reads is the floor of the meter: the reference modulator, the reference decoder and the analysis together. A device figure can be trusted as the device's own when it is well above this floor, and every limit must be well above it too.
@@ -230,7 +230,7 @@ One step, one exit status. `MODULATOR` is the converter under test:
 
 <!-- docs-run: skip="a CI step for another project; needs its modulator" -->
 ```sh
-dsd-measure modcheck --command "MODULATOR {input} {output} --rate {rate}" --rates 512 1024 -o modcheck
+audioproof modcheck --command "MODULATOR {input} {output} --rate {rate}" --rates 512 1024 -o modcheck
 ```
 
 - **Result:** `modcheck/modcheck.json`. `pass` is the verdict; `rates[].verdict[]` has one row per limit with `key`, `value`, `limit` and `pass`; `rates[].errors[]` names a signal that could not be measured.
@@ -238,10 +238,10 @@ dsd-measure modcheck --command "MODULATOR {input} {output} --rate {rate}" --rate
 - **Full form:** `--form full --rates 64 128 256 512 1024` for the validation before a release. It adds nine signals, among them a 20 s hold and a 16 s multitone. On an x86_64 CI runner the five-rate run took 689.5 s with a peak of 2021 MiB (table above), so it belongs in the release validation, not in a gate.
 - **Disk:** the modulator's output files are deleted one by one as they are analysed, so the gate needs room for one file at a time the longest gate signal is 2.7 s: 29 MiB at DSD1024; the 20 s hold of the full form is 215 MiB.
 - **A DSD-to-DSD converter:** add `--source dsd64`.
-- **Needs:** the `dsd-measure` program and the converter, nothing else.
+- **Needs:** the `audioproof` program and the converter, nothing else.
 - **Time limit:** there is none in the program. Give the CI step one, for a converter that hangs.
 
-This check is absolute: it compares a build with fixed limits. It does not replace `dsd-measure gate`, which compares a build with the previous release.
+This check is absolute: it compares a build with fixed limits. It does not replace `audioproof gate`, which compares a build with the previous release.
 
 ## The same bits on two machines
 
@@ -249,8 +249,8 @@ A modulator that is deterministic gives the same bits on x86-64 and on aarch64 w
 
 <!-- docs-run: skip="needs a modulator and two machines" -->
 ```sh
-dsd-measure modcheck --command "MODULATOR {input} {output} --rate {rate}" --stimuli stimuli -o x86
-dsd-measure modcheck --compare x86/modcheck.json arm/modcheck.json
+audioproof modcheck --command "MODULATOR {input} {output} --rate {rate}" --stimuli stimuli -o x86
+audioproof modcheck --compare x86/modcheck.json arm/modcheck.json
 ```
 
 Both results must come from a version that has `--compare`: older ones do not say what the input was.
@@ -294,13 +294,13 @@ Checked for this page, at 22.5792, 45.1584, 24.576 and 49.152 MHz:
 | Reference decoder | Worked: whole stages to 352.8 and 44.1 kHz (384 and 48 kHz in the 48 kHz family) | tests of the Python version |
 | Reference modulator | Runs at these rates with the DSD256 designs (order 7 and below); from a 48 kHz-family input for the 48 kHz family | The slow test at DSD512 |
 | Reading a long file | Worked in ranges (`DsdFile`); the whole-file reader needs one byte of memory per bit | This page, memory |
-| `dsd-measure run` on a class B device at these rates | Not usable as a gate: its profiles are sized for DSD64 (a 60 s hold is 2.7 GiB of bits at DSD1024), it has no limits, no noise figure to 50 or 100 kHz, nothing above 192 kHz, no idle-tone, DC-input or determinism test | `modcheck` is the answer |
+| `audioproof run` on a class B device at these rates | Not usable as a gate: its profiles are sized for DSD64 (a 60 s hold is 2.7 GiB of bits at DSD1024), it has no limits, no noise figure to 50 or 100 kHz, nothing above 192 kHz, no idle-tone, DC-input or determinism test | `modcheck` is the answer |
 | Spectrum up to half the DSD rate | Did not exist | `out_of_band` in the result |
 
 ## What is not covered
 
 - **Hearing.** As everywhere in the kit, the figures are measurements.
-- **Crosstalk.** Both channels carry the same signal; a modulator that mixes its channels is seen by `dsd-measure run` (class B), not here.
+- **Crosstalk.** Both channels carry the same signal; a modulator that mixes its channels is seen by `audioproof run` (class B), not here.
 - **Music.** The signals are synthetic.
 - **A DSD source other than DSD64**, and a PCM source of more than one rate in one run.
 - **The multitone in the 48 kHz family** (its period is a whole number of samples on the 44.1 kHz grid only).
@@ -309,7 +309,7 @@ Checked for this page, at 22.5792, 45.1584, 24.576 and 49.152 MHz:
 
 ## See also
 
-- Use dsd-measure in your project's CI: the release gate, which compares a build with the previous release
+- Use audioproof in your project's CI: the release gate, which compares a build with the previous release
 - [Command line options](options.md)
 - [Accuracy](accuracy.md) and [methodology limits](methodology-limits.md)
 - Design: the reference modulator and decoder

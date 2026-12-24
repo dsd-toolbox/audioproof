@@ -45,7 +45,7 @@ jobs:
     steps:
       - name: Red Hat's Rust
         if: runner.os == 'Linux'
-        run: dnf -y -q --setopt=install_weak_deps=False install rust-toolset binutils git-core tar gzip
+        run: dnf -y -q --setopt=install_weak_deps=False install rust-toolset binutils git-core tar gzip python3
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -60,26 +60,28 @@ jobs:
       - name: Test
         run: rustc --version && cargo test --release --workspace --locked --no-fail-fast
       - name: Build
-        run: cargo build --release --locked -p dsd-measure
+        run: cargo build --release --locked -p audioproof
       - name: Pack
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
-          name=dsd-measure-$version-$TARGET
+          name=audioproof-$version-$TARGET
           mkdir "$name" dist
           cp README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE NOTICE "$name/"
+          case $TARGET in *windows*) python=python ;; *) python=python3 ;; esac
+          $python -I scripts/third_party_licenses.py > "$name/THIRD-PARTY-LICENSES"
           case $TARGET in
             *windows*)
-              cp "target/release/dsd-measure.exe" "$name/"
-              "$name/dsd-measure.exe" --version
+              cp "target/release/audioproof.exe" "$name/"
+              "$name/audioproof.exe" --version
               7z a -tzip "dist/$name.zip" "$name" > /dev/null ;;
             *)
-              cp "target/release/dsd-measure" "$name/"
+              cp "target/release/audioproof" "$name/"
               # RHEL 9, Debian 12 and Ubuntu 22.04 have glibc 2.34 or newer. (A static musl build needs no glibc, but took 1.7 times
               # as long with four tests at a time.)
-              newest=$(objdump -T "$name/dsd-measure" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n 1)
+              newest=$(objdump -T "$name/audioproof" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n 1)
               echo "newest glibc symbol: $newest"
               [ "$(printf '%s\n' GLIBC_2.34 "$newest" | sort -V | tail -n 1)" = GLIBC_2.34 ] || { echo "::error::needs $newest"; exit 1; }
-              "$name/dsd-measure" --version
+              "$name/audioproof" --version
               tar -czf "dist/$name.tar.gz" "$name" ;;
           esac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -121,4 +123,4 @@ jobs:
           base=https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME
           sh scripts/release-notes.sh --link-base "$base" "${GITHUB_REF_NAME#v}" > notes.md
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
-            --title "dsd-measure ${GITHUB_REF_NAME#v}" --notes-file notes.md dist/*
+            --title "audioproof ${GITHUB_REF_NAME#v}" --notes-file notes.md dist/*

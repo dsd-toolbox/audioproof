@@ -1,4 +1,4 @@
-[dsd-measure](../README.md) › [Documentation](README.md) › Continuous integration
+[audioproof](../README.md) › [Documentation](README.md) › Continuous integration
 
 # Continuous integration
 
@@ -11,7 +11,7 @@ Which check runs where, and what it proves.
 | `rust-fuzz` | pull request that changes a file reader; weekly | 60 seconds of fuzzing for each reader, and 10 minutes for each once a week. It does not block the merge; read a red run before merging |
 | `workflows` | pull request, main | security audit of the GitHub workflows |
 | `docs` | pull request, main | page layout, links, facts and marked command blocks |
-| `CI` on GitHub | after a merge, nightly | every test on Linux x86-64, Linux on ARM and Windows, and a build with Rust 1.85; on Linux x86-64 the `audio-verify` action with its report upload; nightly also the full profile of class A and B against the recorded results, on Linux x86-64 |
+| `CI` on GitHub | after a merge, nightly | every test on Linux x86-64, Linux on ARM and Windows, and a build with Rust 1.85; on Linux x86-64 the `audio-verify` action; nightly also the full profile of class A and B against the recorded results, on Linux x86-64 |
 | `release` on GitHub | release tag, by hand | every test on Linux x86-64, Linux on ARM and Windows, and the [release files](release.md#the-files) |
 | `macOS` on GitHub | nightly | every test on macOS |
 | CodeQL | GitHub pull request, tag, nightly | security analysis |

@@ -1,5 +1,5 @@
-dsd-measure — DSD Toolbox, https://github.com/dsd-toolbox/dsd-measure
-Copyright 2026 The dsd-measure authors
+audioproof — DSD Toolbox, https://github.com/dsd-toolbox/audioproof
+Copyright 2026 The audioproof authors
 
 The code is licensed under MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE). The
 documentation, methodology, example reports and measurement data are licensed under
@@ -10,18 +10,18 @@ This product draws on a sister project of the DSD Toolbox:
 
 - the dsd2pcm quality tools (https://github.com/dsd-toolbox/dsd2pcm-rs, tools/quality),
   Copyright (c) 2026 The dsd2pcm-rs authors, MIT OR Apache-2.0: the Legendre-zero
-  modulator design that the reference modulator in crates/dsd-measure/src/modulator.rs
+  modulator design that the reference modulator in crates/audioproof/src/modulator.rs
   extends
   to higher order, and the table of SoX-DSD filters per DSD rate.
 
 Everything else (the reference decoder, the analysers, the modulator loop and the
 32-tone multitone, whose phases come from the seeded search in
-crates/dsd-measure/src/signals.rs) is written for this project.
+crates/audioproof/src/signals.rs) is written for this project.
 
 Methods and measurement practice that this product follows, without taking code from
 their authors, are credited in README.md and docs/footprint.md ("Sources and credit").
 
-Third-party tools that dsd-measure runs as separate programs are not part of this
+Third-party tools that audioproof runs as separate programs are not part of this
 product and are not distributed with it: SoX-DSD (GPL-2.0-or-later), sacd_extract
 (GPL-2.0-or-later), ffmpeg (LGPL-2.1-or-later) and SoX (GPL-2.0-or-later).
 docs/reference-tools.md names their authors.

@@ -1,6 +1,6 @@
 # audio-verify: is a FLAC decoder bit-exact, and does it survive damaged files? See docs/audio-verify/action.md.
 #
-# The caller builds its decoder earlier in the same job and passes the command. This action builds dsd-measure
+# The caller builds its decoder earlier in the same job and passes the command. This action builds audioproof
 # from its own checkout, so the one pinned commit names both the action and the tool. Needs cargo, Rust 1.85 or
 # later, and bash. Uses no secrets; the network only for the crates in Cargo.lock.
 name: audio-verify
@@ -34,13 +34,13 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Build dsd-measure
+    - name: Build audioproof
       shell: bash
       # In the action's own folder, and without the caller's settings: its toolchain file and flags are for its own code.
       run: |
         cd "$GITHUB_ACTION_PATH/../../.."
         env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u CARGO_BUILD_TARGET \
-          cargo build --release --locked -p dsd-measure --target-dir target
+          cargo build --release --locked -p audioproof --target-dir target
     - name: Verify
       id: verify
       shell: bash
@@ -54,7 +54,7 @@ runs:
       run: |
         log=$(mktemp)
         status=0
-        "$GITHUB_ACTION_PATH/../../../target/release/dsd-measure" audio-verify --command="$CMD" ${CORPUS:+"--corpus=$CORPUS"} \
+        "$GITHUB_ACTION_PATH/../../../target/release/audioproof" audio-verify --command="$CMD" ${CORPUS:+"--corpus=$CORPUS"} \
           --fuzz="$FUZZ" --seed="$SEED" --timeout="$TIMEOUT" --out="$OUT" 2>&1 | tr '\r' '\n' > "$log" || status=${PIPESTATUS[0]}
         case "$status" in
           0) result=pass title="audio-verify: pass" ;;
