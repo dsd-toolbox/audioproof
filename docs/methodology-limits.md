@@ -1,10 +1,10 @@
-[dsd-measure](../README.md) › [Documentation](README.md) › Methodology limits
+[audioproof](../README.md) › [Documentation](README.md) › Methodology limits
 
 # Methodology limits
 
-What dsd-measure can and cannot claim today, in plain words. A hostile methodology review of 0.1.2 found the analysers sound against known answers and the claims too strong; this page is the list of claims that are not yet supported, and what stands behind each one.
+What audioproof can and cannot claim today, in plain words. A hostile methodology review of 0.1.2 found the analysers sound against known answers and the claims too strong; this page is the list of claims that are not yet supported, and what stands behind each one.
 
-> The figures, commands and file names on this page belong to the Python version 0.1.x, which was the reference for the Rust version. The Rust version is held against its recorded results ([tests](../crates/dsd-measure/tests/parity_quick.rs)). The files it names are in the history of this repository, at commit `9bf11baa8789`.
+> The figures, commands and file names on this page belong to the Python version 0.1.x, which was the reference for the Rust version. The Rust version is held against its recorded results ([tests](../crates/audioproof/tests/parity_quick.rs)). The files it names are in the history of this repository, at commit `9bf11baa8789`.
 
 ## What a report supports today
 
@@ -79,7 +79,7 @@ A converter that writes integer PCM adds rounding noise whatever its decoder doe
 
 The AES17-2020 clauses below were checked against the standard itself.
 
-| Item | AES17-2020 | dsd-measure |
+| Item | AES17-2020 | audioproof |
 |---|---|---|
 | Band edge and the dBFS reference (a sine whose peak is full scale) | 20 kHz; 0 dBFS is a full-scale sine | the same |
 | Test tone | 997 Hz | 1 kHz, adjusted to a whole number of cycles in the record |

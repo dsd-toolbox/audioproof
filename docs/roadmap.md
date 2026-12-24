@@ -1,4 +1,4 @@
-[dsd-measure](../README.md) › [Documentation](README.md) › Roadmap
+[audioproof](../README.md) › [Documentation](README.md) › Roadmap
 
 # Roadmap
 
@@ -8,17 +8,17 @@ What is planned and what has been done.
 
 - The full profile of class C against a reference. Class A and B are compared nightly; no full-profile run of class C was recorded with the Python version.
 - Limits for binary size, memory, dependencies and run time, held in CI.
-- `audio-verify` for lossy codecs and resamplers within measured limits, and a GitHub Action around it.
+- `audio-verify` for lossy codecs and resamplers within measured limits.
 
 ## Done: real-music difference test
 
-Status: done, in `dsd-measure null`.
+Status: done, in `audioproof null`.
 
 Decode a DSD file you supply, with two or more decoders, and report the difference between the outputs (a null test): the level of the difference and its spectrum, aligned in time and level first. It is distinct from the synthetic tests: it cannot be repeated without the same file, and it shows that two decoders differ, not which one is right. See the user guide and [options](options.md#the-null-test).
 
 ## Done: other modulators and decoders beside the device
 
-Status: done, in `dsd-measure matrix` and `dsd-measure stimuli`.
+Status: done, in `audioproof matrix` and `audioproof stimuli`.
 
 Class A devices are fed by SoX-DSD and a plain 5th-order loop as well as the built-in modulator, class B devices are read back by SoX-DSD and ffmpeg as well as the built-in decoder, and the test signals have a published list of hashes. See [the matrix](options.md#the-matrix) and [the published test signals](options.md#the-published-test-signals).
 
