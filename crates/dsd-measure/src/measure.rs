@@ -458,14 +458,9 @@ impl<'a> Chain<'a> {
                 Ok((y, fs, dsd))
             }
             DeviceClass::B => {
-                let out = self.dev.pcm_to_dsd_at(
-                    self.dsd_rate,
-                    x,
-                    r,
-                    tag,
-                    &mut self.work,
-                    self.ctl,
-                )?;
+                let out =
+                    self.dev
+                        .pcm_to_dsd_at(self.dsd_rate, x, r, tag, &mut self.work, self.ctl)?;
                 let g = 10f64.powf(self.dev.gain_db() / 20.0);
                 let mut ys = vec![];
                 for c in 0..out.channels() {

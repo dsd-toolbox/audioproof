@@ -1,4 +1,5 @@
-//! Parity with the Python tool: the whole quick profile on the built-in reference as a class A and B device.
+//! Parity with the Python tool: the whole quick profile on the built-in reference as a class A, B and C device, and (ignored
+//! by default, run nightly) the full profile as a class A and B device, with the rate table at DSD128 and DSD256.
 //! Every figure is held against the spread of eight Python runs (oracle/gen_quick.py). There is no general tolerance:
 //! a figure that does not move between the Python runs has to agree closely, a noisy one has to lie near them.
 //!
@@ -208,6 +209,10 @@ const NEWER: &[(&str, &str)] = &[
     ("/image_rejection/", "a test added after 0.1.4"),
 ];
 
+/// A figure of the rate table that moves more at its rate than at DSD64, with the lowest and highest of eight runs of this
+/// program there (`thd_spread_at_dsd256`). Only the width is taken from them; the figure is held against Python's.
+const SPREAD_AT_RATE: [(&str, [f64; 2]); 1] = [("/rates/DSD256/thd_db", [-198.87, -196.54])];
+
 /// The figure of the quick profile whose spread a figure of the full profile has: itself, or for the rows of the rate
 /// table the same figure of the main measurement.
 fn quick_key(k: &str) -> String {
@@ -239,7 +244,9 @@ fn compare_full(class: &str, dev: &dyn Device, rates: bool) {
         if VERSION_3.iter().any(|e| k.ends_with(e)) {
             v[0] = json!(v[0].as_f64().unwrap() + 10.0 * 2f64.log10());
         }
-        widths.insert(k.clone(), quick[quick_key(k)].clone());
+        let own = SPREAD_AT_RATE.iter().find(|s| s.0 == k);
+        let width = own.map_or_else(|| quick[quick_key(k)].clone(), |s| json!(s.1));
+        widths.insert(k.clone(), width);
     }
     let only = ["rate_table".to_string()];
     let only = rates.then_some(&only[..]);
@@ -303,10 +310,19 @@ fn thd_spread_at_dsd256() {
     let f0 = signals::coherent_freq(1000.0, fs, 1 << 18);
     let n = (2.2 * 88200.0) as usize;
     let mut x = signals::sine(f0, levels::ref_dbfs(), 88200.0, n, 0.0);
-    x.extend(signals::sine(f0, levels::ref_dbfs() - 60.0, 88200.0, n, 0.0));
+    x.extend(signals::sine(
+        f0,
+        levels::ref_dbfs() - 60.0,
+        88200.0,
+        n,
+        0.0,
+    ));
     let run = |k: usize| {
         let scale = 1.0 + k as f64 * 1e-12;
-        let (y, _) = floor::encode_decode_h(&x, 88200, 11289600, None, scale, 352800, 20000.0, &NoControl).unwrap();
+        let (y, _) = floor::encode_decode_h(
+            &x, 88200, 11289600, None, scale, 352800, 20000.0, &NoControl,
+        )
+        .unwrap();
         let y = &y[y.len() / 2 - (1 << 18)..y.len() / 2];
         let m = analyse::tone_metrics(y, fs, f0, 1 << 18, (20.0, 20000.0), 9, None);
         m["thd_db"].as_f64().unwrap()
@@ -314,10 +330,12 @@ fn thd_spread_at_dsd256() {
     let mut all = vec![];
     for half in [0, 4] {
         std::thread::scope(|s| {
-            let t: Vec<_> = (half..half + 4).map(|k| {
-                let run = &run;
-                s.spawn(move || run(k))
-            }).collect();
+            let t: Vec<_> = (half..half + 4)
+                .map(|k| {
+                    let run = &run;
+                    s.spawn(move || run(k))
+                })
+                .collect();
             all.extend(t.into_iter().map(|t| t.join().unwrap()));
         });
     }
