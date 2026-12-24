@@ -150,7 +150,9 @@ fn write_flac(
         };
         let size = match bps {
             8 => 1u8,
+            12 => 2,
             16 => 4,
+            20 => 5,
             _ => 6,
         };
         let mut f = vec![0xFF, 0xF8, 0x70, code << 4 | size << 1, num as u8];
@@ -227,6 +229,11 @@ pub fn corpus() -> Vec<(String, Vec<u8>)> {
     let six: Vec<Vec<i64>> = (0..6).map(|i| signal(2000, 16, 7 + i)).collect();
     let f = write_flac(&six, 48000, 16, Coding::Fixed(2), Independent, 0);
     out.push(("six-channels-16bit".into(), f));
+    for bps in [12, 20] {
+        let x = [signal(3000, bps, bps as u64)];
+        let f = write_flac(&x, 44100, bps, Coding::Fixed(2), Independent, 0);
+        out.push((format!("mono-{bps}bit-fixed2"), f));
+    }
     let f = write_flac(
         &[signal(5, 16, 3)],
         8000,
@@ -356,11 +363,16 @@ pub fn wav_ints(b: &[u8]) -> Result<Vec<Vec<i64>>> {
     Ok(out)
 }
 
+/// Zero bits below a sample in a WAV file: 12 and 20-bit samples sit at the top of their bytes.
+fn padding(bits: u32) -> u32 {
+    bits.div_ceil(8) * 8 - bits
+}
+
 /// Decode a FLAC file with the reference reader into a WAV file of the same sample size (whole bytes).
 pub fn decode_to_wav(input: &Path, output: &Path) -> Result<()> {
     let f = flac::read(&std::fs::read(input)?)?;
     let w = f.bits.div_ceil(8) as usize;
-    let up = w as u32 * 8 - f.bits; // 12 and 20-bit samples sit at the top of their bytes
+    let up = padding(f.bits);
     let (ch, n) = (f.data.len(), f.data[0].len());
     let Ok(size) = u32::try_from(n * ch * w + 36) else {
         return Err(Error::Invalid(
@@ -402,12 +414,14 @@ fn first_difference(want: &Flac, got: &[Vec<i64>]) -> Option<String> {
             want.data[0].len()
         ));
     }
+    let up = padding(want.bits);
     let (mut first, mut n) = (None, 0usize);
     for (c, (w, g)) in want.data.iter().zip(got).enumerate() {
         for (i, (a, b)) in w.iter().zip(g).enumerate() {
-            if *a as i64 != *b {
+            let a = (*a as i64) << up;
+            if a != *b {
                 n += 1;
-                first.get_or_insert((c, i, *b, *a));
+                first.get_or_insert((c, i, *b, a));
             }
         }
     }

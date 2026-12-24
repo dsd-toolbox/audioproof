@@ -2,7 +2,9 @@
 //! rate_table, and plot data arrays.
 
 use dsd_measure::control::{Control, NoControl};
-use dsd_measure::device::{CliDevice, Device, DeviceClass, DsdOut, ReferenceDevice, Work};
+use dsd_measure::device::{
+    CliDevice, Device, DeviceClass, DsdOut, ReferenceDevice, Work, PEAK_LIMIT,
+};
 use dsd_measure::error::Result;
 use dsd_measure::gate;
 use dsd_measure::levels::{db_to_amp, peak_dbfs, ref_dbfs};
@@ -314,7 +316,12 @@ fn modcheck_helpers() {
     let mut f = Map::new();
     f.insert("noise_20k_dbfs".into(), json!(-145.0));
     f.insert("stable_peak".into(), json!(true));
-    let rows = modcheck::judge(&f, "gate", None, &modcheck::LIMITS[..1]);
+    let limits: Vec<_> = modcheck::LIMITS
+        .iter()
+        .copied()
+        .filter(|l| l.key == "noise_20k_dbfs")
+        .collect();
+    let rows = modcheck::judge(&f, "gate", None, &limits);
     assert_eq!(rows[0]["pass"], json!(true));
     assert!(
         (modcheck::effective_limit("max", Some(-130.0), Some("sum"), Some(-130.0)).unwrap()
@@ -568,19 +575,46 @@ impl Device for Watched {
         if self.bend == 0.0 {
             return self.inner.dsd_to_dsd(dsd, tag, work, ctl);
         }
+        // 88.2 kHz as in the product: at 352.8 kHz the ultrasonic noise of the DSD stays in the PCM and drives the second modulator
+        // to its limit. What it does there differs from processor to processor. The cube of a signal up to 20 kHz reaches 60 kHz,
+        // which mirrors to 28.2 kHz, so the audio band stays free of it.
+        const MID: u32 = 88_200;
         let bent: Vec<f64> = dsd
-            .decode(0, 352_800, 20000.0, ctl)?
+            .decode(0, MID, 20000.0, ctl)?
             .iter()
             .map(|v| v + self.bend * v * v * v)
             .collect();
+        let peak = bent.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+        assert!(
+            peak < PEAK_LIMIT,
+            "{peak}: the modulator would cut this signal"
+        );
         ReferenceDevice::new(self.inner.target_rate().unwrap()).pcm_to_dsd(
             &[bent],
-            352_800,
+            MID,
             tag,
             work,
             ctl,
         )
     }
+}
+
+/// The null that `rate_null` has to find for y + bend y^3, calculated from its test signal alone: no DSD, no filter, no modulator.
+fn null_of_a_bend(bend: f64) -> f64 {
+    let (x, _, bins) = dsd_measure::signals::multitone_standard(ref_dbfs(), None, Some(88_200.0));
+    let y: Vec<f64> = x.iter().map(|v| v + bend * v * v * v).collect();
+    let n = x.len();
+    let (sx, sy) = (dsd_signal::fft::rfft(&x, n), dsd_signal::fft::rfft(&y, n));
+    let mut gains: Vec<f64> = bins.iter().map(|&b| (sy[b] / sx[b]).norm()).collect();
+    gains.sort_by(f64::total_cmp);
+    let g = (gains[(gains.len() - 1) / 2] + gains[gains.len() / 2]) / 2.0;
+    let band = |hz: f64| (hz * n as f64 / 88_200.0).round() as usize;
+    let (mut signal, mut rest) = (0.0, 0.0);
+    for k in band(20.0)..=band(20_000.0) {
+        signal += sy[k].norm_sqr();
+        rest += (sy[k] - sx[k] * g).norm_sqr();
+    }
+    10.0 * (rest / signal).log10()
 }
 
 /// The null of a rate converter is against its input. It was once against its own output, which hides its faults.
@@ -598,12 +632,16 @@ fn the_rate_null_shows_a_converter_that_bends_the_signal() {
         r["metrics"]["rate_null"]["null_db"].as_f64().unwrap()
     };
     let (good, bent, less) = (null(0.0), null(0.01), null(0.001));
-    println!("null {good} dB, bent {bent} dB, less {less} dB");
+    let (calc, calc_less) = (null_of_a_bend(0.01), null_of_a_bend(0.001));
+    println!("null {good} dB, bent {bent} dB ({calc}), less {less} dB ({calc_less})");
     // the reference converter against itself: no difference at all
     assert!(good < -290.0, "{good}");
-    // the Python tool on the same two converters (y + bend * y^3 between decoder and modulator, DSD64 to DSD128)
-    assert!((bent - -70.3235).abs() < 0.2, "{bent}");
-    assert!((less - -90.3195).abs() < 0.2, "{less}");
+    // the measured nulls agree with the calculated ones to 0.0005 dB
+    assert!((bent - calc).abs() < 0.01, "{bent}, calculated {calc}");
+    assert!(
+        (less - calc_less).abs() < 0.01,
+        "{less}, calculated {calc_less}"
+    );
 }
 
 /// Every signal of every test goes through the device by the way of its class, the idle pattern included.
@@ -947,6 +985,40 @@ fn the_null_does_not_pass_another_level_polarity_or_delay() {
     assert_eq!(run(inverted, Some(wide))["limits"]["pass"], true);
 }
 
+/// One sample lost in the middle: no single delay fits, and the result says so instead of giving a depth.
+#[test]
+fn a_delay_that_moves_along_the_track_is_not_trusted() {
+    let fs = 44_100u32;
+    // 95 s: the delay is read in pieces of 12 s, and some of them have to lie on either side of the middle
+    let music: Vec<f64> = (0..4)
+        .flat_map(|k| band_noise(fs, 30.0, 18_000.0, 9 + k))
+        .collect();
+    let mut lost = music.clone();
+    lost.remove(music.len() / 2);
+    let track = |x: Vec<f64>| ArrayTrack {
+        data: vec![x],
+        rate: fs,
+    };
+    let opts = NullOptions {
+        limits: Some(NullLimits::default()),
+        ..NullOptions::default()
+    };
+    let r = nulltest::compare(&track(music.clone()), &track(lost), &opts, None).unwrap();
+    assert_eq!(r["verdict"]["tier"], "untrustworthy", "{}", r["trust"]);
+    assert!(r["trust"]["reason"].as_str().unwrap().contains("delay"));
+    assert_eq!(r["limits"]["pass"], false);
+    let mut bad = music.clone();
+    bad[70_000] = f64::NAN;
+    assert!(nulltest::compare(&track(music), &track(bad), &opts, None).is_err());
+}
+
+#[test]
+fn a_tone_above_the_nyquist_frequency_has_no_lobe() {
+    let p = vec![1.0; 100];
+    assert_eq!(dsd_measure::analyse::lobe_power(&p, 500, 10), 0.0);
+    assert_eq!(dsd_measure::analyse::lobe_power(&p, 50, 10), 21.0);
+}
+
 /// The recorded output rate is the one at the device's main rate, whichever test ended last.
 #[test]
 fn the_recorded_output_rate_does_not_come_from_the_rate_table() {
@@ -979,4 +1051,88 @@ fn the_recorded_output_rate_does_not_come_from_the_rate_table() {
     let r = measure_device(&Ratio, "tiny", 88_200, Some(&only), &NoControl).unwrap();
     assert_eq!(r["errors"], json!([]), "{}", r["not_run"]);
     assert_eq!(r["run"]["output_rate"], 88_200);
+}
+
+/// A class B device that writes what the built-in modulator writes, and says that its level is to be raised.
+struct Raised(f64);
+
+impl Device for Raised {
+    fn name(&self) -> &str {
+        "raised"
+    }
+    fn dsd_rate(&self) -> u32 {
+        2_822_400
+    }
+    fn extra_rates(&self) -> &[u32] {
+        &[5_644_800]
+    }
+    fn gain_db(&self) -> f64 {
+        self.0
+    }
+    fn pcm_to_dsd(
+        &self,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        w: &mut Work,
+        c: &dyn Control,
+    ) -> Result<DsdOut> {
+        self.pcm_to_dsd_at(2_822_400, x, fs, tag, w, c)
+    }
+    fn pcm_to_dsd_at(
+        &self,
+        rate: u32,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        w: &mut Work,
+        c: &dyn Control,
+    ) -> Result<DsdOut> {
+        Ok(ReferenceDevice::new(rate)
+            .pcm_to_dsd(x, fs, tag, w, c)?
+            .with_gain_db(self.0))
+    }
+}
+
+/// The gain of a device applies to every figure of its noise. The wide band, the ultrasonic part and the rate table were read
+/// without it, so they stood on another level than the noise in the audio band.
+#[test]
+fn the_gain_of_a_device_moves_every_noise_figure() {
+    let only = ["noise", "rate_table"].map(String::from);
+    let run = |db: f64| {
+        measure_device(&Raised(db), "tiny", 88_200, Some(&only), &NoControl).unwrap()["metrics"]
+            .clone()
+    };
+    let (plain, raised) = (run(0.0), run(6.0));
+    for path in [
+        "/noise/a_weighted_dbfs",
+        "/noise_wide/96000-192000",
+        "/noise_zero_input",
+        "/ultrasonic/density_dbfs_hz/100000",
+        "/ultrasonic/integrated_dbfs/20000-40000",
+        "/rates/DSD128/noise_a_dbfs",
+        "/rates/DSD128/ultrasonic/density_dbfs_hz/100000",
+    ] {
+        let at = |m: &Value| {
+            m.pointer(path)
+                .and_then(Value::as_f64)
+                .unwrap_or_else(|| panic!("{path}: {m}"))
+        };
+        let moved = at(&raised) - at(&plain);
+        assert!((moved - 6.0).abs() < 1e-6, "{path} moved by {moved} dB");
+    }
+}
+
+/// A silent device does not recover from an overload "in 0 ms", and its delay is not the place where the search began.
+#[test]
+fn a_silent_device_has_no_delay_and_no_recovery() {
+    let only = ["overload", "polarity", "impulse"].map(String::from);
+    let silent = shaped(352_800, |y| vec![0.0; y.len()]);
+    let r = measure_device(&silent, "tiny", 88_200, Some(&only), &NoControl).unwrap();
+    assert_eq!(r["errors"], json!(["impulse", "polarity", "overload"]));
+    assert!(r["metrics"]["overload_recovery"].is_null() && r["metrics"]["latency"].is_null());
+    assert!(r["not_run"]["overload"]
+        .as_str()
+        .unwrap()
+        .contains("impulse is not in the output"));
 }

@@ -1,0 +1,124 @@
+# The release files on a v* tag, into a draft release that is published after a look at it:
+# one program each for Linux on x86-64 and on ARM (glibc 2.34 or newer) and for Windows on x86-64 (not signed),
+# SHA-256 sums and build provenance. Every program passes the whole test suite on its own system first, built the way it ships.
+# macOS builds from source: a program for it needs the signing keys, and this repository has none.
+# Nothing goes to crates.io from here.
+# A manual run is a dry run: it tests and builds the same files and makes no release.
+name: release
+
+on:
+  push:
+    tags: ["v*", "!v*-rc*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    # Linux in UBI 9: its glibc 2.34 is the oldest one the program then needs, and its Rust is Red Hat's
+    container: ${{ matrix.container }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            container: registry.access.redhat.com/ubi9/ubi@sha256:b53a088876cc7b894a4facb45f9e9833bd13f33c017208932ad24d263314c7b9
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            container: registry.access.redhat.com/ubi9/ubi@sha256:b53a088876cc7b894a4facb45f9e9833bd13f33c017208932ad24d263314c7b9
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - name: Red Hat's Rust
+        if: runner.os == 'Linux'
+        run: dnf -y -q --setopt=install_weak_deps=False install rust-toolset binutils git-core tar gzip
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag names the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          want=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          [ "$GITHUB_REF_NAME" = "v$want" ] || { echo "::error::the tag $GITHUB_REF_NAME is not v$want"; exit 1; }
+      - name: Rust for Windows
+        if: runner.os == 'Windows'
+        run: rustup toolchain install 1.100.0 --profile minimal && rustup default 1.100.0
+      - name: Test
+        run: rustc --version && cargo test --release --workspace --locked --no-fail-fast
+      - name: Build
+        run: cargo build --release --locked -p dsd-measure
+      - name: Pack
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          name=dsd-measure-$version-$TARGET
+          mkdir "$name" dist
+          cp README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE NOTICE "$name/"
+          case $TARGET in
+            *windows*)
+              cp "target/release/dsd-measure.exe" "$name/"
+              "$name/dsd-measure.exe" --version
+              7z a -tzip "dist/$name.zip" "$name" > /dev/null ;;
+            *)
+              cp "target/release/dsd-measure" "$name/"
+              # RHEL 9, Debian 12 and Ubuntu 22.04 have glibc 2.34 or newer. (A static musl build needs no glibc, but took 1.7 times
+              # as long with four tests at a time.)
+              newest=$(objdump -T "$name/dsd-measure" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n 1)
+              echo "newest glibc symbol: $newest"
+              [ "$(printf '%s\n' GLIBC_2.34 "$newest" | sort -V | tail -n 1)" = GLIBC_2.34 ] || { echo "::error::needs $newest"; exit 1; }
+              "$name/dsd-measure" --version
+              tar -czf "dist/$name.tar.gz" "$name" ;;
+          esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # the draft release
+      id-token: write # build provenance
+      attestations: write
+    steps:
+      # for the changelog and its script only
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Three files, and their sums
+        run: |
+          cd dist
+          [ "$(find . -type f | wc -l)" = 3 ] || { find . -type f; echo "::error::three files are expected"; exit 1; }
+          sha256sum -- *.tar.gz *.zip | tee SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME
+          sh scripts/release-notes.sh --link-base "$base" "${GITHUB_REF_NAME#v}" > notes.md
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "dsd-measure ${GITHUB_REF_NAME#v}" --notes-file notes.md dist/*

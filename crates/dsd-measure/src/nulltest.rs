@@ -1,7 +1,7 @@
 //! Real-music null test: align two outputs, subtract, and measure what is left
 //! (port of `nulltest/{align,analyse,verdict}.py`).
 //!
-//! Runs in blocks so memory does not depend on track length.
+//! The two tracks are in memory; the analysis itself runs in blocks and needs little more.
 
 use crate::error::{Error, Result};
 use crate::outformat::{self, AudioFormat, BAND_HZ, TPDF_COST_DB};
@@ -26,9 +26,16 @@ pub const FLOOR_DB: f64 = -400.0;
 pub const BAND_LO_HZ: f64 = 20.0;
 pub const MIN_CORRELATION: f64 = 0.5;
 pub const SEG_LEN: usize = 1 << 19;
+/// The delay has to be the same all through the track, to this many samples. A larger step means that a converter lost or added
+/// samples on the way, and no single delay aligns the two. In a track under half a minute every piece the delay is read from can
+/// span the place of the loss; then the null depth alone shows it.
+pub const MAX_DELAY_SPREAD: f64 = 0.5;
 
+/// A power in dB, not below [`FLOOR_DB`]. Not a number stays that: it is no silence.
 pub fn db(x: f64) -> f64 {
-    if x <= 0.0 {
+    if x.is_nan() {
+        x
+    } else if x <= 0.0 {
         FLOOR_DB
     } else {
         (10.0 * x.log10()).max(FLOOR_DB)
@@ -667,6 +674,13 @@ pub fn compare(
             a.rate, b.rate
         )));
     }
+    for (name, t) in [("A", a), ("B", b)] {
+        if t.data.iter().flatten().any(|v| !v.is_finite()) {
+            return Err(Error::Invalid(format!(
+                "track {name} has a sample that is not a number or is infinite"
+            )));
+        }
+    }
     let fc = a.rate;
     let fcf = fc as f64;
     let length = a.length().min(b.length());
@@ -722,6 +736,8 @@ pub fn compare(
     }
     let mut bands = Vec::new();
     for (c, lo, hi) in thirds {
+        // the lowest band holds 20 Hz, the edge that is stated: only its part above that counts
+        let lo = lo.max(BAND_LO_HZ);
         if lo < band_hi && band_hi < hi {
             bands.push(((lo * band_hi).sqrt(), lo, band_hi));
             bands.push(((band_hi * hi).sqrt(), band_hi, hi));
@@ -922,15 +938,26 @@ pub fn compare(
                 .min(corrs[c].abs())
         })
         .fold(f64::INFINITY, f64::min);
+    let spread = ests
+        .iter()
+        .map(|e| e["spread_samples"].as_f64().unwrap())
+        .fold(0.0f64, f64::max);
+    let reason = if low < MIN_CORRELATION {
+        json!(format!(
+            "the in-band correlation after alignment is {low:.2}, below {MIN_CORRELATION}"
+        ))
+    } else if spread > MAX_DELAY_SPREAD {
+        json!(format!("the delay between the two moves by {spread:.2} samples along the track, more than {MAX_DELAY_SPREAD}"))
+    } else {
+        Value::Null
+    };
     let trust = json!({
-        "untrustworthy": low < MIN_CORRELATION,
-        "reason": if low < MIN_CORRELATION {
-            json!(format!("the in-band correlation after alignment is {low:.2}, below {MIN_CORRELATION}"))
-        } else {
-            Value::Null
-        },
+        "untrustworthy": !reason.is_null(),
+        "reason": reason,
         "min_correlation": low,
         "min_correlation_limit": MIN_CORRELATION,
+        "delay_spread_samples": spread,
+        "delay_spread_limit": MAX_DELAY_SPREAD,
     });
     let mut v = verdict(&out_ch, &trust);
     let length_ms = (b.length() as f64 - a.length() as f64) / fcf * 1000.0;

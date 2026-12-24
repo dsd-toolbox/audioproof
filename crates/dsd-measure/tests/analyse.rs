@@ -272,3 +272,23 @@ fn the_narrow_density_is_the_density_at_the_frequency() {
     );
     assert!(third > narrow, "{third} {narrow}");
 }
+
+/// A converter that mutes the quiet tone for a while has no dynamic range, also when the last window has the tone again.
+#[test]
+fn a_tone_that_drops_out_in_one_window_is_not_measured() {
+    let (fs, n) = (352_800.0, 1 << 16);
+    let f0 = 1000.0f64;
+    let a = 10f64.powf((dsd_measure::levels::ref_dbfs() - 60.0) / 20.0);
+    let tone: Vec<f64> = (0..3 * n)
+        .map(|k| a * (2.0 * std::f64::consts::PI * f0 * k as f64 / fs).sin())
+        .collect();
+    let read = |x: &[f64]| dynamic_range_windows(x, fs, f0, n, 3, (20.0, 20000.0));
+    assert!(read(&tone)["dr_a_db"].is_number());
+    let mut gap = tone.clone();
+    gap[..n].fill(0.0);
+    let r = read(&gap);
+    assert!(
+        r["dr_a_db"].is_null() && r["not_measured"].is_string(),
+        "{r}"
+    );
+}

@@ -15,6 +15,18 @@ A release candidate tag, for example `v0.2.0-rc1`, starts the release gate. The 
 
 The checks on GitHub cover Linux on x86-64 and ARM, and Windows; macOS runs every night. Class C is not in the full profile, because no correct older result of it exists: the quick profile holds it against class A in the audio band, and one test against a calculated tone.
 
+## The files
+
+The final tag starts `release.yml` on GitHub. It runs the whole test suite on each system, builds the program there, and makes a **draft** release with:
+
+- one archive each for Linux x86-64, Linux ARM (both glibc 2.34 or newer) and Windows x86-64; the Windows program is not signed
+- `SHA256SUMS` for all of them, and build provenance: `gh attestation verify FILE --repo dsd-toolbox/dsd-measure`
+- the section of this version from the changelog
+
+Look at the draft, download one file and check its sum, then publish it. macOS builds from source. Nothing is uploaded to crates.io.
+
+A manual run of `release.yml` is a dry run: the same tests and files, and no release.
+
 <!-- docs-audit:begin -->
 ## After the release: run the docs audit
 

@@ -25,6 +25,8 @@ Every command of the program. `dsd-measure COMMAND --help` lists the options of 
 
 A wrong option or value ends with status 2 and a message that starts with `error:`. A file that cannot be read ends with status 1.
 
+`measure`, `quick` and `run` end with status 1 when a test failed, when a test you named with `--only` could not be measured, and when nothing was measured at all. A test that does not exist for the device, such as alias images of a modulator, is named and does no harm. A converter has failed when it does not start, ends with an error, writes another DSD rate than it was asked for, another number of channels, or far too little or too much sound. After an hour it is stopped; `--timeout SECONDS` changes that.
+
 ## The null test
 
 <!-- docs-run: skip="needs a DSD file and two decoders" -->
@@ -82,7 +84,7 @@ class = "A"
 | `rates` | class A and B | more DSD rates for the rate table; a class B command needs `{rate}` |
 | `out_rate` | built-in class A | PCM rate it writes, 352800 by default |
 | `target_rate` | class C | DSD rate it writes, 11289600 by default |
-| `gain_db` | a command | gain in dB added to what the converter writes, to make up for a level it takes away |
+| `gain_db` | a command | gain in dB added to what the converter writes, to make up for a level it takes away; every figure is read with it |
 | `source` | class B command | `dsd64` instead of `pcm` |
 | `input_ext` | class A command | `dff` instead of `dsf` |
 | `version` | a command | a command that prints the converter's version; its first line goes into the result |
@@ -90,6 +92,13 @@ class = "A"
 `[suite]` takes `name`, `profile`, `out` and `in_rate`. Any other key, a value of the wrong kind, or a key that does nothing for the device is refused before anything is measured.
 
 A converter that takes DSD and writes DSD can be measured as class B with `source = "dsd64"`: `{input}` is then a DSD64 file made by the reference modulator, so its figures include that first stage. To measure it alone, use class C.
+
+On Windows, put a command with a path between three single quotes. In a text with double quotes, TOML reads `\` as the start of a special character:
+
+<!-- docs-run: skip="an example, not a command" -->
+```toml
+command = '''"C:\Program Files\My Decoder\decode.exe" {input} {output}'''
+```
 
 Each device writes a folder named after it. Every character of the name except letters, digits, `-` and `_` becomes `-`, and two names that would share a folder are refused, also when they differ only in capitals. A suite file is a program: its commands run with your rights.
 
