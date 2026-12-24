@@ -24,14 +24,14 @@ No check runs Python code of this product. The recorded reference results come f
 
 ## The ARM check
 
-Real aarch64 hardware runs `modcheck --reference` at DSD64 to DSD1024. The tests run on aarch64 in the public CI, after every merge. It starts on a release candidate and by hand. It blocks nothing: a red run on a candidate opens an issue. Emulation is not used, and fuzzing runs on x86-64 only.
+Real aarch64 hardware runs `modcheck --reference` at DSD64 to DSD1024. The tests run on aarch64 in the public CI, after every merge. The ARM check starts on a release candidate and by hand. It blocks nothing: a red run on a candidate opens an issue. Emulation is not used, and fuzzing runs on x86-64 only.
 
 The board has 6 cores and 7 GiB of memory. No step comes near that limit. Measured on 24 Dec 2026:
 
 | Step | Time | Peak memory of the largest process |
 |---|---:|---:|
-| Build | 3 min 18 s | 473 MiB |
-| `modcheck`, five rates | 5 min 7 s | 248 MiB |
+| Build | 2 min 36 s | 507 MiB |
+| `modcheck`, five rates | 5 min 7 s | 250 MiB |
 
 The run keeps its `modcheck.json`, to [compare the bits with x86-64](high-rates.md#the-same-bits-on-two-machines).
 
