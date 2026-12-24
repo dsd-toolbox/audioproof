@@ -20,7 +20,7 @@
 //! **Proof.** Before a command is measured, a stage with a known fault goes the same way: it is delayed by 7 samples, inverted, and
 //! then y = x + a x^2 + b x^3. For a tone of amplitude A the lines are known in closed form: the tone has A + 3 b A^3 / 4, the
 //! second harmonic a A^2 / 2, the third b A^3 / 4, and nothing else. The noise next to a tone, unweighted and A-weighted, and its
-//! density in the third octaves, follow from the same two harmonics. If one differs by more than [`PROOF_LIMIT`], the rate is not
+//! density in the third octaves, follow from the same two harmonics. If one differs by more than `PROOF_LIMIT`, the rate is not
 //! measured.
 
 use crate::analyse::a_weight_db;
