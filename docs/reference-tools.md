@@ -1,10 +1,10 @@
-[dsd-measure](../README.md) › [Documentation](README.md) › Reference tools
+[audioproof](../README.md) › [Documentation](README.md) › Reference tools
 
 # Reference tools
 
-dsd-measure compares its results with a few third-party tools, each run as a black box. This page says what they are, in which version they were used, and what to know when you use them.
+audioproof compares its results with a few third-party tools, each run as a black box. This page says what they are, in which version they were used, and what to know when you use them.
 
-> The figures, commands and file names on this page belong to the Python version 0.1.x, which was the reference for the Rust version. The Rust version is held against its recorded results ([tests](../crates/dsd-measure/tests/parity_quick.rs)). The files it names are in the history of this repository, at commit `9bf11baa8789`.
+> The figures, commands and file names on this page belong to the Python version 0.1.x, which was the reference for the Rust version. The Rust version is held against its recorded results ([tests](../crates/audioproof/tests/parity_quick.rs)). The files it names are in the history of this repository, at commit `9bf11baa8789`.
 
 ## The tools
 
@@ -17,7 +17,7 @@ dsd-measure compares its results with a few third-party tools, each run as a bla
 
 Credit: SoX-DSD is Måns Rullgård's DSD work on top of SoX by Chris Bagwell, Lance Norskog and the SoX contributors. It is the tool used for DSD upconversion in many published listening comparisons. sacd_extract comes from the sacd-ripper project, and its 0.3.9.3 release is the enhanced client by euflo. FFmpeg is by the FFmpeg developers.
 
-dsd-measure never copies code from these tools. Each tool is built in its own container and run as a separate program, so the GPL applies to the tool and not to dsd-measure. sacd_extract is also a clean-room boundary: its build system is run unchanged and its source is not read.
+audioproof never copies code from these tools. Each tool is built in its own container and run as a separate program, so the GPL applies to the tool and not to audioproof. sacd_extract is also a clean-room boundary: its build system is run unchanged and its source is not read.
 
 ## What to know
 

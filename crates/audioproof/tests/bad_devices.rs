@@ -1,0 +1,406 @@
+//! Bad converters through every command that takes one. The rule: a converter that does its work wrongly never ends with status 0,
+//! and never crashes the program. A new command, or a new way to pass a converter in, belongs into this table.
+//!
+//! The converter is this test program itself: started with the name of [`bad_converter`] it reads and writes the files it is given.
+//! So it needs no shell and runs on every system.
+#![cfg(feature = "cli")]
+
+use audioproof::control::NoControl;
+use audioproof::device::{Device, DsdOut, ReferenceDevice, Work};
+use audioproof::dsd::{DsdFile, Kind};
+use audioproof::pcm::PcmStream;
+use audioproof::wav::{write_wav, Subtype};
+use std::path::Path;
+use std::process::Command;
+
+/// `good` first: it proves that the rest fails for its fault and not for the way it is called.
+const KINDS: [&str; 9] = [
+    "good",
+    "delayed",
+    "silent",
+    "half",
+    "wrongrate",
+    "mono",
+    "short",
+    "crashing",
+    "hanging",
+];
+
+/// What the fault does to the PCM on its way: `None` when it writes nothing at all.
+fn spoil(kind: &str, mut x: Vec<Vec<f64>>, rate: u32) -> Option<Vec<Vec<f64>>> {
+    match kind {
+        "silent" => x.iter_mut().for_each(|c| c.fill(0.0)),
+        "half" => x.iter_mut().flatten().for_each(|v| *v *= 0.5),
+        // the second channel is lost; a mono file is lost altogether
+        "mono" => x.truncate(x.len() / 2),
+        "short" => x.iter_mut().for_each(|c| c.truncate(c.len() / 20)),
+        // 5 ms: a legitimate converter does that
+        "delayed" => x.iter_mut().for_each(|c| {
+            c.splice(0..0, vec![0.0; rate as usize / 200]);
+        }),
+        "crashing" => std::process::exit(3),
+        "hanging" => std::thread::sleep(std::time::Duration::from_secs(600)),
+        _ => {}
+    }
+    (!x.is_empty()).then_some(x)
+}
+
+/// The converter. Its arguments: `bad_converter FAULT INPUT OUTPUT RATE`; as a plain test it does nothing.
+#[test]
+fn bad_converter() {
+    let a: Vec<String> = std::env::args()
+        .skip_while(|v| v != "bad_converter")
+        .collect();
+    let [_, kind, input, output, rate] = &a[..] else {
+        return;
+    };
+    let (input, output) = (Path::new(input), Path::new(output));
+    let rate: u32 = rate.parse().unwrap();
+    let mut work = Work::new(None).unwrap();
+    let (x, fs) = if input.extension().is_some_and(|e| e == "wav") {
+        PcmStream::open(input).unwrap().read_all().unwrap()
+    } else {
+        let d = DsdOut::borrow(DsdFile::open(input).unwrap());
+        let x = (0..d.channels())
+            .map(|c| d.decode(c, 88_200, 20_000.0, &NoControl).unwrap())
+            .collect();
+        (x, 88_200)
+    };
+    let Some(mut x) = spoil(kind, x, fs) else {
+        return;
+    };
+    if kind == "at48" {
+        // no fault: a decoder with 48 kHz output
+        let y: Vec<_> = x
+            .iter()
+            .map(|c| audioproof::decode::to_rate(c, fs, 48_000, 20_000.0).unwrap())
+            .collect();
+        write_wav(output, &y, 48_000, Subtype::Float64).unwrap();
+    } else if output.extension().is_some_and(|e| e == "wav") {
+        // for PCM the wrong rate is a wrong header
+        let fs = if kind == "wrongrate" { fs / 2 } else { fs };
+        write_wav(output, &x, fs, Subtype::Float64).unwrap();
+    } else {
+        // the built-in modulator does not recover from a full-scale burst; a real one has a limiter for that, and so has this one
+        for v in x.iter_mut().flatten().filter(|v| v.abs() > 0.72) {
+            *v = 0.1 * v.signum();
+        }
+        let rate = if kind == "wrongrate" { rate / 2 } else { rate };
+        let d = ReferenceDevice::new(rate)
+            .pcm_to_dsd(&x, fs, "o", &mut work, &NoControl)
+            .unwrap();
+        d.write_to(output, Kind::Dsf, &NoControl).unwrap();
+    }
+}
+
+fn converter(kind: &str, rate: &str) -> String {
+    let me = std::env::current_exe().unwrap();
+    // single quotes: backslashes of Windows stay as they are
+    format!(
+        "'{}' --exact bad_converter {kind} {{input}} {{output}} {rate}",
+        me.display()
+    )
+}
+
+fn run(args: &[String]) -> (Option<i32>, String) {
+    let o = Command::new(env!("CARGO_BIN_EXE_audioproof"))
+        .args(args)
+        .output()
+        .unwrap();
+    (
+        o.status.code(),
+        String::from_utf8_lossy(&o.stderr).into_owned(),
+    )
+}
+
+/// Every command with every converter; `argv` makes the arguments from the converter's command line and a folder for results.
+fn table(
+    name: &str,
+    rate: &str,
+    passes: &[&str],
+    argv: &(dyn Fn(&str, &Path) -> Vec<String> + Sync),
+) {
+    let one = |kind: &str| -> Option<String> {
+        let dir = tempfile::tempdir().unwrap();
+        let mut args = argv(&converter(kind, rate), dir.path());
+        let limit = if kind == "hanging" { "2" } else { "600" };
+        args.extend(["--timeout".into(), limit.into()]);
+        let (code, err) = run(&args);
+        let text: Vec<char> = err.trim().chars().collect();
+        let tail: String = text[text.len().saturating_sub(300)..].iter().collect();
+        println!("{name}, {kind}: {code:?}: {tail}");
+        let want = if passes.contains(&kind) { 0 } else { 1 };
+        (code != Some(want) || err.contains("panicked"))
+            .then(|| format!("{name}, {kind}: status {code:?}, {want} expected: {tail}"))
+    };
+    let mut wrong = vec![];
+    // three at a time: all nine at once would need much memory, one by one takes long
+    for some in KINDS.chunks(3) {
+        std::thread::scope(|s| {
+            let jobs: Vec<_> = some.iter().map(|kind| s.spawn(|| one(kind))).collect();
+            wrong.extend(jobs.into_iter().filter_map(|j| j.join().unwrap()));
+        });
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+fn words(w: &[&str]) -> Vec<String> {
+    w.iter().map(|s| s.to_string()).collect()
+}
+
+/// `measure` and `quick` describe a device, so half the level is a figure there and no fault: `gate` and `modcheck` judge it.
+const DESCRIBED: [&str; 3] = ["good", "delayed", "half"];
+
+#[test]
+fn measure_class_a() {
+    table("measure A", "0", &DESCRIBED, &|cmd, dir| {
+        let out = dir.join("r.json");
+        let a = [
+            "measure",
+            "--device",
+            cmd,
+            "--class",
+            "A",
+            "--profile",
+            "tiny",
+            "--only",
+            "levels,noise,crosstalk,polarity,overload",
+            "--out",
+        ];
+        [words(&a), words(&[out.to_str().unwrap()])].concat()
+    });
+}
+
+#[test]
+fn quick() {
+    table("quick", "0", &DESCRIBED, &|cmd, dir| {
+        let a = [
+            "quick",
+            "x",
+            "--command",
+            cmd,
+            "--profile",
+            "tiny",
+            "--out",
+            dir.to_str().unwrap(),
+        ];
+        words(&a)
+    });
+}
+
+#[test]
+fn measure_class_b() {
+    table("measure B", "{rate}", &DESCRIBED, &|cmd, dir| {
+        let out = dir.join("r.json");
+        let a = [
+            "measure",
+            "--device",
+            cmd,
+            "--class",
+            "B",
+            "--profile",
+            "tiny",
+            "--only",
+            "levels,noise,crosstalk,polarity,overload",
+            "--rate",
+            "5644800",
+            "--out",
+        ];
+        [words(&a), words(&[out.to_str().unwrap()])].concat()
+    });
+}
+
+#[test]
+fn measure_class_c() {
+    table("measure C", "{rate}", &DESCRIBED, &|cmd, dir| {
+        let out = dir.join("r.json");
+        let a = [
+            "measure",
+            "--device",
+            cmd,
+            "--class",
+            "C",
+            "--target-rate",
+            "5644800",
+            "--profile",
+            "tiny",
+            "--only",
+            "levels,noise,crosstalk",
+            "--out",
+        ];
+        [words(&a), words(&[out.to_str().unwrap()])].concat()
+    });
+}
+
+#[test]
+fn run_a_suite() {
+    table("run", "{rate}", &DESCRIBED, &|cmd, dir| {
+        let suite = dir.join("s.toml");
+        let text = format!("[suite]\nprofile = 'tiny'\n[[device]]\nname = 'x'\nclass = 'B'\ndsd_rate = 5644800\ncommand = '''{cmd}'''\n");
+        std::fs::write(&suite, text).unwrap();
+        let a = [
+            "run",
+            suite.to_str().unwrap(),
+            "--only",
+            "levels,noise,crosstalk",
+            "--out",
+            dir.to_str().unwrap(),
+        ];
+        words(&a)
+    });
+}
+
+/// The delayed one fails nothing here: `modcheck` reads the delay and allows up to 0.3 s.
+#[test]
+fn modcheck() {
+    table("modcheck", "{rate}", &["good", "delayed"], &|cmd, dir| {
+        let a = [
+            "modcheck",
+            "--command",
+            cmd,
+            "--rates",
+            "512",
+            "--out",
+            dir.to_str().unwrap(),
+        ];
+        words(&a)
+    });
+}
+
+/// The multitone cannot be measured at 48 kHz. Asked for by name, that is status 1, also when another test of the list did run;
+/// in a whole profile it is named in the result and no fault.
+#[test]
+fn a_test_asked_for_by_name_has_to_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("r.json");
+    let measure = |more: &[&str]| {
+        let cmd = converter("at48", "0");
+        let args = [
+            "measure",
+            "--device",
+            &cmd,
+            "--class",
+            "A",
+            "--profile",
+            "tiny",
+            "--out",
+            out.to_str().unwrap(),
+        ];
+        run(&[words(&args), words(more)].concat())
+    };
+    let (code, err) = measure(&["--only", "levels,multitone"]);
+    assert!(
+        code == Some(1) && err.contains("not on the 44.1 kHz grid"),
+        "{code:?} {err}"
+    );
+    let (code, err) = measure(&["--only", "levels"]);
+    assert_eq!(code, Some(0), "{err}");
+    let (code, err) = measure(&[]);
+    assert_eq!(code, Some(0), "{err}");
+}
+
+/// The matrix describes a device as `measure` does: half the level is a figure in the table. The other tools are left out here.
+#[test]
+fn matrix() {
+    for (option, rate) in [("--decoder", "0"), ("--modulator", "2822400")] {
+        table(&format!("matrix {option}"), rate, &DESCRIBED, &|cmd, _| {
+            words(&[
+                "matrix",
+                option,
+                &format!("x={cmd}"),
+                "--without",
+                "sox,ffmpeg",
+            ])
+        });
+    }
+}
+
+/// Half the level on purpose is no fault, when the command line says so.
+#[test]
+fn modcheck_with_the_gain_of_the_converter() {
+    let dir = tempfile::tempdir().unwrap();
+    let args = [
+        "modcheck",
+        "--command",
+        &converter("half", "{rate}"),
+        "--rates",
+        "512",
+        "--gain-db",
+        "6.0206",
+        "--out",
+        dir.path().to_str().unwrap(),
+    ];
+    let (code, err) = run(&words(&args));
+    assert_eq!(code, Some(0), "{err}");
+}
+
+/// The new version of a converter against the built-in decoder's copy of the same file: `--gate` is for two that do the same.
+#[test]
+fn null_gate() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("s.dsf");
+    let mut rng = audioproof::rng::Pcg64::seed(3);
+    let x: Vec<Vec<f64>> = (0..2)
+        .map(|_| {
+            (0..6 * 88_200)
+                .map(|_| 0.2 * (rng.random() - 0.5))
+                .collect()
+        })
+        .collect();
+    let mut work = Work::new(None).unwrap();
+    ReferenceDevice::new(2_822_400)
+        .pcm_to_dsd(&x, 88_200, "s", &mut work, &NoControl)
+        .unwrap()
+        .write_to(&source, Kind::Dsf, &NoControl)
+        .unwrap();
+    let good = format!("old={}", converter("good", "0"));
+    table("null --gate", "0", &["good"], &|cmd, dir| {
+        let new = format!("new={cmd}");
+        let a = [
+            "null",
+            source.to_str().unwrap(),
+            &good,
+            &new,
+            "--gate",
+            "--max-delay",
+            "0.05",
+            "--out",
+            dir.to_str().unwrap(),
+        ];
+        words(&a)
+    });
+}
+
+/// What `measure` only describes, `gate` judges: the result of every bad converter against the good one.
+#[test]
+fn gate_judges_what_measure_describes() {
+    let dir = tempfile::tempdir().unwrap();
+    let result = |kind: &str| {
+        let out = dir.path().join(format!("{kind}.json"));
+        let args = words(&[
+            "measure",
+            "--device",
+            &converter(kind, "0"),
+            "--class",
+            "A",
+            "--profile",
+            "tiny",
+            "--timeout",
+            if kind == "hanging" { "2" } else { "600" },
+            "--out",
+            out.to_str().unwrap(),
+        ]);
+        run(&args);
+        out.to_str().unwrap().to_string()
+    };
+    let good = result("good");
+    for kind in KINDS {
+        let (code, err) = run(&words(&["gate", &good, &result(kind)]));
+        let want = if ["good", "delayed"].contains(&kind) {
+            0
+        } else {
+            1
+        };
+        assert_eq!(code, Some(want), "{kind}: {err}");
+    }
+}

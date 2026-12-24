@@ -4,17 +4,30 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
+### Added
+
+- `stimuli` makes the test signals of the quick profile again and compares their SHA-256 with the published list. The 40 PCM files are byte for byte those of 0.1.4; the 40 DSD files have a new list, because the Rust version's modulator writes other bits.
+- `matrix` measures a decoder with test signals from SoX-DSD and a plain 5th-order loop as well as the built-in modulator, and a modulator through SoX-DSD and ffmpeg as well as the built-in decoder. A tool that is not installed is named, and the run is incomplete, with status 1; `--without` leaves its rows out.
+
+## 0.2.0 - 2026-12-24
+
+The first release of the Rust version, and the first one called audioproof. It has programs for Linux (x86-64 and ARM) and Windows.
+
 **Read this if you used an earlier version.**
 
 - **0.1.0 to 0.1.4 (Python) wrote tone levels 3.01 dB too low** in `results.json` and `results.csv`. They used the wrong reference: a full-scale sine read -3.01 dBFS. Affected are `fundamental_dbfs`, the multitone `tone_*_dbfs` and `residual_*_dbfs`, the J-Test `carrier_dbfs` and the linearity `measured_dbfs`, and any signal-to-noise ratio you worked out from one of them and a noise figure (3.01 dB too small).
   - Not affected: THD, THD+N, SINAD, dynamic range, noise figures, level errors, the plots, and every figure on the report pages.
   - To correct an old file, add 3.01 dB to the figures named above. `metrics.analysis_version` tells old from new: 2 or lower needs the correction, 3 does not. The Rust version writes the right levels.
 
+### Changed
+
+- **dsd-measure is called audioproof now**: the program, the crate and the repository. There is no alias under the old name. In `results.json` the key `versions.dsd_measure` is `versions.audioproof`, and environment variables start with `AUDIOPROOF_`. Links to the old address and `git clone` are forwarded. **GitHub Actions are not:** a workflow with `uses: dsd-toolbox/dsd-measure/.github/actions/...` stops with `repository not found`, also when it is pinned. Change the address to `dsd-toolbox/audioproof/...`; the commit or tag stays the same.
+
 ### Removed
 
-- **The Python version is gone from the main branch.** dsd-measure is now the Rust library and command line tool in `crates/`. The Python source stays in the history: the tag v0.1.4 has the last release, commit `9bf11baa8789` the last state. It is no longer maintained, and there will be no 0.1.5.
-- With it went what the Rust version does not have yet: report pages and conclusions, FLAC, the `modcheck` options `--output-ext`, `--floor`, `--timeout` and `--keep`, and the commands `limits`, `stimuli`, `check`, `compare`, `init`, `schema` and `cache`.
-- Dropped as well: the browser interface (`dsd-measure ui`), the setup programs for Windows and macOS, the prebuilt wheels, the GitHub Action `gate` on the main branch, and the example reports. A workflow that pins the action to a release tag keeps working.
+- **The Python version is gone from the main branch.** The project is now the Rust library and command line tool in `crates/`. The Python source stays in the history: the tag v0.1.4 has the last release, commit `9bf11baa8789` the last state. It is no longer maintained, and there will be no 0.1.5.
+- With it went what the Rust version does not have yet: report pages and conclusions, FLAC, the `modcheck` options `--output-ext`, `--floor` and `--keep`, and the commands `limits`, `stimuli`, `check`, `compare`, `init`, `schema` and `cache`.
+- Dropped as well: the browser interface (`dsd-measure ui`), the setup programs for Windows and macOS, the prebuilt wheels, the GitHub Action `gate` on the main branch, and the example reports. The releases 0.1.x still have the action; a workflow that pins it to their tag needs the new address (see above).
 
 ### Added
 

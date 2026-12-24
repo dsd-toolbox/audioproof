@@ -1,10 +1,10 @@
-[dsd-measure](../README.md) › [Documentation](README.md) › Methodology limits
+[audioproof](../README.md) › [Documentation](README.md) › Methodology limits
 
 # Methodology limits
 
-What dsd-measure can and cannot claim today, in plain words. A hostile methodology review of 0.1.2 found the analysers sound against known answers and the claims too strong; this page is the list of claims that are not yet supported, and what stands behind each one.
+What audioproof can and cannot claim today, in plain words. A hostile methodology review of 0.1.2 found the analysers sound against known answers and the claims too strong; this page is the list of claims that are not yet supported, and what stands behind each one.
 
-> The figures, commands and file names on this page belong to the Python version 0.1.x, which was the reference for the Rust version. The Rust version is held against its recorded results ([tests](../crates/dsd-measure/tests/parity_quick.rs)). The files it names are in the history of this repository, at commit `9bf11baa8789`.
+> The figures, commands and file names on this page belong to the Python version 0.1.x, which was the reference for the Rust version. The Rust version is held against its recorded results ([tests](../crates/audioproof/tests/parity_quick.rs)). The files it names are in the history of this repository, at commit `9bf11baa8789`.
 
 ## What a report supports today
 
@@ -19,14 +19,14 @@ What dsd-measure can and cannot claim today, in plain words. A hostile methodolo
 4. Audibility of anything. The reports give measured levels and, where a threshold from the literature is cited, name the source and say whether the authors have read it. They make no statement that a difference is or is not heard. The null test gives a depth, not a verdict on hearing.
 5. AES17 measurements or conformance. Only the 20 kHz band edge and the dBFS-re-sine convention follow AES17-2020; see [what follows AES17](#what-follows-aes17).
 6. Independent validation. Every check so far was made by the authors with their own tools. There is no outside analyser, no Audio Precision, REW, Multitone Analyzer or DeltaWave reading, and no outside reviewer yet.
-7. That anyone gets the same numbers on any machine. A run is deterministic on the same package versions. The dependencies are locked (reproduce) and `dsd-measure stimuli --check` compares every test signal with a committed table on each platform CI runs; PCM signals must match, the reference modulator's bitstream is reported. A platform that has not been checked is not claimed.
+7. That anyone gets the same numbers on any machine. A run is deterministic on the same package versions. `audioproof stimuli` compares every test signal of the quick profile with a [published list](options.md#the-published-test-signals); PCM signals must match, the reference modulator's bitstream is reported. A platform that has not been checked is not claimed.
 8. That a difference smaller than a measured repeatability interval is an improvement or a regression. No such interval exists, so no table marks a better figure.
 9. Anything about idle tones, limit cycles, modulator stability, polarity, filter type or ultrasonic safety. These are measured or listed, and not concluded.
 10. Anything about hardware DACs, native DSD playback or music. The signals are synthetic; the null test reads one recording and says how far apart two decoders are on it, not which is right.
 
 ## What is not covered by the figures
 
-- **One stimulus family.** Class A devices are fed DSD made by the built-in modulator only. A decoder tuned to that modulator's spectrum, or one that reads differently on another modulator's noise, is not found. Class B devices are judged through the built-in decoder only.
+- **One stimulus family.** Class A devices are fed DSD made by the built-in modulator only. A decoder tuned to that modulator's spectrum, or one that reads differently on another modulator's noise, is not found by `quick` and `run`. Class B devices are judged through the built-in decoder only. [`audioproof matrix`](options.md#the-matrix) repeats four figures with other modulators and decoders; the full set of tests has one of each.
 - **One level and one tone.** The headline is 1 kHz at 0 dB SACD (-6.02 dBFS). Nothing is tested above +3.1 dB SACD for class A. A converter that distorts only at other tones or levels can read well in the headline.
 - **Ultrasonic content** is not scored by SINAD, which integrates 20 Hz to 20 kHz with a brick wall. A decoder that passes all the shaped noise reads well in band.
 - **Repeatability.** Every figure is one run: one dither seed, one tone phase, one record. How far the signal alone moves it is [below](#the-chance-part-of-a-single-run).
@@ -79,7 +79,7 @@ A converter that writes integer PCM adds rounding noise whatever its decoder doe
 
 The AES17-2020 clauses below were checked against the standard itself.
 
-| Item | AES17-2020 | dsd-measure |
+| Item | AES17-2020 | audioproof |
 |---|---|---|
 | Band edge and the dBFS reference (a sine whose peak is full scale) | 20 kHz; 0 dBFS is a full-scale sine | the same |
 | Test tone | 997 Hz | 1 kHz, adjusted to a whole number of cycles in the record |
