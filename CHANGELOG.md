@@ -11,6 +11,10 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - `stimuli` makes the test signals of the quick profile again and compares their SHA-256 with the published list. The 40 PCM files are byte for byte those of 0.1.4; the 40 DSD files have a new list, because the Rust version's modulator writes other bits.
 - `matrix` measures a decoder with test signals from SoX-DSD and a plain 5th-order loop as well as the built-in modulator, and a modulator through SoX-DSD and ffmpeg as well as the built-in decoder. A tool that is not installed is named, and the run is incomplete, with status 1; `--without` leaves its rows out.
 
+### Changed
+
+- The error for a tone at a wrong level says what `gain_db` is for: a converter that lowers the level on purpose, such as dsd-upsample, needs it in the suite file.
+
 ## 0.2.0 - 2026-12-24
 
 The first release of the Rust version, and the first one called audioproof. It has programs for Linux (x86-64 and ARM) and Windows.

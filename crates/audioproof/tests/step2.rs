@@ -199,7 +199,7 @@ fn silence_has_no_dynamic_range() {
     assert!(r["not_run"]["levels"]
         .as_str()
         .unwrap()
-        .contains("not in the output"));
+        .contains("not in the output at its level"));
     // a converter that mutes quiet parts loses the tone as well; at 44.1 kHz no DSD noise is left that would keep it open
     let gated = Shaped {
         inner: ReferenceDevice::new_class_a(2_822_400, 44_100),
