@@ -7,7 +7,8 @@ Which check runs where, and what it proves.
 | Check | When | What it does |
 |---|---|---|
 | `rust-lint` | pull request, main | public-text audit (the published files also against the names only the public repository's list has), `cargo fmt`, `clippy` and `cargo doc` without warnings, `cargo deny` (licences, advisories, sources, duplicate versions) for the workspace and for `examples/flac-decoder` |
-| `rust-test` | pull request, main | the library without the command line, then every test in a release build: known answers, the comparison with the recorded reference results, peak memory, program size and number of crates, hostile files, cancelling; then the [`audio-verify` action](audio-verify/action.md) on a Rust FLAC decoder, and on a command that has to fail |
+| `rust-test` | pull request, main | the library without the command line, then every test in a release build: known answers, the comparison with the recorded reference results, peak memory, program size and number of crates, hostile files, cancelling |
+| `rust-checked` | pull request, main | the tests of the library's rules and of the command line in a build with overflow checks; then the [`audio-verify` action](audio-verify/action.md) on a Rust FLAC decoder, and on a command that has to fail |
 | `rust-fuzz` | pull request that changes a file reader; weekly | 60 seconds of fuzzing for each reader, and 10 minutes for each once a week. It does not block the merge; read a red run before merging |
 | `workflows` | pull request, main | security audit of the GitHub workflows |
 | `docs` | pull request, main | page layout, links, facts and marked command blocks |
@@ -18,7 +19,7 @@ Which check runs where, and what it proves.
 
 The tests of peak memory and of the number of threads read `/proc`, so they run on Linux only.
 
-`fast-ok` is green only when `rust-lint`, `rust-test`, `workflows` and `docs` are. A new check goes into that list.
+`fast-ok` is green only when `rust-lint`, `rust-test`, `rust-checked`, `workflows` and `docs` are. A new check goes into that list.
 
 No check runs Python code of this product. The recorded reference results come from the last Python version; the scripts that made them are in the history of this repository, at commit `9bf11baa8789`.
 
