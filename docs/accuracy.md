@@ -276,7 +276,16 @@ The bits lie at every possible distance from the output samples, so the response
 
 The error the measurement states is within 5 % of the real one in these three cases. Ringing, corners and group delay of a known filter come out right from a 24-bit output ([tests](../crates/audioproof/tests/onebit.rs)).
 
-**Compared with a second program:** the converter of sacdfs 0.9.0 at 88.2 kHz was measured with a program that somebody else wrote for the same idea. Ringing at -60, -80 and -100 dB: 26.2, 35.1 and 42.1 output samples there, 26.16, 35.09 and 42.13 here. Corners at -0.1, -3 and -60 dB: 40843, 42648 and 46494 Hz there, 40843, 42649 and 46496 Hz here.
+**Compared with a second program** that somebody else wrote for the same idea, both at 88.2 kHz with 24 bits:
+
+| Converter | Figure | Second program | audioproof |
+|---|---|---:|---:|
+| sacdfs 0.9.0 | ringing at -60, -80, -100 dB, in output samples | 26.2, 35.1, 42.1 | 26.16, 35.09, 42.13 |
+| | corners at -0.1, -3, -60 dB, in Hz | 40843, 42648, 46494 | 40843, 42649, 46496 |
+| ffmpeg 9.0.2 | ringing at -60, -80, -100 dB, in output samples | 12.9, 15.2, 16.3 | 12.97, 15.22, 16.34 |
+| | corners at -0.1, -3, -60 dB, in Hz | 37242, 41355, 49611 | 37242, 41355, 49613 |
+
+Group delay is given against the peak of the response, and the peak lies on the grid of the DSD rate. When the true middle is between two points, all values are off by the same amount, up to half a step: 0.18 microseconds at DSD64. Only the difference between two frequencies says something about the converter.
 
 **Up to version 0.3.0** these figures were read through the noise. The ringing of that converter read 390 samples on average, with a standard deviation of 988 over 12 test signals.
 

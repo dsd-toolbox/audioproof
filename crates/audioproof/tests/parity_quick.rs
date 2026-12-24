@@ -79,6 +79,11 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     ),
     ("A", "/filter_summary/", "as above"),
     ("A", "/group_delay_us/", "as above"),
+    (
+        "C",
+        "/group_delay_us/",
+        "null since version 5: the recorded 57, 67 and -27 us are the noise of the stream, and are marked as not measurable",
+    ),
     ("BC", "/filter_summary/measurable", "newer than the recorded runs"),
     ("ABC", "/level/", "the level itself, stated since then"),
     (
