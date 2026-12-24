@@ -1,8 +1,8 @@
 //! The audio-verify command: a right decoder passes, a wrong one and a crashing one are caught. The program's own reference
 //! reader (`flac-decode`) is the right decoder; a shell line around it makes the wrong ones.
 
-use dsd_measure::control::NoControl;
-use dsd_measure::verify::{self, VerifyOptions};
+use audioproof::control::NoControl;
+use audioproof::verify::{self, VerifyOptions};
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
@@ -102,8 +102,8 @@ fn the_files_of_a_folder_are_checked_too() {
 #[cfg(unix)]
 mod faults {
     use super::*;
-    use dsd_measure::control::Flag;
-    use dsd_measure::Error;
+    use audioproof::control::Flag;
+    use audioproof::Error;
 
     fn wrong(line: &str) -> (Option<i32>, serde_json::Value) {
         let d = tempfile::tempdir().unwrap();
