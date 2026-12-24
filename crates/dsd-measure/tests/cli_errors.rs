@@ -508,7 +508,7 @@ fn a_rate_of_zero_is_refused_not_divided_by() {
 fn the_null_gate_fails_a_louder_file() {
     use dsd_measure::wav::{write_wav, Subtype};
     let dir = tempfile::tempdir().unwrap();
-    let x: Vec<f64> = (0..4 * 44_100)
+    let x: Vec<f64> = (0..10 * 44_100)
         .map(|k| 0.3 * (k as f64 * 0.1).sin() + 0.1 * (k as f64 * 0.7).sin())
         .collect();
     let (a, b) = (dir.path().join("a.wav"), dir.path().join("b.wav"));
@@ -530,4 +530,33 @@ fn the_null_gate_fails_a_louder_file() {
         Some(0)
     );
     assert_eq!(run(&["null", a, b, "--max-gain-db", "0.1"]).0, Some(2));
+    // a limit that is not a number would never be exceeded
+    for option in [
+        "--max-gain-db",
+        "--max-offset-us",
+        "--min-depth-db",
+        "--max-length-ms",
+    ] {
+        let (code, err) = run(&["null", a, b, "--gate", option, "nan"]);
+        assert!(
+            code == Some(1) && err.contains("is no limit"),
+            "{option}: {code:?} {err}"
+        );
+    }
+    // half of the file is lost: the rest is the same, the output is not
+    let half = dir.path().join("half.wav");
+    write_wav(
+        &half,
+        &[x[..x.len() / 2].to_vec()],
+        44_100,
+        Subtype::Float64,
+    )
+    .unwrap();
+    let half = half.to_str().unwrap();
+    let args = ["null", a, half, "--max-delay", "0.05", "--gate"];
+    let (code, err) = run(&args);
+    assert!(
+        code == Some(1) && err.contains("lengths differ"),
+        "{code:?} {err}"
+    );
 }

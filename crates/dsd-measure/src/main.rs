@@ -173,6 +173,7 @@ fn cli_base() -> Command {
                 .arg(Arg::new("max-gain-db").long("max-gain-db").requires("gate").value_parser(clap::value_parser!(f64)).help("With --gate: largest gain between the two [default: 0.000001]"))
                 .arg(Arg::new("max-offset-us").long("max-offset-us").requires("gate").value_parser(clap::value_parser!(f64)).help("With --gate: largest delay between the two in microseconds [default: 0.001]"))
                 .arg(Arg::new("min-depth-db").long("min-depth-db").requires("gate").value_parser(clap::value_parser!(f64)).help("With --gate: smallest null depth in the audio band [default: 100]"))
+                .arg(Arg::new("max-length-ms").long("max-length-ms").requires("gate").value_parser(clap::value_parser!(f64)).help("With --gate: largest difference in length in milliseconds [default: 0]"))
                 .arg(Arg::new("allow-inverted").long("allow-inverted").requires("gate").action(ArgAction::SetTrue).help("With --gate: inverted polarity passes"))
                 .arg(Arg::new("diff-wav").long("diff-wav"))
                 .arg(Arg::new("diff-gain-db").long("diff-gain-db").value_parser(clap::value_parser!(f64)).default_value("0"))
@@ -1114,6 +1115,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 gain_db: limit("max-gain-db", strict.gain_db),
                 delay_us: limit("max-offset-us", strict.delay_us),
                 depth_db: limit("min-depth-db", strict.depth_db),
+                length_ms: limit("max-length-ms", strict.length_ms),
                 inverted: s.get_flag("allow-inverted"),
             });
             let opts = nulltest::NullOptions {

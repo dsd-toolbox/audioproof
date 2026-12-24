@@ -241,7 +241,7 @@ pub fn format_table(rows: &[Value], old_name: &str, new_name: &str) -> String {
     let ok = passed(rows);
     lines.push(String::new());
     lines.push(if ok {
-        "PASS: every figure was measured, and none is worse beyond repeatability".into()
+        "PASS: no figure is worse beyond repeatability, and none is missing without a reason".into()
     } else {
         "FAIL: a figure is worse beyond repeatability, or was not measured on both sides".into()
     });

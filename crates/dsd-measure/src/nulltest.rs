@@ -64,6 +64,25 @@ pub struct NullLimits {
     pub inverted: bool,
     /// Smallest null depth in the audio band, in dB.
     pub depth_db: f64,
+    /// Largest difference in length, in milliseconds. Only the shorter length is compared.
+    pub length_ms: f64,
+}
+
+impl NullLimits {
+    /// A limit that is not a number would never be exceeded, and a negative one always.
+    fn check(&self) -> Result<()> {
+        for (what, v, least) in [
+            ("gain", self.gain_db, 0.0),
+            ("delay", self.delay_us, 0.0),
+            ("length difference", self.length_ms, 0.0),
+            ("null depth", self.depth_db, f64::NEG_INFINITY),
+        ] {
+            if v.is_nan() || v < least {
+                return Err(Error::Invalid(format!("{v} is no limit for the {what}")));
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Default for NullLimits {
@@ -73,6 +92,7 @@ impl Default for NullLimits {
             delay_us: 0.001,
             inverted: false,
             depth_db: 100.0,
+            length_ms: 0.0,
         }
     }
 }
@@ -81,8 +101,17 @@ impl Default for NullLimits {
 const SAME_GAIN_DB: f64 = 1e-6;
 
 /// Hold a result of [`compare`] against limits: every limit that is exceeded, in words, and `pass`.
-pub fn judge(channels: &[Value], trust: &Value, lim: &NullLimits) -> Value {
+pub fn judge(channels: &[Value], trust: &Value, length_ms: f64, lim: &NullLimits) -> Result<Value> {
+    lim.check()?;
+    // a figure that is missing exceeds its limit: nothing measured is never a pass
+    let over = |v: f64, most: f64| v.is_nan() || most.is_nan() || v > most;
     let mut exceeded = vec![];
+    if over(length_ms.abs(), lim.length_ms) {
+        exceeded.push(format!(
+            "the lengths differ by {length_ms:.3} ms, at most {} ms",
+            lim.length_ms
+        ));
+    }
     if trust["untrustworthy"] != false {
         exceeded.push("the alignment cannot be trusted".to_string());
     }
@@ -90,8 +119,6 @@ pub fn judge(channels: &[Value], trust: &Value, lim: &NullLimits) -> Value {
         let n = &c["channel"];
         let of = |k: &str| c[k].as_f64().unwrap_or(f64::NAN);
         let (gain, delay, depth) = (of("gain_db"), of("delay_us"), of("null_depth_db"));
-        // a figure that is missing exceeds its limit: nothing measured is never a pass
-        let over = |v: f64, most: f64| v.is_nan() || v > most;
         if over(gain.abs(), lim.gain_db) {
             exceeded.push(format!(
                 "channel {n}: gain {gain:.6} dB, at most {} dB",
@@ -114,8 +141,10 @@ pub fn judge(channels: &[Value], trust: &Value, lim: &NullLimits) -> Value {
             ));
         }
     }
-    json!({"max_gain_db": lim.gain_db, "max_delay_us": lim.delay_us, "inverted_allowed": lim.inverted, "min_depth_db": lim.depth_db,
-        "pass": exceeded.is_empty(), "exceeded": exceeded})
+    Ok(
+        json!({"max_gain_db": lim.gain_db, "max_delay_us": lim.delay_us, "inverted_allowed": lim.inverted, "min_depth_db": lim.depth_db, "max_length_ms": lim.length_ms,
+        "pass": exceeded.is_empty(), "exceeded": exceeded}),
+    )
 }
 
 impl Default for NullOptions {
@@ -903,14 +932,26 @@ pub fn compare(
         "min_correlation": low,
         "min_correlation_limit": MIN_CORRELATION,
     });
-    let v = verdict(&out_ch, &trust);
-    let limits = opts.limits.as_ref().map(|l| judge(&out_ch, &trust, l));
+    let mut v = verdict(&out_ch, &trust);
+    let length_ms = (b.length() as f64 - a.length() as f64) / fcf * 1000.0;
+    if length_ms.abs() > 1.0 {
+        v["details"].as_array_mut().unwrap().push(json!(format!(
+            "Device B wrote {:.1} ms {} than device A; only the shorter length was compared.",
+            length_ms.abs(),
+            if length_ms > 0.0 { "more" } else { "less" }
+        )));
+    }
+    let limits = match &opts.limits {
+        Some(l) => Some(judge(&out_ch, &trust, length_ms, l)?),
+        None => None,
+    };
     let mut res = json!({
         "common_rate": fc,
         "trust": trust,
         "verdict": v,
         "null_band_hz": [BAND_LO_HZ, band_hi],
         "samples": total,
+        "lengths": [a.length(), b.length()],
         "seconds": total as f64 / fcf,
         "range_s": [n0 as f64 / fcf, n1 as f64 / fcf],
         "analysis_band_hz": fmax,
