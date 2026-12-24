@@ -2,7 +2,7 @@
 
 # Accuracy
 
-How the numbers of audioproof are checked, how well they agree with signals whose answer is known, with a second analyser written separately and with other tools, and where they are known to stop being exact. Everything here can be re-run: `scripts/validate.sh` makes every table on this page.
+How the numbers of audioproof are checked, how well they agree with signals whose answer is known, with a second analyser written separately and with other tools, and where they are known to stop being exact. The tables were made with `scripts/validate.sh` of the Python version. That script is not in the Rust version; it is in the history, at the commit named below.
 
 > The figures, commands and file names on this page belong to the Python version 0.1.x, which was the reference for the Rust version. The Rust version is held against its recorded results ([tests](../crates/audioproof/tests/parity_quick.rs)). The files it names are in the history of this repository, at commit `9bf11baa8789`.
 

@@ -1203,6 +1203,11 @@ fn turning_the_level_down_improves_no_figure() {
                 r["metrics"]["level"]["measured_db"],
                 r["metrics"]["level"]["deviation_db"]
             );
+            // only a decoder writes words
+            assert_eq!(
+                r["plots"]["noise"]["ref_24bit_tpdf"].is_f64(),
+                class == DeviceClass::A
+            );
             let mut n = vec![];
             for part in ["metrics", "plots"] {
                 numbers(&r[part], part, &mut n);

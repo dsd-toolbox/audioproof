@@ -6,7 +6,7 @@ audioproof reads audio files that tools and devices produce and runs commands yo
 
 | Version | Security fixes |
 |---|---|
-| the newest 0.2.x release (Rust) | Yes |
+| the newest release (Rust, 0.2.1 or later) | Yes |
 | the `main` branch (Rust) | Yes |
 | 0.1.0 to 0.1.4 (Python) | No, no longer maintained |
 

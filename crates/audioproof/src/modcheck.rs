@@ -991,6 +991,7 @@ fn analyse_tag(
             let y = win(LEAD_S, 0)?;
             for (name, hi) in [("20k", 20000.0), ("50k", 50000.0), ("100k", 100000.0)] {
                 f_map.insert(
+                    // a level that is off lowers the range here as well as failing its own limit: the strict side
                     format!("dr_{name}_db"),
                     an::dynamic_range(&y, fsf, f0, NFFT, (20.0, hi))["dr_db"].clone(),
                 );

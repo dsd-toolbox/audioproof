@@ -1340,7 +1340,7 @@ impl Ctx<'_, '_> {
             .collect();
         let (fl, pl) = thin_log(&fr[1..], &pd_db, 48.0, 10.0);
         // the noise of the 24-bit words a decoder writes, at the level of the input like the rest; DSD has no words
-        let ref24 = if a_mode {
+        let ref24 = if self.dev.klass() == DeviceClass::A {
             let written = self.ch.level()? - self.dev.gain_db();
             Some(an::db(2f64.powi(-46) / 4.0 / (fsf / 2.0)) + an::SINE_REF_DB - written)
         } else {
