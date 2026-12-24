@@ -575,7 +575,8 @@ impl<'a> Chain<'a> {
                         .saturating_sub(if k == usize::MAX {
                             hi
                         } else {
-                            (k as f64 * sc) as usize
+                            // up, as the number that is needed is rounded: at 48 kHz it does not divide evenly
+                            (k as f64 * sc).ceil() as usize
                         })
                         .max(lo);
                     y[keep_from..hi].to_vec()
@@ -2268,6 +2269,16 @@ pub fn measure_device_jobs(
                     "no test has the name {n}"
                 )),
                 STEPS.join(", ")
+            )));
+        }
+    }
+    let rates = [Some(dev.dsd_rate()), dev.target_rate()]
+        .into_iter()
+        .flatten();
+    for r in rates.chain(dev.extra_rates().iter().copied()) {
+        if r % 44_100 != 0 {
+            return Err(Error::Invalid(format!(
+                "a DSD rate of {r} Hz: only multiples of 44.1 kHz can be measured here (modcheck judges modulators at 512x48 and 1024x48)"
             )));
         }
     }

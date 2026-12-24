@@ -38,6 +38,8 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - **A silent device** recovered from an overload "in 0 ms". Without the test impulse in the output the delay is not read, and the tests that need it have failed.
 - `measure`, `quick` and `run` end with status 1 when a test named with `--only` could not be measured, and when nothing was measured. `results.json` names the tests that do not exist for the device in `not_applicable`.
 - A converter is stopped after an hour, or after `--timeout` seconds, and has nothing to read on its standard input. One that hung blocked for ever.
+- **A DSD64 decoder with 48, 96 or 192 kHz output** crashed the program in the level test. It is measured now; the multitone and the impulse need an output rate on the 44.1 kHz grid, and the result says so.
+- `measure`, `quick` and `run` refuse a DSD rate of the 48 kHz family at the start. Some tests failed one by one there, and one crashed. `modcheck` judges modulators at 512x48 and 1024x48.
 - A plot says how many points lie outside its axes, and no longer leaves out the last few points of a spectrum.
 - A converter that writes far less sound than it got is a failed test with a sentence that says how much is missing. It crashed the program, and every other result of the run was lost.
 - `null` does not trust an alignment when the delay moves by more than half a sample along the track, for example after a lost sample. Its lowest band begins at 20 Hz, as stated, not at 17.5 Hz. In the library, a sample that is not a number is an error; it could read as silence.

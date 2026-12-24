@@ -69,7 +69,14 @@ fn bad_converter() {
     let Some(mut x) = spoil(kind, x, fs) else {
         return;
     };
-    if output.extension().is_some_and(|e| e == "wav") {
+    if kind == "at48" {
+        // no fault: a decoder with 48 kHz output
+        let y: Vec<_> = x
+            .iter()
+            .map(|c| dsd_measure::decode::to_rate(c, fs, 48_000, 20_000.0).unwrap())
+            .collect();
+        write_wav(output, &y, 48_000, Subtype::Float64).unwrap();
+    } else if output.extension().is_some_and(|e| e == "wav") {
         // for PCM the wrong rate is a wrong header
         let fs = if kind == "wrongrate" { fs / 2 } else { fs };
         write_wav(output, &x, fs, Subtype::Float64).unwrap();
@@ -258,6 +265,38 @@ fn modcheck() {
         ];
         words(&a)
     });
+}
+
+/// The multitone cannot be measured at 48 kHz. Asked for by name, that is status 1, also when another test of the list did run;
+/// in a whole profile it is named in the result and no fault.
+#[test]
+fn a_test_asked_for_by_name_has_to_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("r.json");
+    let measure = |more: &[&str]| {
+        let cmd = converter("at48", "0");
+        let args = [
+            "measure",
+            "--device",
+            &cmd,
+            "--class",
+            "A",
+            "--profile",
+            "tiny",
+            "--out",
+            out.to_str().unwrap(),
+        ];
+        run(&[words(&args), words(more)].concat())
+    };
+    let (code, err) = measure(&["--only", "levels,multitone"]);
+    assert!(
+        code == Some(1) && err.contains("not on the 44.1 kHz grid"),
+        "{code:?} {err}"
+    );
+    let (code, err) = measure(&["--only", "levels"]);
+    assert_eq!(code, Some(0), "{err}");
+    let (code, err) = measure(&[]);
+    assert_eq!(code, Some(0), "{err}");
 }
 
 /// Half the level on purpose is no fault, when the command line says so.
