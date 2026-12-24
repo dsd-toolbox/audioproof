@@ -13,7 +13,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Changed
 
-- The error for a tone at a wrong level says what `gain_db` is for: a converter that lowers the level on purpose, such as dsd-upsample, needs it in the suite file.
+- The error for a tone at a wrong level says what `gain_db` is for: a converter that lowers the level on purpose needs it in the suite file.
 
 ## 0.2.0 - 2026-12-24
 
