@@ -79,6 +79,17 @@ fn cli() -> Command {
     ] {
         c = c.mut_subcommand(name, |s| s.arg(progress_json_arg()));
     }
+    for name in ["measure", "quick", "run", "null", "modcheck"] {
+        c = c.mut_subcommand(name, |s| {
+            s.arg(
+                Arg::new("command-timeout")
+                    .long("timeout")
+                    .value_name("SECONDS")
+                    .value_parser(clap::value_parser!(u64).range(1..))
+                    .help("Longest time a converter may take for one file [default: 3600]"),
+            )
+        });
+    }
     with_checks(c)
 }
 
@@ -195,6 +206,7 @@ fn cli_base() -> Command {
                 .arg(Arg::new("reference").long("reference").action(ArgAction::SetTrue))
                 .arg(Arg::new("source").long("source").value_parser(["pcm", "dsd64"]).default_value("pcm").help("What {input} is: a WAV file, or a DSD64 file made by the reference modulator"))
                 .arg(Arg::new("rates").long("rates").num_args(1..).default_values(["512", "1024"]))
+                .arg(Arg::new("gain-db").long("gain-db").value_parser(clap::value_parser!(f64)).allow_hyphen_values(true).default_value("0").help("Level the converter takes away on purpose, to be added again: 6.0206 for one that writes half the level"))
                 .arg(Arg::new("form").long("form").value_parser(["gate", "full"]).default_value("gate"))
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
                 .arg(Arg::new("out").short('o').long("out").default_value("modcheck")),
@@ -354,9 +366,41 @@ fn given(m: &clap::ArgMatches, id: &str) -> bool {
     m.value_source(id) == Some(clap::parser::ValueSource::CommandLine)
 }
 
-/// The exit status of a run: 1 when a test failed, for example because the converter did not start.
-fn run_status(v: &Value) -> ExitCode {
-    ExitCode::from(v["errors"].as_array().is_some_and(|e| !e.is_empty()) as u8)
+/// The exit status of a run: 1 when a test failed, for example because the converter did not start; when tests were asked for by name
+/// and one of them could not be measured; and when nothing was measured at all.
+fn run_status(name: &str, v: &Value, asked: bool) -> ExitCode {
+    let list = |k: &str| -> Vec<&str> {
+        v[k].as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect()
+    };
+    let (errors, not_for, tests) = (list("errors"), list("not_applicable"), list_of_tests(v));
+    let mut bad = false;
+    for (test, why) in v["not_run"].as_object().into_iter().flatten() {
+        let failed = errors.contains(&test.as_str());
+        let missed = asked && !not_for.contains(&test.as_str());
+        bad |= failed || missed;
+        if failed || asked {
+            eprintln!("{name}: {test}: {}", why.as_str().unwrap_or("not run"));
+        }
+    }
+    bad |= !errors.is_empty();
+    if tests.iter().all(|t| v["not_run"].get(t).is_some()) {
+        eprintln!("{name}: nothing was measured");
+        bad = true;
+    }
+    ExitCode::from(bad as u8)
+}
+
+fn list_of_tests(v: &Value) -> Vec<&str> {
+    v["run"]["tests"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect()
 }
 
 /// Options of `measure` and `quick` that would have no effect on this device are refused.
@@ -864,7 +908,7 @@ fn cmd_run(
             &ctl,
         )?;
         end_progress();
-        if res["errors"].as_array().is_some_and(|e| !e.is_empty()) {
+        if run_status(name, &res, only.is_some()) != ExitCode::SUCCESS {
             had_error = true;
         }
         if let Some(v) = version {
@@ -886,6 +930,12 @@ fn cmd_run(
 }
 
 fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
+    if let Some(Ok(Some(t))) = m
+        .subcommand()
+        .map(|(_, s)| s.try_get_one::<u64>("command-timeout"))
+    {
+        dsd_measure::device::set_command_timeout(std::time::Duration::from_secs(*t));
+    }
     match m.subcommand() {
         Some(("versions", _)) => {
             println!("dsd-measure {} (Rust)", env!("CARGO_PKG_VERSION"));
@@ -1061,7 +1111,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 let written = plots::render_all(&v, Path::new(dir))?;
                 eprintln!("wrote {} plot(s) to {dir}", written.len());
             }
-            Ok(run_status(&v))
+            Ok(run_status(spec, &v, only.is_some()))
         }
         Some(("quick", s)) => {
             let conv = s.get_one::<String>("converter").unwrap();
@@ -1099,7 +1149,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             std::fs::write(&res_path, serde_json::to_string_pretty(&v).unwrap() + "\n")?;
             let written = plots::render_all(&v, &out_dir.join("plots"))?;
             println!("wrote {} ({} plot(s))", res_path.display(), written.len());
-            Ok(run_status(&v))
+            Ok(run_status(conv, &v, false))
         }
         Some(("run", s)) => cmd_run(
             Path::new(s.get_one::<String>("suite").unwrap()),
@@ -1272,6 +1322,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 rates,
                 form: s.get_one::<String>("form").unwrap().clone(),
                 in_rate: *s.get_one::<u32>("in-rate").unwrap(),
+                gain_db: *s.get_one::<f64>("gain-db").unwrap(),
                 out_dir: Some(PathBuf::from(s.get_one::<String>("out").unwrap())),
             };
             let ctl = progress_flag();

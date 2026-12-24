@@ -184,7 +184,7 @@ fn unreadable_input_is_an_error_not_a_panic() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// Run a suite of reference devices with these names; `rate_null` is for class C alone, so nothing is measured.
+/// Run a suite of reference devices with these names, with the shortest test there is.
 fn run_suite(dir: &Path, names: &[&str]) -> (Option<i32>, String) {
     let suite = dir.join("suite.toml");
     let text: String = names
@@ -194,7 +194,16 @@ fn run_suite(dir: &Path, names: &[&str]) -> (Option<i32>, String) {
     std::fs::write(&suite, text).unwrap();
     let (suite, out) = (suite.to_str().unwrap(), dir.join("out"));
     let out = out.to_str().unwrap();
-    run(&["run", suite, "--only", "rate_null", "--out", out])
+    run(&[
+        "run",
+        suite,
+        "--profile",
+        "tiny",
+        "--only",
+        "polarity",
+        "--out",
+        out,
+    ])
 }
 
 fn entries(dir: &Path) -> Vec<String> {
@@ -258,8 +267,10 @@ fn nothing_in_a_suite_is_ignored() {
         let args = [
             "run",
             file.to_str().unwrap(),
+            "--profile",
+            "tiny",
             "--only",
-            "rate_null",
+            "polarity",
             "--out",
             out.to_str().unwrap(),
         ];
@@ -352,7 +363,7 @@ fn a_version_command_that_fails_stops_the_run_first() {
     let dir = tempfile::tempdir().unwrap();
     let (file, out) = (dir.path().join("suite.toml"), dir.path().join("out"));
     let text = format!(
-        "[[device]]\nname = 'a'\n[[device]]\nname = 'b'\ncommand = 'conv {{input}} {{output}}'\nversion = \"'{BIN}' no-such-command\"\n"
+        "[[device]]\nname = 'a'\n[[device]]\nname = 'b'\ncommand = 'conv {{input}} {{output}}'\nversion = '''\"{BIN}\" no-such-command'''\n"
     );
     std::fs::write(&file, text).unwrap();
     let args = [
@@ -379,7 +390,7 @@ fn gain_and_version_of_a_suite_have_an_effect() {
     let level = |gain: &str| {
         let out = dir.path().join(format!("out{}", gain.len()));
         let text = format!(
-            "[suite]\nprofile = 'tiny'\n[[device]]\nname = 'x'\nclass = 'B'\ncommand = \"'{BIN}' modulate {{input}} {{output}} {{rate}}\"\nversion = \"'{BIN}' --version\"\n{gain}"
+            "[suite]\nprofile = 'tiny'\n[[device]]\nname = 'x'\nclass = 'B'\ncommand = '''\"{BIN}\" modulate {{input}} {{output}} {{rate}}'''\nversion = '''\"{BIN}\" --version'''\n{gain}"
         );
         std::fs::write(&file, text).unwrap();
         let (code, err) = run(&[
@@ -602,3 +613,39 @@ fn a_converter_that_writes_too_little_is_a_failed_test_not_a_crash() {
         );
     }
 }
+
+/// Asked for by name and not measured is no success; a test that does not exist for the device is named and does no harm.
+#[test]
+fn a_test_that_was_asked_for_and_could_not_run_is_status_1() {
+    let measure = |class: &str, only: &str| {
+        let args = [
+            "measure",
+            "--device",
+            "reference",
+            "--class",
+            class,
+            "--profile",
+            "tiny",
+            "--only",
+            only,
+            "--out",
+            NULL,
+        ];
+        run(&args)
+    };
+    let (code, err) = measure("A", "rate_null");
+    assert!(
+        code == Some(1) && err.contains("nothing was measured"),
+        "{code:?} {err}"
+    );
+    let (code, err) = measure("B", "polarity,alias_tones");
+    assert!(
+        code == Some(0) && err.contains("alias_tones: class A only"),
+        "{code:?} {err}"
+    );
+}
+
+#[cfg(windows)]
+const NULL: &str = "NUL";
+#[cfg(not(windows))]
+const NULL: &str = "/dev/null";

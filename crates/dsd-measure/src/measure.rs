@@ -130,6 +130,9 @@ pub fn profile_tests(profile: &str) -> Option<Vec<&'static str>> {
 }
 
 enum Skip {
+    /// The test does not exist for this device: another class, an output rate it cannot be made for, or nothing asked.
+    NotFor(String),
+    /// The test exists, and this device's output could not be measured with it.
     NotRun(String),
     Fail(Error),
 }
@@ -236,15 +239,15 @@ fn spectrum_arrays(
     }
     if fl.len() > 2000 {
         let k = fl.len().div_ceil(2000);
-        let cut = fl.len() / k * k;
-        let mut f2 = Vec::with_capacity(cut / k);
-        let mut p2 = Vec::with_capacity(cut / k);
-        for chunk in 0..(cut / k) {
-            let a = chunk * k;
-            let b = a + k;
-            f2.push(fl[a..b].iter().sum::<f64>() / k as f64);
-            p2.push(pl[a..b].iter().copied().fold(f64::NEG_INFINITY, f64::max));
-        }
+        // the last group may be smaller; it is drawn as well
+        let f2: Vec<f64> = fl
+            .chunks(k)
+            .map(|c| c.iter().sum::<f64>() / c.len() as f64)
+            .collect();
+        let p2: Vec<f64> = pl
+            .chunks(k)
+            .map(|c| c.iter().copied().fold(f64::NEG_INFINITY, f64::max))
+            .collect();
         return json!({"f": f2, "db": p2});
     }
     json!({"f": fl, "db": pl})
@@ -512,14 +515,9 @@ impl<'a> Chain<'a> {
             return Ok((y, fs));
         }
         let out = self.dev.dsd_to_dsd(dsd, tag, &mut self.work, self.ctl)?;
-        let g = 10f64.powf(self.dev.gain_db() / 20.0);
         let mut ys = Vec::with_capacity(out.channels());
         for c in 0..out.channels() {
-            let mut y = out.decode(c, decode_rate, passband, self.ctl)?;
-            if g != 1.0 {
-                y.iter_mut().for_each(|v| *v *= g);
-            }
-            ys.push(y);
+            ys.push(out.decode(c, decode_rate, passband, self.ctl)?);
         }
         Ok((ys, decode_rate))
     }
@@ -547,12 +545,9 @@ impl<'a> Chain<'a> {
                 let out =
                     self.dev
                         .pcm_to_dsd_at(self.dsd_rate, x, r, tag, &mut self.work, self.ctl)?;
-                let g = 10f64.powf(self.dev.gain_db() / 20.0);
                 let mut ys = vec![];
                 for c in 0..out.channels() {
-                    let mut y = out.decode(c, decode_rate, passband, self.ctl)?;
-                    y.iter_mut().for_each(|v| *v *= g);
-                    ys.push(y);
+                    ys.push(out.decode(c, decode_rate, passband, self.ctl)?);
                 }
                 Ok((ys, decode_rate, out))
             }
@@ -591,10 +586,7 @@ impl<'a> Chain<'a> {
         let out =
             self.dev
                 .pcm_to_dsd(&[x.to_vec()], self.in_rate, tag, &mut self.work, self.ctl)?;
-        let g = 10f64.powf(self.dev.gain_db() / 20.0);
-        let mut v = out.decode_segments(0, decode_rate, 20000.0, segs, self.ctl)?;
-        v.iter_mut()
-            .for_each(|y| y.iter_mut().for_each(|s| *s *= g));
+        let v = out.decode_segments(0, decode_rate, 20000.0, segs, self.ctl)?;
         Ok((v, decode_rate))
     }
 
@@ -623,6 +615,16 @@ impl<'a> Chain<'a> {
         let (y, fs, _) = self.run1(&x, "latency", None, REF_FS as u32)?;
         let k0 = (0.1 * fs as f64) as usize;
         let (best, _) = impulse_peak(&y, fs, k0)?;
+        // the highest value of noise is some five times its rms; one impulse in dithered silence is hundreds of times higher
+        let (audio, m) = audio_band(&y, fs)?;
+        let audio = &audio[(k0 / m).min(audio.len())..];
+        let rms = (audio.iter().map(|v| v * v).sum::<f64>() / audio.len().max(1) as f64).sqrt();
+        let top = audio.iter().fold(0.0f64, |t, v| t.max(v.abs()));
+        if top.is_nan() || top <= 20.0 * rms {
+            return Err(Error::Invalid(
+                "the test impulse is not in the output: the delay cannot be read".into(),
+            ));
+        }
         let l = best as f64 / fs as f64 - at as f64 / ir as f64;
         *known = Some(l);
         Ok(l)
@@ -1452,7 +1454,7 @@ impl Ctx<'_, '_> {
     /// stretch are decoded. Nothing of the hold is kept in memory.
     fn stability(&mut self) -> T {
         if self.is_a() {
-            return Err(Skip::NotRun("class B only".into()));
+            return Err(Skip::NotFor("class B only".into()));
         }
         let ir = self.in_rate;
         let hold = (self.prof.hold_s * ir as f64) as usize;
@@ -1619,7 +1621,7 @@ impl Ctx<'_, '_> {
 
     fn alias_tones(&mut self) -> T {
         if !self.is_a() {
-            return Err(Skip::NotRun("class A only".into()));
+            return Err(Skip::NotFor("class A only".into()));
         }
         let f_tone = cfreq(1000.0);
         let (_, pfs, _) = self.ch.run1(
@@ -1640,7 +1642,7 @@ impl Ctx<'_, '_> {
                 "output_rate": out_rate,
                 "reason": format!("at {} kHz output no test tone above the output's Nyquist frequency fits in the 352.8 kHz test signal", out_rate / 1000.0),
             }));
-            return Err(Skip::NotRun("output rate of 352.8 kHz or more: no test tone above its Nyquist frequency can be made".into()));
+            return Err(Skip::NotFor("output rate of 352.8 kHz or more: no test tone above its Nyquist frequency can be made".into()));
         }
         let fin = if out_rate <= 44100.0 {
             88200u32
@@ -1666,7 +1668,7 @@ impl Ctx<'_, '_> {
                 "stopband_status".into(),
                 json!({"measurable": false, "output_rate": out_rate, "reason": why}),
             );
-            return Err(Skip::NotRun(why));
+            return Err(Skip::NotFor(why));
         }
         let ref_rms = ref_dbfs() - 3.0103;
         let mut rows = Vec::new();
@@ -1720,8 +1722,7 @@ impl Ctx<'_, '_> {
 
     fn image_rejection(&mut self, not_run: &mut Map<String, Value>) -> T {
         if self.is_a() {
-            not_run.insert("image_rejection".into(), json!("class B only"));
-            return Ok(());
+            return Err(Skip::NotFor("class B only".into()));
         }
         let ir = self.in_rate as f64;
         if 0.6 * ir >= 0.4 * REF_FS {
@@ -1872,7 +1873,7 @@ impl Ctx<'_, '_> {
 
     fn rate_null(&mut self) -> T {
         if self.dev.klass() != DeviceClass::C {
-            return Err(Skip::NotRun("class C only".into()));
+            return Err(Skip::NotFor("class C only".into()));
         }
         let target_rate = self
             .dev
@@ -1996,12 +1997,12 @@ impl Ctx<'_, '_> {
     fn rate_table(&mut self) -> T {
         let rates: Vec<u32> = self.dev.extra_rates().to_vec();
         if rates.is_empty() {
-            return Err(Skip::NotRun(
+            return Err(Skip::NotFor(
                 "no extra DSD rates requested (suite key rates = [5644800, 11289600])".into(),
             ));
         }
         if self.dev.klass() == DeviceClass::C {
-            return Err(Skip::NotRun("not for class C".into()));
+            return Err(Skip::NotFor("not for class C".into()));
         }
         let base_rate = self.ch.dsd_rate;
         let ir = self.in_rate;
@@ -2144,6 +2145,7 @@ struct Step {
     not_run: Map<String, Value>,
     notes: Vec<String>,
     failed: bool,
+    not_for: bool,
     seconds: f64,
     out_rate: Option<u32>,
 }
@@ -2200,9 +2202,13 @@ fn run_step(
         "rate_table" => ctx.rate_table(),
         _ => Ok(()),
     };
-    let mut failed = false;
+    let (mut failed, mut not_for) = (false, false);
     match r {
         Ok(()) => {}
+        Err(Skip::NotFor(s)) => {
+            not_run.insert(name.to_string(), json!(s));
+            not_for = true;
+        }
         Err(Skip::NotRun(s)) => {
             not_run.insert(name.to_string(), json!(s));
         }
@@ -2222,6 +2228,7 @@ fn run_step(
         not_run,
         notes,
         failed,
+        not_for,
         seconds: round2(t0.elapsed().as_secs_f64() * 10.0) / 10.0,
         out_rate: ch.out_rate,
     })
@@ -2303,7 +2310,7 @@ pub fn measure_device_jobs(
     let (mut plots, mut ntf) = (Map::new(), Map::new());
     let (mut not_run, mut errors, mut timing) = (Map::new(), vec![], Map::new());
     let mut notes: Vec<String> = vec![];
-    let mut out_rate = None;
+    let (mut out_rate, mut not_for) = (None, Vec::<String>::new());
     for (name, r) in list.iter().zip(results.into_inner().unwrap()) {
         let s = r.expect("every test has a result")?;
         out_rate = out_rate.or(s.out_rate);
@@ -2327,19 +2334,33 @@ pub fn measure_device_jobs(
         if s.failed {
             errors.push(name.to_string());
         }
+        if s.not_for {
+            not_for.push(name.to_string());
+        }
         timing.insert(name.to_string(), json!(s.seconds));
     }
     ctl.progress(1.0, "Finished");
     // what the figures were measured with; `gate` compares only results where all of it is the same
     let run = json!({"profile": profile, "in_rate": in_rate, "tests": list, "source_dsd_rate": dev.source_dsd_rate(),
         "output_rate": out_rate});
-    let res = json!({"run": run, "metrics": m, "plots": plots, "not_run": not_run, "errors": errors, "notes": notes, "timing_s": timing, "reference_chain_ntf": ntf});
+    let res = json!({"run": run, "metrics": m, "plots": plots, "not_run": not_run, "not_applicable": not_for, "errors": errors, "notes": notes, "timing_s": timing, "reference_chain_ntf": ntf});
     Ok(finish_result(res, dev))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_plot_keeps_the_top_of_the_spectrum() {
+        // 4999 bins from 1 to 4999 Hz are drawn in groups of three; the last group has one
+        let mut p = vec![1e-20; 5000];
+        p[4999] = 1.0;
+        let v = spectrum_arrays(&p, 10_000.0, 10_000, 1.0, None, an::Win::Bh7);
+        let last = |k: &str| v[k].as_array().unwrap().last().unwrap().as_f64().unwrap();
+        assert_eq!(last("f"), 4999.0);
+        assert!(last("db") > -50.0, "{}", last("db"));
+    }
 
     #[test]
     fn a_loop_that_clipping_keeps_bounded_is_not_stable() {

@@ -129,6 +129,11 @@ fn footer_text() -> String {
     )
 }
 
+thread_local! {
+    /// (points outside the axes, points) of the plot that is being drawn.
+    static OUTSIDE: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+
 fn with_svg<F>(draw: F) -> Result<String>
 where
     F: FnOnce(&DrawingArea<SVGBackend<'_>, plotters::coord::Shift>) -> Result<()>,
@@ -138,7 +143,9 @@ where
         let root = SVGBackend::with_string(&mut svg, (PLOT_WIDTH, PLOT_HEIGHT)).into_drawing_area();
         root.fill(&WHITE).map_err(err)?;
         let (body, foot) = root.split_vertically(PLOT_HEIGHT - 16);
+        OUTSIDE.with(|c| c.set((0, 0)));
         draw(&body)?;
+        let (outside, points) = OUTSIDE.with(std::cell::Cell::get);
         foot.draw_text(
             &footer_text(),
             &("sans-serif", 9)
@@ -147,6 +154,14 @@ where
             (10, 2),
         )
         .map_err(err)?;
+        if outside > 0 {
+            foot.draw_text(
+                &format!("{outside} of {points} points lie outside the axes and are not drawn"),
+                &("sans-serif", 9).into_text_style(&foot).color(&RED),
+                (PLOT_WIDTH as i32 - 330, 2),
+            )
+            .map_err(err)?;
+        }
         root.present().map_err(err)?;
     }
     Ok(svg)
@@ -181,6 +196,15 @@ impl Frame {
         p.0 >= self.x.0 && p.0 <= self.x.1 && p.1 >= self.y.0 && p.1 <= self.y.1
     }
 
+    /// Remember how many points of a series lie outside the axes; `with_svg` writes it under the plot.
+    fn count(&self, pts: &[(f64, f64)]) {
+        let out = pts.iter().filter(|p| !self.contains(**p)).count();
+        OUTSIDE.with(|c| {
+            let (n, of) = c.get();
+            c.set((n + out, of + pts.len()));
+        });
+    }
+
     /// Markers for the points inside the axes.
     fn dots(&self, pts: &[(f64, f64)], size: i32, color: RGBColor) -> Vec<Circle<(f64, f64), i32>> {
         pts.iter()
@@ -191,6 +215,7 @@ impl Frame {
 
     /// The parts of the line through `pts` that lie inside the axes.
     fn line(&self, pts: &[(f64, f64)], style: ShapeStyle) -> Vec<PathElement<(f64, f64)>> {
+        self.count(pts);
         self.cut(pts)
             .into_iter()
             .map(|run| PathElement::new(run, style))

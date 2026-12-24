@@ -314,7 +314,12 @@ fn modcheck_helpers() {
     let mut f = Map::new();
     f.insert("noise_20k_dbfs".into(), json!(-145.0));
     f.insert("stable_peak".into(), json!(true));
-    let rows = modcheck::judge(&f, "gate", None, &modcheck::LIMITS[..1]);
+    let limits: Vec<_> = modcheck::LIMITS
+        .iter()
+        .copied()
+        .filter(|l| l.key == "noise_20k_dbfs")
+        .collect();
+    let rows = modcheck::judge(&f, "gate", None, &limits);
     assert_eq!(rows[0]["pass"], json!(true));
     assert!(
         (modcheck::effective_limit("max", Some(-130.0), Some("sum"), Some(-130.0)).unwrap()
@@ -998,4 +1003,88 @@ fn the_recorded_output_rate_does_not_come_from_the_rate_table() {
     let r = measure_device(&Ratio, "tiny", 88_200, Some(&only), &NoControl).unwrap();
     assert_eq!(r["errors"], json!([]), "{}", r["not_run"]);
     assert_eq!(r["run"]["output_rate"], 88_200);
+}
+
+/// A class B device that writes what the built-in modulator writes, and says that its level is to be raised.
+struct Raised(f64);
+
+impl Device for Raised {
+    fn name(&self) -> &str {
+        "raised"
+    }
+    fn dsd_rate(&self) -> u32 {
+        2_822_400
+    }
+    fn extra_rates(&self) -> &[u32] {
+        &[5_644_800]
+    }
+    fn gain_db(&self) -> f64 {
+        self.0
+    }
+    fn pcm_to_dsd(
+        &self,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        w: &mut Work,
+        c: &dyn Control,
+    ) -> Result<DsdOut> {
+        self.pcm_to_dsd_at(2_822_400, x, fs, tag, w, c)
+    }
+    fn pcm_to_dsd_at(
+        &self,
+        rate: u32,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        w: &mut Work,
+        c: &dyn Control,
+    ) -> Result<DsdOut> {
+        Ok(ReferenceDevice::new(rate)
+            .pcm_to_dsd(x, fs, tag, w, c)?
+            .with_gain_db(self.0))
+    }
+}
+
+/// The gain of a device applies to every figure of its noise. The wide band, the ultrasonic part and the rate table were read
+/// without it, so they stood on another level than the noise in the audio band.
+#[test]
+fn the_gain_of_a_device_moves_every_noise_figure() {
+    let only = ["noise", "rate_table"].map(String::from);
+    let run = |db: f64| {
+        measure_device(&Raised(db), "tiny", 88_200, Some(&only), &NoControl).unwrap()["metrics"]
+            .clone()
+    };
+    let (plain, raised) = (run(0.0), run(6.0));
+    for path in [
+        "/noise/a_weighted_dbfs",
+        "/noise_wide/unweighted_dbfs",
+        "/noise_zero_input/unweighted_dbfs",
+        "/ultrasonic/density_dbfs_hz/100000",
+        "/ultrasonic/integrated_dbfs/20000-40000",
+        "/rates/DSD128/noise_a_dbfs",
+        "/rates/DSD128/ultrasonic/density_dbfs_hz/100000",
+    ] {
+        let at = |m: &Value| {
+            m.pointer(path)
+                .and_then(Value::as_f64)
+                .unwrap_or_else(|| panic!("{path}: {m}"))
+        };
+        let moved = at(&raised) - at(&plain);
+        assert!((moved - 6.0).abs() < 1e-6, "{path} moved by {moved} dB");
+    }
+}
+
+/// A silent device does not recover from an overload "in 0 ms", and its delay is not the place where the search began.
+#[test]
+fn a_silent_device_has_no_delay_and_no_recovery() {
+    let only = ["overload", "polarity", "impulse"].map(String::from);
+    let silent = shaped(352_800, |y| vec![0.0; y.len()]);
+    let r = measure_device(&silent, "tiny", 88_200, Some(&only), &NoControl).unwrap();
+    assert_eq!(r["errors"], json!(["impulse", "polarity", "overload"]));
+    assert!(r["metrics"]["overload_recovery"].is_null() && r["metrics"]["latency"].is_null());
+    assert!(r["not_run"]["overload"]
+        .as_str()
+        .unwrap()
+        .contains("impulse is not in the output"));
 }

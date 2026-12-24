@@ -6,7 +6,7 @@
 
 use crate::analyse as an;
 use crate::control::Control;
-use crate::device::{run_template, CliDevice, Device, DsdOut, Work, PEAK_LIMIT};
+use crate::device::{self, run_template, CliDevice, Device, DsdOut, Work, PEAK_LIMIT};
 use crate::dsd::{DsdFile, DsdWriter, Kind};
 use crate::encodefile::encode_to_file;
 use crate::error::{Error, Result};
@@ -58,6 +58,15 @@ pub struct Limit {
 }
 
 pub const LIMITS: &[Limit] = &[
+    Limit {
+        key: "gain_db",
+        label: "Level at 1 kHz, 0 dB SACD, with --gain-db",
+        kind: "abs",
+        limit: Some(0.1),
+        unit: "dB",
+        form: "gate",
+        source_rule: None,
+    },
     Limit {
         key: "noise_20k_dbfs",
         label: "Noise 20 Hz-20 kHz, zero input",
@@ -1230,6 +1239,9 @@ pub struct ModcheckOptions {
     pub form: String,
     pub in_rate: u32,
     pub out_dir: Option<PathBuf>,
+    /// Level in dB to add to what the converter writes. For one that lowers the level on purpose: every figure is then read at the
+    /// level of the input, and a level that is off by more than 0.1 dB fails.
+    pub gain_db: f64,
 }
 
 /// A signal as a stereo DSD64 file from the reference modulator. That modulator has no overload protection: the burst would
@@ -1307,6 +1319,11 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
             "the reference modulator takes PCM: a DSD64 source needs --command".into(),
         ));
     }
+    if !opts.gain_db.is_finite() || (self_check && opts.gain_db != 0.0) {
+        return Err(Error::Invalid(
+            "the gain is a number in dB for a converter given with --command".into(),
+        ));
+    }
     let t_start = Instant::now();
     let sigs = signal_set(&opts.form, opts.in_rate, self_check);
     let mut rates = opts.rates.clone();
@@ -1381,7 +1398,7 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
                     name: "modulator".into(),
                     command: cmd,
                     dsd_rate: rate,
-                    gain_db: 0.0,
+                    gain_db: opts.gain_db,
                     source_dsd: None,
                     rates: vec![],
                 };
@@ -1391,7 +1408,9 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
                         run_template(&dev.command, p, &o, Some(rate), work, ctl)?;
                         let f = DsdFile::open(&o)?;
                         f.validate()?;
-                        Ok(DsdOut::from_one(f))
+                        let (ch, want) = (2, x.len() as f64 / opts.in_rate as f64);
+                        device::check_dsd("the converter", &f, rate, ch, want)?;
+                        Ok(DsdOut::from_one(f).with_gain_db(opts.gain_db))
                     }
                     None => dev.pcm_to_dsd(&[x.clone(), x.clone()], opts.in_rate, name, work, ctl),
                 };
@@ -1478,6 +1497,7 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
             .all(|r| r["pass"].as_bool() == Some(true));
     let mut res = json!({
         "tool": "dsd-measure modcheck",
+        "gain_db": opts.gain_db,
         "version": env!("CARGO_PKG_VERSION"),
         "device": opts.command.as_deref().unwrap_or("built-in reference modulator"),
         "self_check": self_check,

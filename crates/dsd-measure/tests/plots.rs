@@ -314,3 +314,12 @@ fn a_reference_line_outside_the_axis_is_left_out() {
     let svg = plots::render_plot("thdn_freq", &res).unwrap().unwrap();
     assert!(!svg.contains("reference floor"));
 }
+
+/// Points outside the fixed axes are not drawn, and the plot says how many.
+#[test]
+fn a_plot_says_how_many_points_it_does_not_show() {
+    let data = |loud: f64| json!({"metrics": {}, "plots": {"noise": {"f": [20.0, 100.0, 1000.0, 10000.0], "dbfs_hz": [-150.0, -151.0, loud, loud]}}});
+    let svg = |loud: f64| plots::render_plot("noise", &data(loud)).unwrap().unwrap();
+    assert!(svg(-40.0).contains("2 of 4 points lie outside the axes"));
+    assert!(!svg(-140.0).contains("outside the axes"));
+}

@@ -83,12 +83,14 @@ mod faults {
 
     #[test]
     fn a_crash_on_a_damaged_file_is_found() {
-        let (code, r) = wrong(r#""$0" flac-decode "$1" "$2" 2>/dev/null || kill -SEGV $$"#);
+        // KILL and not SEGV: a segmentation fault makes the system write a memory dump, here some hundred in a row. On GitHub's
+        // Linux machines that took minutes, and the machines were shut down soon after.
+        let (code, r) = wrong(r#""$0" flac-decode "$1" "$2" 2>/dev/null || kill -KILL $$"#);
         assert_eq!(code, Some(1));
         let all = r["failures"].as_array().unwrap();
         assert!(all.iter().all(|f| f["kind"] == "crash"), "{r}");
         assert!(
-            all[0]["detail"].as_str().unwrap().contains("signal 11"),
+            all[0]["detail"].as_str().unwrap().contains("signal 9"),
             "{r}"
         );
     }
