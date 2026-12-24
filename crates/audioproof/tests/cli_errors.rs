@@ -248,6 +248,20 @@ fn unreadable_input_is_an_error_not_a_panic() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// The GitHub Action reads status 1 as a fault of the decoder, so a wrong time limit has to be status 2.
+#[test]
+fn a_time_limit_that_is_no_time_is_a_usage_error() {
+    for limit in ["abc", "", "-1", "0", "nan", "inf", "1e300"] {
+        let option = format!("--timeout={limit}");
+        let (code, err) = run(&["audio-verify", "--command", "x {input} {output}", &option]);
+        assert_eq!(code, Some(2), "{option}: {err}");
+        assert!(
+            err.starts_with("error:") && err.contains("--timeout"),
+            "{option}: {err}"
+        );
+    }
+}
+
 /// Run a suite of reference devices with these names, with the shortest test there is.
 fn run_suite(dir: &Path, names: &[&str]) -> (Option<i32>, String) {
     let suite = dir.join("suite.toml");
