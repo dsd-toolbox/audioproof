@@ -67,6 +67,12 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     ("ABC", "/design_floor/text", "as above"),
     (
         "ABC",
+        "/analysis_version",
+        "4 since every figure refers to the level of the input; these converters are at that level, so no figure moved",
+    ),
+    ("ABC", "/level/", "the level itself, stated since then"),
+    (
+        "ABC",
         "/decoder_alone/alias_rejection_db",
         "Python's is 8 to 13 dB too good, its test tones cancelled in pairs; src/floor.rs holds ours against the filters' taps",
     ),
