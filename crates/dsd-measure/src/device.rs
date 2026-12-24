@@ -312,6 +312,26 @@ pub trait Device: Sync {
             self.name()
         )))
     }
+    /// Class B: [`Device::pcm_to_dsd`] to DSD at `dsd_rate`, for the rate table. A device that offers
+    /// [`Device::extra_rates`] has to write this rate; one that does not refuses any rate but its own.
+    fn pcm_to_dsd_at(
+        &self,
+        dsd_rate: u32,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        if dsd_rate != self.dsd_rate() {
+            return Err(Error::Invalid(format!(
+                "{} writes DSD at {} Hz only, not at {dsd_rate} Hz",
+                self.name(),
+                self.dsd_rate()
+            )));
+        }
+        self.pcm_to_dsd(x, fs, tag, work, ctl)
+    }
     /// Class A: convert DSD to PCM `(y[channel], out_rate)`.
     fn dsd_to_pcm(
         &self,
@@ -464,6 +484,17 @@ impl Device for ReferenceDevice {
         work: &mut Work,
         ctl: &dyn Control,
     ) -> Result<DsdOut> {
+        self.pcm_to_dsd_at(self.dsd_rate, x, fs, tag, work, ctl)
+    }
+    fn pcm_to_dsd_at(
+        &self,
+        dsd_rate: u32,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
         let mut files = vec![];
         let mut info: Option<EncodeInfo> = None;
         for (i, c) in x.iter().enumerate() {
@@ -480,7 +511,7 @@ impl Device for ReferenceDevice {
                 &src,
                 n,
                 fs,
-                self.dsd_rate,
+                dsd_rate,
                 Kind::Dsf,
                 &path,
                 ctl,

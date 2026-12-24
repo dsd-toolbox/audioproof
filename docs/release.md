@@ -9,7 +9,7 @@ How a dsd-measure release is made and checked.
 The first Rust release still needs its release gate; no tag is made before it exists. It has to cover:
 
 1. Every check of [continuous integration](ci.md) on the exact commit, on Linux, Windows and macOS.
-2. The full profile against the recorded reference results, for class A, B and C.
+2. The full profile against the recorded reference results, for class A, B and C. Class A and B are compared nightly (`parity_full` in `tests/parity_quick.rs`); for class C no full-profile run of the Python version was recorded.
 3. The limits for binary size, peak memory, number of dependencies and run time.
 4. The same version in `Cargo.toml`, `dsd-measure --version` and the top section of [the changelog](../CHANGELOG.md).
 

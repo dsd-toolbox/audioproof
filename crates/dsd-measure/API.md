@@ -82,7 +82,7 @@ the Python `measure_device`, including `plots` data arrays (`levels`, `thdn_freq
 Progress is reported per test through `ctl`; cancellation is polled between pieces of work (every 4 Mbit of DSD read, and
 while a device command runs) and returns `Err(Error::Cancelled)`.
 
-* `device::Device` supports class A (`dsd_to_pcm`), class B (`pcm_to_dsd`), and class C (`dsd_to_dsd`, `reference_convert`).
+* `device::Device` supports class A (`dsd_to_pcm`), class B (`pcm_to_dsd`, and `pcm_to_dsd_at` for the extra rates of the rate table), and class C (`dsd_to_dsd`, `reference_convert`).
   `ReferenceDevice` provides `new(rate)` (B), `new_class_a(dsd_rate, out_rate)`, and `new_class_c(dsd_rate, target_rate)`, plus `.with_rates(...)`
   for the extra-rate table. CLI adapters: `CliDevice` (B), `CliDeviceA` (A, records `output_format`), and `CliDeviceC` (C).
 * `measure::finish_result(res, dev)` attaches `metrics.output_format` on class A and moves `impulse`, `filter_summary`, `group_delay_us`, and `step`

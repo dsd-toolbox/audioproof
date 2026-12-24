@@ -476,7 +476,9 @@ impl<'a> Chain<'a> {
                 (y, fs, dsd)
             }
             DeviceClass::B => {
-                let out = self.dev.pcm_to_dsd(&x, r, tag, &mut self.work, self.ctl)?;
+                let out =
+                    self.dev
+                        .pcm_to_dsd_at(self.dsd_rate, &x, r, tag, &mut self.work, self.ctl)?;
                 let g = 10f64.powf(self.dev.gain_db() / 20.0);
                 let mut ys = vec![];
                 for c in 0..out.channels() {
@@ -1961,7 +1963,8 @@ impl Ctx<'_, '_> {
                 "dr_a_db": dr["dr_a_db"],
             });
             if !self.is_a() {
-                let pk_out = self.dev.pcm_to_dsd(
+                let pk_out = self.dev.pcm_to_dsd_at(
+                    r,
                     &[tone(f_tone, peak_dbfs(), ir, 4 * ir as usize)],
                     ir,
                     &format!("rate_{r}_pk"),
@@ -1980,7 +1983,8 @@ impl Ctx<'_, '_> {
                 row["stability_peak"] = json!({"saturated": sr["saturated"]});
                 drop(pk_out);
                 let xs = tpdf(5 * ir as usize, &mut Pcg64::seed(7));
-                let nz_out = self.dev.pcm_to_dsd(
+                let nz_out = self.dev.pcm_to_dsd_at(
+                    r,
                     &[xs],
                     ir,
                     &format!("rate_{r}_nz"),
