@@ -121,6 +121,24 @@ fn every_command_rejects_bad_values_with_status_2() {
             ],
         ),
         (
+            "stimuli",
+            vec![
+                vec!["stimuli", "--jobs", "abc"],
+                vec!["stimuli", "--check", MISSING],
+                vec!["stimuli", "--write", "x", "--strict-dsd"],
+                vec!["stimuli", "--write", ""],
+            ],
+        ),
+        (
+            "matrix",
+            vec![
+                vec!["matrix", "--rate", "abc"],
+                vec!["matrix", MISSING],
+                vec!["matrix", "--bogus"],
+                vec!["matrix", "--decoder", ""],
+            ],
+        ),
+        (
             "gate",
             vec![
                 vec!["gate", OK, OK, "--scale", "abc"],

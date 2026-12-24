@@ -122,7 +122,11 @@ All return `serde_json::Value` (or plain values) and take a `&dyn Control` where
 * `gate`: release gate over two whole results (`results.json`, or the return value of `measure_device`). `gate::load_result(path) -> Result<Value>`,
   `check_same_conditions(&old, &new) -> Vec<String>` (empty means comparable), `compare(&old, &new, scale, &accept) -> Result<Vec<Value>>` (one row per figure in
   `GATE_METRICS`; `accept` names figures that may be missing), `passed(&rows) -> bool`, `format_table(&rows, old_name, new_name)`. Nothing measured is never a pass.
-* Command line (binary only, behind the default `cli` feature using `clap` 4.6): `file`, `stimulus`, `measure`, `quick`, `run`, `null`, `modcheck`, `gate`, `compare`, `dr`, `modulate`, `versions`.
+* `stimuli`: the published hashes of the test signals. `stimuli::collect(class, jobs, ctl) -> Result<Table>` makes and hashes the files of a class,
+  `parse(PUBLISHED)` reads the list, `judge(&want, &got, strict_dsd) -> (bool, Vec<String>)` compares.
+* `matrix`: `matrix::run(&devices, &Tools::default(), ctl) -> Result<Value>` measures class A devices with signals from three modulators and class B
+  devices through three decoders (`rows`, `not_measured`, `left_out`, `errors`, `complete`); `matrix::table(&result) -> String`.
+* Command line (binary only, behind the default `cli` feature using `clap` 4.6): `file`, `stimulus`, `measure`, `quick`, `run`, `null`, `stimuli`, `matrix`, `modcheck`, `gate`, `compare`, `dr`, `modulate`, `versions`.
   Library consumers can pass `--no-default-features` to avoid pulling in `clap` or `toml`.
 
 ## Example for an app shell

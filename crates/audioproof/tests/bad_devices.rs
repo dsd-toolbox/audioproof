@@ -299,6 +299,22 @@ fn a_test_asked_for_by_name_has_to_run() {
     assert_eq!(code, Some(0), "{err}");
 }
 
+/// The matrix describes a device as `measure` does: half the level is a figure in the table. The other tools are left out here.
+#[test]
+fn matrix() {
+    for (option, rate) in [("--decoder", "0"), ("--modulator", "2822400")] {
+        table(&format!("matrix {option}"), rate, &DESCRIBED, &|cmd, _| {
+            words(&[
+                "matrix",
+                option,
+                &format!("x={cmd}"),
+                "--without",
+                "sox,ffmpeg",
+            ])
+        });
+    }
+}
+
 /// Half the level on purpose is no fault, when the command line says so.
 #[test]
 fn modcheck_with_the_gain_of_the_converter() {

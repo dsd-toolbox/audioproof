@@ -16,6 +16,14 @@ pub trait Control: Sync {
 pub struct NoControl;
 impl Control for NoControl {}
 
+/// Hands on a cancel but no progress: for a part of a run that would count its own progress from 0 to 1.
+pub struct CancelOnly<'a>(pub &'a dyn Control);
+impl Control for CancelOnly<'_> {
+    fn cancelled(&self) -> bool {
+        self.0.cancelled()
+    }
+}
+
 /// Progress callback: fraction done and a message.
 pub type ProgressFn = Box<dyn Fn(f64, &str) + Send + Sync>;
 
