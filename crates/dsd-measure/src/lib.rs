@@ -19,6 +19,7 @@ pub mod fileanalysis;
 pub mod flac;
 pub mod floor;
 pub mod gate;
+pub mod identical;
 pub mod levels;
 pub mod measure;
 pub mod modcheck;

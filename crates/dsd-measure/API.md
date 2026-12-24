@@ -113,9 +113,11 @@ All return `serde_json::Value` (or plain values) and take a `&dyn Control` where
   `nulltest::compare(&a, &b, &NullOptions::default(), diff_wav: Option<&Path>) -> Result<Value>`: aligns delay (fractional, to the sample),
   matches gain and polarity, subtracts block-wise and returns per-channel depth, third-octave residual and the `verdict` tier. `apply_format_limit` caps the
   verdict when the output word length is the limit.
+* `identical::compare(reference, test, max_shift_s, ctl) -> Result<Value>`: do two WAV, AIFF or FLAC files hold the same samples? `result` is `identical`,
+  `shifted` or `different`, with the shift, the first difference, and what is missing or added at the ends. A reference without sound is an error.
 * `gate`: release gate. `gate::load_metrics(path)`, `check_same_conditions(&old, &new) -> Vec<String>` (empty means comparable),
   `compare(&old, &new, scale) -> Vec<Value>` (one row per figure in `GATE_METRICS`), `passed(&rows) -> bool`, `format_table(&rows, old_name, new_name)`.
-* Command line (binary only, behind the default `cli` feature using `clap` 4.6): `file`, `stimulus`, `measure`, `quick`, `run`, `null`, `modcheck`, `gate`, `dr`, `modulate`, `versions`.
+* Command line (binary only, behind the default `cli` feature using `clap` 4.6): `file`, `stimulus`, `measure`, `quick`, `run`, `null`, `identical`, `modcheck`, `gate`, `dr`, `modulate`, `versions`.
   Library consumers can pass `--no-default-features` to avoid pulling in `clap` or `toml`.
 
 ## Example for an app shell

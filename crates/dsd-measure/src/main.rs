@@ -10,7 +10,7 @@ use dsd_measure::device::{
 };
 use dsd_measure::dsd::Kind;
 use dsd_measure::error::{Error, Result};
-use dsd_measure::{fileanalysis, gate, measure, modcheck, nulltest, pcm, plots, verify};
+use dsd_measure::{fileanalysis, gate, identical, measure, modcheck, nulltest, pcm, plots, verify};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -211,6 +211,16 @@ fn cli_base() -> Command {
                 .about("Decode a FLAC file with the strict reference reader into a WAV file")
                 .arg(Arg::new("input").required(true).value_parser(existing_path))
                 .arg(Arg::new("output").required(true)),
+        )
+        .subcommand(
+            Command::new("identical")
+                .about("Check that two PCM files (WAV, AIFF, FLAC) hold the same samples")
+                .long_about("Compares every sample. When the files are not the same from the start, a shift is searched and the first difference is named.\nStatus 0: the same. 1: not the same. 2: nothing could be compared.")
+                .arg(Arg::new("reference").required(true).value_parser(existing_path))
+                .arg(Arg::new("test").required(true).value_parser(existing_path))
+                .arg(Arg::new("allow-silence").long("allow-silence").action(ArgAction::SetTrue).help("Pass as well when only silence at the start or the end is added or missing"))
+                .arg(Arg::new("max-shift").long("max-shift").value_parser(clap::value_parser!(f64)).default_value("10").help("Largest shift to search, in seconds"))
+                .arg(Arg::new("json").long("json").help("Write the result to this file")),
         )
         .subcommand(
             Command::new("gate")
@@ -1220,6 +1230,30 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 r["damaged_accepted_by_command_only"]
             );
             Ok(ExitCode::from((r["result"] != "pass") as u8))
+        }
+        Some(("identical", s)) => {
+            let path = |k: &str| Path::new(s.get_one::<String>(k).unwrap());
+            let max_shift = *s.get_one::<f64>("max-shift").unwrap();
+            let mut r =
+                match identical::compare(path("reference"), path("test"), max_shift, &NoControl) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        eprintln!("error: nothing was compared: {e}");
+                        return Ok(ExitCode::from(2));
+                    }
+                };
+            let pass = r["result"] == "identical"
+                || (s.get_flag("allow-silence") && r["only_silence_moved"] == true);
+            r["pass"] = json!(pass);
+            println!(
+                "{}: {}",
+                r["result"].as_str().unwrap(),
+                r["text"].as_str().unwrap()
+            );
+            if let Some(p) = s.get_one::<String>("json") {
+                std::fs::write(p, serde_json::to_string_pretty(&r).unwrap() + "\n")?;
+            }
+            Ok(ExitCode::from(!pass as u8))
         }
         Some(("modcheck", s)) => {
             let self_check = s.get_flag("reference");

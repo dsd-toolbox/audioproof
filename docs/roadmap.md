@@ -8,6 +8,7 @@ What is planned and what has been done.
 
 - The full profile of class C against a reference. Class A and B are compared nightly; no full-profile run of class C was recorded with the Python version.
 - Limits for binary size, memory, dependencies and run time, held in CI.
+- PCM to PCM converters: resamplers first (passband, stopband, images and aliases for each pair of rates), then bit depth and dither, then level and equaliser stages. The check for unchanged audio is there: `identical`.
 - `audio-verify` for lossy codecs and resamplers within measured limits, and a GitHub Action around it.
 
 ## Done: real-music difference test

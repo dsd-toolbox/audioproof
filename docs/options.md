@@ -11,6 +11,7 @@ Every command of the program. `dsd-measure COMMAND --help` lists the options of 
 | `measure` | measures a class A, B or C device given by a command, with free choice of rates and tests |
 | `modcheck` | judges a modulator at DSD512 and DSD1024 against fixed limits; with `--source dsd64` a DSD-to-DSD converter |
 | `null` | compares two WAV or AIFF files after aligning them, or one DSD file through two or more [decoders](#the-null-test) |
+| `identical` | checks that two WAV, AIFF or FLAC files [hold the same samples](#the-same-samples) |
 | `signals` | writes the test signals a run feeds a converter, with their hashes |
 | `gate` | compares two results and fails when the new one is worse than its repeatability allows |
 | `audio-verify` | checks that a [FLAC decoder is bit-exact](audio-verify/README.md) and survives damaged files |
@@ -40,6 +41,27 @@ Every decoder gets the same file, and each is compared with the first. With only
 - The name of a `[[device]]` in the file given with `--suite`.
 
 All outputs are held in memory: about 1.7 GB for five minutes of stereo at 352.8 kHz per decoder.
+
+## The same samples
+
+For anything that must not change the audio: a lossless codec, a container, a player that writes to a file, a stream.
+
+<!-- docs-run: skip="needs two files" -->
+```sh
+dsd-measure identical original.flac captured.wav
+```
+
+Every sample is compared, as a value: 16-bit audio in a 24-bit file is the same audio. If the files differ, a shift of up to 10 seconds either way (`--max-shift SECONDS`) is searched, and the answer is one of these:
+
+| Answer | Meaning | Status |
+|---|---|---|
+| `identical` | the same samples and the same length | 0 |
+| `shifted` | all common samples are the same, but some are missing or added at the start or the end | 1; 0 with `--allow-silence` when all of these are silent |
+| `different` | samples differ, or the sample rate or the number of channels does | 1 |
+
+It names the first frame and channel that differ, how many frames differ, and the largest difference. `--json FILE` writes the same as JSON. Status 2 means that nothing was compared: a file cannot be read, or the reference holds only silence.
+
+Use a signal that does not repeat. A steady tone that lost whole periods looks the same as one that is shorter. A file that is not identical is held in memory, 8 bytes for each sample of each channel. To see how far apart two files of the same rate are after a change of level, use [`null`](#the-null-test).
 
 ## The suite file
 
