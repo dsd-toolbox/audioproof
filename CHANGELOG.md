@@ -32,6 +32,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - The ultrasonic noise has the density at 50, 100 and 200 kHz itself (`density_narrow_dbfs_hz`). `density_dbfs_hz` is the mean of the third octave around it, 5.6 dB higher at 50 kHz in DSD64.
 - `--only` refuses a test name that does not exist and lists the names. Such a name was ignored: a run could measure nothing and still end with status 0.
 - `modcheck` finds the test impulse, and reads its sign, in the audio band as well. The response rows of a modulator at DSD64 were "not measured", or could show the sign of a noise peak.
+- The rate table of a class B device in the Rust version (`--rates`, suite key `rates`) measured every row at the device's main rate: the DSD128 and DSD256 rows held DSD64 figures. No release had this fault.
 - Class C in the Rust version: the null of a rate converter is against the reference conversion of its input, and the noise with the DSD idle pattern is measured through the converter.
 
 ## 0.1.4 - 2026-12-18
