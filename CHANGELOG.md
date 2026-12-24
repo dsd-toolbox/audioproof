@@ -30,13 +30,14 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - `measure` ends with status 1 when a test failed, for example because the converter did not start. It ended with 0.
 - A suite file is read strictly: an unknown key, a value of the wrong kind or a key without an effect on that device is refused with a sentence. They were ignored, and `gain_db = 3` counted as 0 because it is a whole number. The same goes for options of `measure`, `quick` and `null` that do nothing for the device at hand.
 - The device delay is found in the audio band. For a modulator at DSD64 whose shaped noise is louder than the test impulse, it was read from the noise: 0.8 s for one converter whose true delay is under a tenth of a millisecond. The impulse, step, overload and polarity figures of such a device were wrong, also in the Python versions; at DSD128 and DSD256 none is known.
-- The rate table (`rates`) of a class B device is measured at each rate. The rows for DSD128 and DSD256 repeated the figures of the first rate. For a converter started as a command, `rates` had no effect; its command now gets each rate as `{rate}`. Without `{rate}` the table is "not run", with the reason.
+- For a converter started as a command, `rates` had no effect. Its command now gets each rate as `{rate}`; without `{rate}`, or when it writes another rate, the rate table is an error with the reason.
 - A delay outside the test signal gives "not run" with the reason; the polarity test ended in a crash.
 - The stability test marks each level stable or not (`is_stable`). A loop that clipping keeps bounded but broken has no run of 28 equal bits; it is now caught by its THD+N.
 - The ultrasonic noise has the density at 50, 100 and 200 kHz itself (`density_narrow_dbfs_hz`). `density_dbfs_hz` is the mean of the third octave around it, 5.6 dB higher at 50 kHz in DSD64.
 - `version` of a `[[device]]` is a command; the first line it prints goes into the result as `device_version`.
 - `--only` refuses a test name that does not exist and lists the names. Such a name was ignored: a run could measure nothing and still end with status 0.
 - `modcheck` finds the test impulse, and reads its sign, in the audio band as well. The response rows of a modulator at DSD64 were "not measured", or could show the sign of a noise peak.
+- The rate table of a class B device in the Rust version (`--rates`, suite key `rates`) measured every row at the device's main rate: the DSD128 and DSD256 rows held DSD64 figures. No release had this fault.
 - Class C in the Rust version: the null of a rate converter is against the reference conversion of its input, and the noise with the DSD idle pattern is measured through the converter.
 
 ## 0.1.4 - 2026-12-18

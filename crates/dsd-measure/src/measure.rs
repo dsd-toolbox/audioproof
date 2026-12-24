@@ -384,9 +384,13 @@ fn ref_encode_dsd(
 /// Below this a noise figure is digital silence: the figures of a chain with a modulator in it stay above -250 dBFS.
 const SILENCE_DBFS: f64 = -250.0;
 
+/// A hold with THD+N at or below this is not called broken for being worse than the hold at 0 dB SACD. It is the limit `modcheck`
+/// has for the peak level. A sound modulator needs it: ours reads -176 dB at 0 dB SACD and -145 dB at the peak level at DSD128.
+const SOUND_THDN_DB: f64 = -125.0;
+
 /// Mark every level of a hold as stable or not (`is_stable`). A loop that clipping keeps bounded can be broken without ever giving
 /// 28 equal bits, so its sound counts as well: THD+N at the start or the end that is above -40 dB, or more than 20 dB worse
-/// than at the level `base`, is not stable. A figure that is missing is not stable either.
+/// than at the level `base` and above [`SOUND_THDN_DB`], is not stable. A figure that is missing is not stable either.
 fn judge_stability(levels: &mut Map<String, Value>, base: &str) {
     let worst = |s: &Value| -> f64 {
         ["thdn_start_db", "thdn_end_db"]
@@ -396,7 +400,7 @@ fn judge_stability(levels: &mut Map<String, Value>, base: &str) {
     };
     let limit = levels
         .get(base)
-        .map_or(-40.0, |s| (worst(s) + 20.0).min(-40.0));
+        .map_or(-40.0, |s| (worst(s) + 20.0).clamp(SOUND_THDN_DB, -40.0));
     for s in levels.values_mut() {
         let stable = s["saturated"].as_bool() == Some(false) && worst(s) <= limit;
         s["is_stable"] = json!(stable);
@@ -533,7 +537,9 @@ impl<'a> Chain<'a> {
                 Ok((y, fs, dsd))
             }
             DeviceClass::B => {
-                let out = self.dev.pcm_to_dsd(x, r, tag, &mut self.work, self.ctl)?;
+                let out =
+                    self.dev
+                        .pcm_to_dsd_at(self.dsd_rate, x, r, tag, &mut self.work, self.ctl)?;
                 let g = 10f64.powf(self.dev.gain_db() / 20.0);
                 let mut ys = vec![];
                 for c in 0..out.channels() {
@@ -1986,23 +1992,12 @@ impl Ctx<'_, '_> {
         if self.dev.klass() == DeviceClass::C {
             return Err(Skip::NotRun("not for class C".into()));
         }
+        let base_rate = self.ch.dsd_rate;
         let ir = self.in_rate;
         let f_tone = cfreq(1000.0);
         let mut out = Map::new();
         for r in rates {
-            // a class A device gets DSD at the other rate, a class B device has to be told to write it
-            let other = self.dev.at_rate(r);
-            let dev: &dyn Device = match &other {
-                Some(d) => d.as_ref(),
-                None if self.is_a() => self.dev,
-                None => {
-                    return Err(Skip::NotRun(
-                        "the converter works at one DSD rate: its command has no {rate}".into(),
-                    ))
-                }
-            };
-            let mut ch = Chain::new(dev, ir, self.ctl)?;
-            ch.dsd_rate = r;
+            self.ch.dsd_rate = r;
             let mut x = tone(f_tone, ref_dbfs(), ir, (2.2 * ir as f64) as usize);
             x.extend(tone(
                 f_tone,
@@ -2010,13 +2005,9 @@ impl Ctx<'_, '_> {
                 ir,
                 (2.2 * ir as f64) as usize,
             ));
-            let (y, fs, dsd) = ch.run1(&x, &format!("rate_{r}_tone"), None, REF_FS as u32)?;
-            if dsd.rate != r {
-                return Err(Skip::NotRun(format!(
-                    "asked for {r} Hz, the converter wrote {} Hz",
-                    dsd.rate
-                )));
-            }
+            let (y, fs, _) = self
+                .ch
+                .run1(&x, &format!("rate_{r}_tone"), None, REF_FS as u32)?;
             let n = nfft_for(fs as f64, REF_NFFT);
             let h = y.len() / 2;
             let m = tm(tail(&y[..h], n), fs as f64, f_tone, n);
@@ -2029,11 +2020,12 @@ impl Ctx<'_, '_> {
                 "dr_a_db": dr["dr_a_db"],
             });
             if !self.is_a() {
-                let pk_out = dev.pcm_to_dsd(
+                let pk_out = self.dev.pcm_to_dsd_at(
+                    r,
                     &[tone(f_tone, peak_dbfs(), ir, 4 * ir as usize)],
                     ir,
                     &format!("rate_{r}_pk"),
-                    &mut ch.work,
+                    &mut self.ch.work,
                     self.ctl,
                 )?;
                 let mut scan = an::StabilityScan::new(28);
@@ -2048,8 +2040,14 @@ impl Ctx<'_, '_> {
                 row["stability_peak"] = json!({"saturated": sr["saturated"]});
                 drop(pk_out);
                 let xs = tpdf(5 * ir as usize, &mut Pcg64::seed(7));
-                let nz_out =
-                    dev.pcm_to_dsd(&[xs], ir, &format!("rate_{r}_nz"), &mut ch.work, self.ctl)?;
+                let nz_out = self.dev.pcm_to_dsd_at(
+                    r,
+                    &[xs],
+                    ir,
+                    &format!("rate_{r}_nz"),
+                    &mut self.ch.work,
+                    self.ctl,
+                )?;
                 let ur = if nz_out.rate <= 2822400 {
                     705600
                 } else {
@@ -2078,8 +2076,8 @@ impl Ctx<'_, '_> {
             row["reference_floor"] = floor::reference_floor(r, self.ctl)?;
             let rname = format!("DSD{}", r / 44100 / 64 * 64);
             out.insert(rname, row);
-            self.ch.ntf.append(&mut ch.ntf);
         }
+        self.ch.dsd_rate = base_rate;
         self.m.insert("rates".into(), Value::Object(out));
         Ok(())
     }
@@ -2344,6 +2342,14 @@ mod tests {
         assert!(!judge(
             json!({"saturated": false, "thdn_start_db": null, "thdn_end_db": -118.0})
         ));
+        // a sound modulator is up to 31 dB worse at the peak level: ours at DSD64, DSD128 (both measured) and DSD256 (docs/high-rates.md)
+        for (base, peak) in [(-146.9, -129.2), (-175.7, -144.9), (-177.8, -149.1)] {
+            let mut m = Map::new();
+            m.insert("ref".into(), level(false, base, base));
+            m.insert("peak".into(), level(false, peak, peak));
+            judge_stability(&mut m, "ref");
+            assert_eq!(m["peak"]["is_stable"], true, "{base} {peak}");
+        }
         // a device that is broken at every level is not stable by comparison with itself
         let mut m = Map::new();
         m.insert("ref".into(), level(false, -30.0, -30.0));

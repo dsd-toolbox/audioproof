@@ -309,10 +309,6 @@ pub trait Device: Sync {
     fn extra_rates(&self) -> &[u32] {
         &[]
     }
-    /// The same converter at another DSD rate, for the rate table; `None` when it works at one rate only.
-    fn at_rate(&self, _rate: u32) -> Option<Box<dyn Device>> {
-        None
-    }
     /// Most recently recorded output PCM format (class A).
     fn output_format(&self) -> Option<AudioFormat> {
         None
@@ -330,6 +326,26 @@ pub trait Device: Sync {
             "{} is not a class B device",
             self.name()
         )))
+    }
+    /// Class B: [`Device::pcm_to_dsd`] to DSD at `dsd_rate`, for the rate table. A device that offers
+    /// [`Device::extra_rates`] has to write this rate; one that does not refuses any rate but its own.
+    fn pcm_to_dsd_at(
+        &self,
+        dsd_rate: u32,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        if dsd_rate != self.dsd_rate() {
+            return Err(Error::Invalid(format!(
+                "{} writes DSD at {} Hz only, not at {dsd_rate} Hz",
+                self.name(),
+                self.dsd_rate()
+            )));
+        }
+        self.pcm_to_dsd(x, fs, tag, work, ctl)
     }
     /// Class A: convert DSD to PCM `(y[channel], out_rate)`.
     fn dsd_to_pcm(
@@ -476,13 +492,6 @@ impl Device for ReferenceDevice {
     fn extra_rates(&self) -> &[u32] {
         &self.rates
     }
-    fn at_rate(&self, rate: u32) -> Option<Box<dyn Device>> {
-        Some(Box::new(match self.klass {
-            DeviceClass::A => Self::new_class_a(rate, self.out_rate),
-            DeviceClass::B => Self::new(rate),
-            DeviceClass::C => return None,
-        }))
-    }
     fn output_format(&self) -> Option<AudioFormat> {
         (self.klass == DeviceClass::A).then(|| AudioFormat {
             container: "internal".into(),
@@ -494,6 +503,17 @@ impl Device for ReferenceDevice {
     }
     fn pcm_to_dsd(
         &self,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        self.pcm_to_dsd_at(self.dsd_rate, x, fs, tag, work, ctl)
+    }
+    fn pcm_to_dsd_at(
+        &self,
+        dsd_rate: u32,
         x: &[Vec<f64>],
         fs: u32,
         tag: &str,
@@ -516,7 +536,7 @@ impl Device for ReferenceDevice {
                 &src,
                 n,
                 fs,
-                self.dsd_rate,
+                dsd_rate,
                 Kind::Dsf,
                 &path,
                 ctl,
@@ -683,18 +703,6 @@ impl Device for CliDevice {
     fn extra_rates(&self) -> &[u32] {
         &self.rates
     }
-    fn at_rate(&self, rate: u32) -> Option<Box<dyn Device>> {
-        self.command.contains("{rate}").then(|| {
-            Box::new(CliDevice {
-                name: self.name.clone(),
-                command: self.command.clone(),
-                dsd_rate: rate,
-                gain_db: self.gain_db,
-                source_dsd: self.source_dsd,
-                rates: vec![],
-            }) as Box<dyn Device>
-        })
-    }
     fn pcm_to_dsd(
         &self,
         x: &[Vec<f64>],
@@ -703,6 +711,23 @@ impl Device for CliDevice {
         work: &mut Work,
         ctl: &dyn Control,
     ) -> Result<DsdOut> {
+        self.pcm_to_dsd_at(self.dsd_rate, x, fs, tag, work, ctl)
+    }
+    fn pcm_to_dsd_at(
+        &self,
+        dsd_rate: u32,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        if dsd_rate != self.dsd_rate && !self.command.contains("{rate}") {
+            return Err(Error::Invalid(format!(
+                "{} writes DSD at {} Hz only, not at {dsd_rate} Hz: its command has no {{rate}}",
+                self.name, self.dsd_rate
+            )));
+        }
         let kind = if self.source_dsd.is_some() {
             "source.dsf"
         } else {
@@ -718,10 +743,16 @@ impl Device for CliDevice {
         } else {
             write_wav(&i, x, fs, Subtype::Pcm32)?;
         }
-        run_template(&self.command, &i, &o, Some(self.dsd_rate), work, ctl)?;
+        run_template(&self.command, &i, &o, Some(dsd_rate), work, ctl)?;
         let _ = std::fs::remove_file(&i);
         let f = DsdFile::open(&o)?;
         f.validate()?;
+        if dsd_rate != self.dsd_rate && f.rate != dsd_rate {
+            return Err(Error::Invalid(format!(
+                "{} was asked for {dsd_rate} Hz and wrote {} Hz",
+                self.name, f.rate
+            )));
+        }
         Ok(DsdOut::from_one(f))
     }
 }

@@ -14,11 +14,11 @@
 
 ## A problem in audio-verify or dsd-measure
 
-Do not open a public issue. Use the repository's **Security** tab, **Report a vulnerability**, as in [SECURITY.md](../../SECURITY.md). We acknowledge in 7 days and aim to fix in 90. Corpus files and the container image are in scope.
+Do not open a public issue. Use the repository's **Security** tab, **Report a vulnerability**, as in [SECURITY.md](../../SECURITY.md). We acknowledge in 7 days and aim to fix in 90. The built-in test files are in scope.
 
-## What the results page shows
+## If results are published
 
-The results page lists a project's name and outcome only after the project has had the chance to respond to a private report, and never shows an unfixed security finding.
+There is no results page yet. One would list a project's name and outcome only after the project has had the chance to respond to a private report, and would never show an unfixed security finding.
 
 ## Conformance files
 

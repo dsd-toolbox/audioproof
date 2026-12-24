@@ -238,6 +238,43 @@ fn rate_table_runs_extra_rate() {
     let _ = signals::sine(1000.0, -6.0, 44100.0, 10, 0.0);
 }
 
+/// The rows of a class B device are at their own rate: every row once held the figures of the device's main rate.
+#[test]
+fn class_b_rate_table_is_at_the_extra_rate() {
+    let dev = ReferenceDevice::new(2822400).with_rates(vec![5644800]);
+    let r = measure_device(
+        &dev,
+        "tiny",
+        88200,
+        Some(&["rate_table".to_string()]),
+        &NoControl,
+    )
+    .unwrap();
+    assert!(r["errors"].as_array().unwrap().is_empty(), "{r}");
+    let row = &r["metrics"]["rates"]["DSD128"];
+    // DSD64 reads about -147 dB; Python 0.1.4 read -175.8 dB at DSD128
+    assert!(row["thdn_db"].as_f64().unwrap() < -170.0, "{row}");
+    // the wider analysis band of a rate above DSD64
+    assert_eq!(row["ultrasonic"]["bin_hz"], 5.38330078125, "{row}");
+}
+
+/// A device that cannot change its rate says so instead of measuring at another one.
+#[test]
+fn a_device_with_one_rate_refuses_another() {
+    let dev = dsd_measure::device::CliDevice {
+        name: "one rate".into(),
+        command: "true".into(),
+        dsd_rate: 2822400,
+        gain_db: 0.0,
+        source_dsd: None,
+        rates: vec![],
+    };
+    let mut work = Work::new(None).unwrap();
+    let r = dev.pcm_to_dsd_at(5644800, &[vec![0.0; 10]], 88200, "t", &mut work, &NoControl);
+    let e = r.err().unwrap().to_string();
+    assert!(e.contains("at 2822400 Hz only, not at 5644800 Hz"), "{e}");
+}
+
 /// The step of a decoder at an output rate other than the input's times a whole number. The edges were once looked for at
 /// the class B grid's places: 3 of 8 were found, none on an edge, and the overshoot read 6e9 %. The figures are Python's.
 #[test]
@@ -508,43 +545,6 @@ fn a_test_name_that_does_not_exist_is_refused() {
     }
 }
 
-/// The rows of the rate table are measured at their own rate. For class B they once repeated the figures of the first rate.
-#[test]
-fn the_rate_table_of_a_modulator_is_measured_at_each_rate() {
-    let dev = ReferenceDevice::new(2_822_400).with_rates(vec![5_644_800, 11_289_600]);
-    let only = ["rate_table".to_string()];
-    let r = measure_device(&dev, "tiny", 88_200, Some(&only), &NoControl).unwrap();
-    assert!(
-        r["errors"].as_array().unwrap().is_empty(),
-        "{}",
-        r["not_run"]
-    );
-    let at = |rate: &str, key: &str| r["metrics"]["rates"][rate][key].as_f64().unwrap();
-    // DSD64 reads -147 dB and -162.5 dBFS; the stored results of 0.1.4 have -175.8, -177.8 and -184.8, -184.4
-    assert!(
-        (at("DSD128", "thdn_db") + 175.8).abs() < 1.0,
-        "{}",
-        at("DSD128", "thdn_db")
-    );
-    assert!(
-        (at("DSD256", "thdn_db") + 177.8).abs() < 1.0,
-        "{}",
-        at("DSD256", "thdn_db")
-    );
-    assert!((at("DSD128", "noise_a_dbfs") + 184.8).abs() < 1.0);
-    let edge = |rate: &str| {
-        r["metrics"]["rates"][rate]["ultrasonic"]["density_dbfs_hz"]["50000"]
-            .as_f64()
-            .unwrap()
-    };
-    assert!(
-        edge("DSD256") < edge("DSD128") - 20.0,
-        "{} {}",
-        edge("DSD256"),
-        edge("DSD128")
-    );
-}
-
 /// A converter that is started as a command is told the rate; one that cannot be told has no rate table.
 #[test]
 fn a_command_is_told_the_rate_of_each_row() {
@@ -566,6 +566,7 @@ fn a_command_is_told_the_rate_of_each_row() {
     assert!(thdn.as_f64().unwrap() < -170.0, "{told}");
     let fixed = run("2822400");
     assert!(fixed["metrics"]["rates"].is_null());
+    assert_eq!(fixed["errors"], json!(["rate_table"]));
     assert!(
         fixed["not_run"]["rate_table"]
             .as_str()

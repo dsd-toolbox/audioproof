@@ -668,6 +668,21 @@ mod tests {
     }
 
     #[test]
+    fn a_sample_beyond_the_stated_size_is_refused() {
+        // the prediction carries the last sample past the 8 bits the stream states
+        let ok = vec![vec![100i64, 110, 120, 127]];
+        let beyond = vec![vec![100i64, 110, 120, 128]];
+        let file = |x: &[Vec<i64>]| {
+            let mut b = write_flac(x, 44_100, 8, Coding::Fixed(1), Layout::Independent, 0);
+            b[26..42].fill(0); // without the MD5, so that only the size is judged
+            b
+        };
+        assert!(flac::read(&file(&ok)).is_ok());
+        let e = flac::read(&file(&beyond)).err().unwrap().to_string();
+        assert!(e.contains("outside the range"), "{e}");
+    }
+
+    #[test]
     fn damage_never_panics_and_a_flipped_bit_is_found() {
         let mut rng = Pcg64::seed(9);
         for (name, b) in corpus() {

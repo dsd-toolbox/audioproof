@@ -59,7 +59,7 @@ impl Decoder {
         let t = text.trim();
         if t == "reference" || t.starts_with("reference@") {
             let out_rate = match t.strip_prefix("reference@") {
-                Some(r) => r.parse().map_err(|_| {
+                Some(r) => r.parse().ok().filter(|r| *r > 0).ok_or_else(|| {
                     Error::Invalid(format!("{t:?}: reference@RATE needs a rate in Hz"))
                 })?,
                 None => 352_800,
@@ -75,6 +75,9 @@ impl Decoder {
                 } else if p == "dsd" {
                     dsd = true;
                 } else if let Some(r) = p.strip_prefix("pcm").and_then(|r| r.parse().ok()) {
+                    if r == 0 {
+                        return Err(Error::Invalid(format!("{p}: needs a rate in Hz")));
+                    }
                     pcm = Some(r);
                 } else {
                     break;
