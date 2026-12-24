@@ -141,6 +141,7 @@ fn modcheck_takes_a_dsd64_source() {
             in_rate: 88200,
             out_dir: None,
             gain_db: 0.0,
+            stimuli: None,
         },
         &NoControl,
     )

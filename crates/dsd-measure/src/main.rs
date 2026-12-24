@@ -18,7 +18,9 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Argument ids that name an input file or folder: must be non-empty and exist (a usage error otherwise).
-const PATH_ARGS: &[&str] = &["path", "input", "suite", "track_a", "track_b", "old", "new"];
+const PATH_ARGS: &[&str] = &[
+    "path", "input", "suite", "track_a", "track_b", "old", "new", "compare",
+];
 /// Other free-text arguments: must not be empty.
 const TEXT_ARGS: &[&str] = &[
     "out",
@@ -28,6 +30,7 @@ const TEXT_ARGS: &[&str] = &[
     "command",
     "only",
     "rates",
+    "stimuli",
     "diff-wav",
     "json",
 ];
@@ -209,6 +212,8 @@ fn cli_base() -> Command {
                 .arg(Arg::new("gain-db").long("gain-db").value_parser(clap::value_parser!(f64)).allow_hyphen_values(true).default_value("0").help("Level the converter takes away on purpose, to be added again: 6.0206 for one that writes half the level"))
                 .arg(Arg::new("form").long("form").value_parser(["gate", "full"]).default_value("gate"))
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
+                .arg(Arg::new("stimuli").long("stimuli").value_name("DIR").conflicts_with("reference").help("Keep the input files in this folder, and use the ones already there"))
+                .arg(Arg::new("compare").long("compare").num_args(2).value_names(["A.json", "B.json"]).conflicts_with_all(["command", "reference", "stimuli", "source", "rates", "form", "in-rate", "out"]).help("Compare the output bits recorded in two results. Status 0: all the same. 1: one differs. 2: not all could be compared"))
                 .arg(Arg::new("out").short('o').long("out").default_value("modcheck")),
         )
         .subcommand(
@@ -1306,10 +1311,43 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             Ok(ExitCode::from((r["result"] != "pass") as u8))
         }
         Some(("modcheck", s)) => {
+            if let Some(files) = s.get_many::<String>("compare") {
+                let read = |p: &String| -> Result<serde_json::Value> {
+                    let text = std::fs::read_to_string(p)
+                        .map_err(|e| Error::Invalid(format!("{p}: {e}")))?;
+                    serde_json::from_str(&text).map_err(|e| Error::Invalid(format!("{p}: {e}")))
+                };
+                let compared = files
+                    .map(read)
+                    .collect::<Result<Vec<_>>>()
+                    .and_then(|r| modcheck::compare(&r[0], &r[1]));
+                let c = match compared {
+                    Ok(c) => c,
+                    Err(e) => {
+                        // not status 1, which says that the bits differ
+                        eprintln!("error: the results could not be compared: {e}");
+                        return Ok(ExitCode::from(2));
+                    }
+                };
+                for n in &c.notes {
+                    println!("{n}");
+                }
+                println!(
+                    "{} outputs identical, {} different, {} not compared",
+                    c.same, c.different, c.not_compared
+                );
+                return Ok(match c.verdict() {
+                    Some(true) => ExitCode::SUCCESS,
+                    Some(false) => ExitCode::from(1),
+                    None => ExitCode::from(2),
+                });
+            }
             let self_check = s.get_flag("reference");
             let command = s.get_one::<String>("command").cloned();
             if !self_check && command.is_none() {
-                return Err(Error::Invalid("pass --reference or --command".into()));
+                return Err(Error::Invalid(
+                    "pass --reference, --command or --compare".into(),
+                ));
             }
             let rates: Vec<u32> = s
                 .get_many::<String>("rates")
@@ -1324,6 +1362,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 in_rate: *s.get_one::<u32>("in-rate").unwrap(),
                 gain_db: *s.get_one::<f64>("gain-db").unwrap(),
                 out_dir: Some(PathBuf::from(s.get_one::<String>("out").unwrap())),
+                stimuli: s.get_one::<String>("stimuli").map(PathBuf::from),
             };
             let ctl = progress_flag();
             let res = modcheck::run(&opts, &ctl)?;

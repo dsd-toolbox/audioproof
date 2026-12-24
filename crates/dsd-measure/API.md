@@ -107,8 +107,8 @@ All return `serde_json::Value` (or plain values) and take a `&dyn Control` where
 * `rate_table`: not a module but the measure test `"rate_table"` (SINAD, THD and noise at the extra DSD rates of the device, such as DSD256 and DSD512).
   It runs inside `measure_device` when `ReferenceDevice::with_rates(...)` or the device's `extra_rates()` is non-empty, else it lands in `not_run`.
 * `modcheck`: fixed-limit check of a modulator at DSD512 and DSD1024 (lower rates are listed as reference rows).
-  `modcheck::run(&ModcheckOptions { command, source_dsd64, rates, form, in_rate, out_dir, gain_db }, ctl) -> Result<Value>` (`command: None` is the built-in modulator),
-  `modcheck::parse_rate("dsd512")`, `modcheck::table(&result) -> String`, plus `LIMITS` and `judge`.
+  `modcheck::run(&ModcheckOptions { command, source_dsd64, rates, form, in_rate, out_dir, stimuli, gain_db }, ctl) -> Result<Value>` (`command: None` is the built-in modulator),
+  `modcheck::parse_rate("dsd512")`, `modcheck::table(&result) -> String`, `modcheck::compare(&a, &b) -> Result<Comparison>` (the output bits of two results), plus `LIMITS` and `judge`.
 * `nulltest`: real-music null test. `ArrayTrack::from_wav(path) -> Result<(ArrayTrack, AudioFormat)>`, then
   `nulltest::compare(&a, &b, &NullOptions::default(), diff_wav: Option<&Path>) -> Result<Value>`: aligns delay (fractional, to the sample),
   matches gain and polarity, subtracts block-wise and returns per-channel depth, third-octave residual and the `verdict` tier. `apply_format_limit` caps the
