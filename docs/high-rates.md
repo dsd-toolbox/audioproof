@@ -207,7 +207,7 @@ The burst file is made in three parts. The reference modulator has no overload p
 audioproof modcheck --reference --rates 512 1024 -o floor
 ```
 
-measures the built-in reference modulator (a documented open design, see [Design](https://github.com/dsd-toolbox/audioproof/blob/9bf11baa8789366e7d9ec0ee58808fe278e3fa4e/docs/design.md)) with the same signals and the same analysis. Its bitstream is as close to an ideal one as the kit can make at these rates, so what this run reads is the floor of the meter: the reference modulator, the reference decoder and the analysis together. A device figure can be trusted as the device's own when it is well above this floor, and every limit must be well above it too.
+measures the built-in reference modulator (a documented open design, see `docs/design.md` at commit `9bf11baa8789`) with the same signals and the same analysis. Its bitstream is as close to an ideal one as the kit can make at these rates, so what this run reads is the floor of the meter: the reference modulator, the reference decoder and the analysis together. A device figure can be trusted as the device's own when it is well above this floor, and every limit must be well above it too.
 
 In this mode one more signal is measured: the 0 dB SACD tone with two defects of known size added before the modulator, a third harmonic at -110 dB and white noise of an 18-bit TPDF dither. Both must be read back within 0.5 dB, so the run also shows that the meter reads a defect that is there.
 
@@ -312,6 +312,6 @@ Checked for this page, at 22.5792, 45.1584, 24.576 and 49.152 MHz:
 - [The gate](options.md#the-gate), which compares a build with the previous release
 - [Command line options](options.md)
 - [Accuracy](accuracy.md) and [methodology limits](methodology-limits.md)
-- [Design](https://github.com/dsd-toolbox/audioproof/blob/9bf11baa8789366e7d9ec0ee58808fe278e3fa4e/docs/design.md) of the reference modulator and decoder, a page of the Python version
+- The design of the reference modulator and decoder: `docs/design.md` at commit `9bf11baa8789`, a page of the Python version
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
