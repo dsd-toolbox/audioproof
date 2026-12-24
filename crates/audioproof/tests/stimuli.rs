@@ -135,15 +135,66 @@ mod matrix {
         assert_eq!(table.matches("left out: ").count(), 3, "{table}");
         let rows = v["rows"].as_array().unwrap();
         assert_eq!(rows.len(), 3, "{v}");
-        for (r, least) in rows.iter().zip([135.0, 100.0, 135.0]) {
+        // IMD: nothing but the noise of the test signal in the windows of the seven products. It changes with the last digit of the
+        // input, and so with the system: 48 inputs that differ there by at most one unit read -134.3 dB on average, with a
+        // standard deviation of 0.6 dB. The limit is 5 standard deviations above. SINAD and DR(A) moved by 0.5 dB at most.
+        for (r, least, imd) in [
+            (&rows[0], 135.0, -131.0),
+            (&rows[1], 100.0, -100.0),
+            (&rows[2], 135.0, -131.0),
+        ] {
             let f = |k: &str| r[k].as_f64().unwrap();
             assert!(f("gain_db").abs() < 0.001, "{r}");
             assert!(f("sinad_db") > least && f("sinad_db") < 200.0, "{r}");
             assert!(f("dr_a_db") > least && f("dr_a_db") < 200.0, "{r}");
-            assert!(f("imd_db") < -least, "{r}");
+            assert!(f("imd_db") < imd, "{r}");
         }
         assert_eq!(rows[1]["stimulus"], "5th-order loop");
         assert_eq!(rows[2]["readback"], "built-in");
+    }
+
+    /// A decoder that adds `k` times the square of the signal. Two tones of amplitude a then have a product of amplitude k a^2 at
+    /// their difference, which is an intermodulation of k a / sqrt(2). One of -125 dB is 6 dB above the limit of the test before.
+    #[test]
+    fn a_small_intermodulation_is_found() {
+        use audioproof::control::{Control, NoControl};
+        use audioproof::device::{Device, DeviceClass, DsdOut, ReferenceDevice, Work};
+        use audioproof::levels::ref_dbfs;
+        struct Square(ReferenceDevice, f64);
+        impl Device for Square {
+            fn name(&self) -> &str {
+                "square"
+            }
+            fn dsd_rate(&self) -> u32 {
+                self.0.dsd_rate()
+            }
+            fn klass(&self) -> DeviceClass {
+                DeviceClass::A
+            }
+            fn dsd_to_pcm(
+                &self,
+                d: &DsdOut,
+                tag: &str,
+                w: &mut Work,
+                c: &dyn Control,
+            ) -> audioproof::error::Result<(Vec<Vec<f64>>, u32)> {
+                let (mut y, fs) = self.0.dsd_to_pcm(d, tag, w, c)?;
+                y.iter_mut().flatten().for_each(|v| *v += self.1 * *v * *v);
+                Ok((y, fs))
+            }
+        }
+        let a = 0.5 * 10f64.powf(ref_dbfs() / 20.0);
+        let k = 10f64.powf(-125.0 / 20.0) * 2f64.sqrt() / a;
+        let dev = Square(ReferenceDevice::new_class_a(2_822_400, 352_800), k);
+        let tools = audioproof::matrix::Tools {
+            without_sox: true,
+            without_ffmpeg: true,
+            ..Default::default()
+        };
+        let v = audioproof::matrix::run(&[Box::new(dev)], &tools, &NoControl).unwrap();
+        let imd = v["rows"][0]["imd_db"].as_f64().unwrap();
+        // the noise of -134.3 dB beside it adds 0.5 dB, and moves by a few tenths
+        assert!((imd + 124.5).abs() < 0.8, "{imd}");
     }
 
     /// Stand-ins for the tools: an ffmpeg that writes a record with a known fault, and two kinds of SoX.
