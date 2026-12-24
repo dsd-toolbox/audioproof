@@ -199,7 +199,7 @@ fn silence_has_no_dynamic_range() {
     assert!(r["not_run"]["levels"]
         .as_str()
         .unwrap()
-        .contains("not in the output at its level"));
+        .contains("the 1 kHz tone at 0 dB SACD is not in the output"));
     // a converter that mutes quiet parts loses the tone as well; at 44.1 kHz no DSD noise is left that would keep it open
     let gated = Shaped {
         inner: ReferenceDevice::new_class_a(2_822_400, 44_100),
@@ -214,6 +214,10 @@ fn silence_has_no_dynamic_range() {
     assert_eq!(r["errors"], json!(["levels"]));
     assert!(r["metrics"]["dynamic_range"]["dr_a_db"].is_null());
     assert_eq!(r["run"]["output_rate"], 44_100);
+    assert!(r["not_run"]["levels"]
+        .as_str()
+        .unwrap()
+        .contains("not in the output at its level"));
     let r = measure(|y| y);
     assert_eq!(r["errors"], json!([]));
     assert!(r["metrics"]["dynamic_range"]["dr_a_db"].as_f64().unwrap() > 140.0);
@@ -1486,6 +1490,20 @@ fn a_silent_device_has_no_delay_and_no_recovery() {
     let only = ["overload", "polarity", "impulse"].map(String::from);
     let silent = shaped(352_800, |y| vec![0.0; y.len()]);
     let r = measure_device(&silent, "tiny", 88_200, Some(&only), &NoControl).unwrap();
+    assert_eq!(r["errors"], json!(["impulse", "polarity", "overload"]));
+    assert!(r["metrics"]["overload_recovery"].is_null() && r["metrics"]["latency"].is_null());
+    assert!(r["not_run"]["overload"]
+        .as_str()
+        .unwrap()
+        .contains("the 1 kHz tone at 0 dB SACD is not in the output"));
+    // a converter that passes the tone and swallows a single impulse gets as far as the impulse, and no further
+    let swallows = shaped(352_800, |y| {
+        let rms = (y.iter().map(|v| v * v).sum::<f64>() / y.len() as f64).sqrt();
+        y.into_iter()
+            .map(|v| if rms < 0.2 { 0.0 } else { v })
+            .collect()
+    });
+    let r = measure_device(&swallows, "tiny", 88_200, Some(&only), &NoControl).unwrap();
     assert_eq!(r["errors"], json!(["impulse", "polarity", "overload"]));
     assert!(r["metrics"]["overload_recovery"].is_null() && r["metrics"]["latency"].is_null());
     assert!(r["not_run"]["overload"]
