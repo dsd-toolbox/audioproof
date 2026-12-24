@@ -13,6 +13,10 @@ A release candidate tag, for example `v0.2.0-rc1`, starts the release gate. The 
 3. **The full profile** of the built-in decoder and modulator, with the rate table at DSD128 and DSD256, against the stored results of 0.1.4.
 4. **Five minutes of fuzzing** for each file reader.
 
+**Projects that use audioproof are told and asked.** With the release candidate, an issue "How to prepare for X.Y.Z" says what changes and which commit to test. The projects that are known to use audioproof run their tests with it and answer there. The final tag waits for their answers, or until the time the issue names.
+
+For that, the changelog section has to say what they need: new and changed functions and options, new error codes and exit statuses, changed defaults, a new analysis version, and what does **not** change. An entry that breaks a caller starts with "**Breaking".
+
 The checks on GitHub cover Linux on x86-64 and ARM, and Windows; macOS runs every night. Class C is not in the full profile, because no correct older result of it exists: the quick profile holds it against class A in the audio band, and one test against a calculated tone.
 
 ## The files
@@ -21,7 +25,7 @@ The final tag starts `release.yml` on GitHub. It runs the whole test suite on ea
 
 - one archive each for Linux x86-64, Linux ARM (both glibc 2.34 or newer) and Windows x86-64; the Windows program is not signed. Each has the licence texts of the Rust crates in the program
 - `SHA256SUMS` for all of them, and build provenance: `gh attestation verify FILE --repo dsd-toolbox/audioproof`
-- the section of this version from the changelog
+- the section of this version from the changelog, and below it "Tested before release": what was run on this commit, counted from the job records
 
 Look at the draft, download one file and check its sum, then publish it. macOS builds from source. Nothing is uploaded to crates.io.
 

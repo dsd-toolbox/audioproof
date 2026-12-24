@@ -90,9 +90,44 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  release:
+  # What was run on this commit, counted from the job records, for the release page. It only reads, and it holds no release up.
+  tested:
     needs: build
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Count what was tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOT_COVERED: >-
+            audio hardware; converters of other projects, because the tests use the built-in ones and stand-ins with known faults;
+            and macOS as a ready-made program, because there is none.
+        run: |
+          count=.github/scripts/tested-before-release.sh
+          plan=https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/ci.md
+          if [ ! -f "$count" ]; then
+            echo "::warning::$count is not there, so the release page will not say what was tested"
+          elif ! bash "$count" --plan "$plan" --not-covered "$NOT_COVERED" > tested.md; then
+            echo "::warning::$count failed, so the release page will not say what was tested"
+            rm -f tested.md
+          fi
+          if [ -s tested.md ]; then cat tested.md; else echo "no figures"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tested
+          path: tested.md
+          if-no-files-found: ignore
+
+  release:
+    needs: [build, tested]
+    # `tested` may fail: the programs do not depend on it
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -106,8 +141,14 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: "*-*-*" # the three programs, named after their targets; not `tested`
           path: dist
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true # without it the page has no block, see below
+        with:
+          name: tested
+          path: tested
       - name: Three files, and their sums
         run: |
           cd dist
@@ -122,5 +163,10 @@ jobs:
         run: |
           base=https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME
           sh scripts/release-notes.sh --link-base "$base" "${GITHUB_REF_NAME#v}" > notes.md
+          if [ -s tested/tested.md ]; then
+            { echo; cat tested/tested.md; } >> notes.md
+          else
+            echo "::warning::the release page does not say what was tested, see the job \"tested\""
+          fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
             --title "audioproof ${GITHUB_REF_NAME#v}" --notes-file notes.md dist/*
