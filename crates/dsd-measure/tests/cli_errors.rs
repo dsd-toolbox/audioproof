@@ -346,6 +346,31 @@ fn nothing_in_a_suite_is_ignored() {
     assert!(code == Some(0) && err.contains("suite mine"), "{err}");
 }
 
+/// A version command that fails is no version, and it is asked before anything is measured.
+#[test]
+fn a_version_command_that_fails_stops_the_run_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let (file, out) = (dir.path().join("suite.toml"), dir.path().join("out"));
+    let text = format!(
+        "[[device]]\nname = 'a'\n[[device]]\nname = 'b'\ncommand = 'conv {{input}} {{output}}'\nversion = \"'{BIN}' no-such-command\"\n"
+    );
+    std::fs::write(&file, text).unwrap();
+    let args = [
+        "run",
+        file.to_str().unwrap(),
+        "--only",
+        "rate_null",
+        "--out",
+        out.to_str().unwrap(),
+    ];
+    let (code, err) = run(&args);
+    assert!(
+        code == Some(1) && err.contains("version command"),
+        "{code:?} {err}"
+    );
+    assert!(!out.exists());
+}
+
 /// The keys that need a converter: a whole number for the gain counts, and the version goes into the result.
 #[test]
 fn gain_and_version_of_a_suite_have_an_effect() {
