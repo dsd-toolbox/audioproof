@@ -22,6 +22,7 @@ Measuring PCM: rate converters, stages that keep the rate, and files that have t
 
 ### Fixed
 
+- **A `[[device]]` with neither `command` nor `adapter` is an error.** It was measured as the built-in converter, so a forgotten command gave that one's good figures under the converter's name. For the built-in one write `adapter = "reference"`.
 - A converter that hangs or crashes at the first tone is run once. Before, every test started it again and waited for the time limit.
 - `modcheck --reference` could not pass in the Rust version: the two rows on the difference between channels were never measured. The built-in modulator's one stream stands for both channels again. Its results now record the bits of two channels, so `modcheck --compare` calls a `--reference` result of 0.2.1 different from one of 0.3.0, although the bits are the same.
 - `audio-verify --timeout` with a value that is no time above 0, such as `-1` or `nan`, is a usage error with status 2. Before, `-1` and `nan` ended with status 1, which the GitHub Action reported as `fail` instead of `error`, and `0` failed the decoder on every file.

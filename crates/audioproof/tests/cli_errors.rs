@@ -267,7 +267,7 @@ fn run_suite(dir: &Path, names: &[&str]) -> (Option<i32>, String) {
     let suite = dir.join("suite.toml");
     let text: String = names
         .iter()
-        .map(|n| format!("[[device]]\nname = '{n}'\n"))
+        .map(|n| format!("[[device]]\nname = '{n}'\nadapter = 'reference'\n"))
         .collect();
     std::fs::write(&suite, text).unwrap();
     let (suite, out) = (suite.to_str().unwrap(), dir.join("out"));
@@ -424,15 +424,24 @@ fn nothing_in_a_suite_is_ignored() {
         ("[suite]\nin_rate = 'x'", "in_rate has to be a rate"),
         ("jobs = 3", "suite file: there is no key \"jobs\""),
     ] {
-        let (code, err) = try_suite(&format!("{head}\n[[device]]\nname = 'x'\n"));
+        let (code, err) = try_suite(&format!(
+            "{head}\n[[device]]\nname = 'x'\nadapter = 'reference'\n"
+        ));
         assert!(
             code == Some(1) && err.contains(words),
             "{head}: {code:?} {err}"
         );
     }
     assert!(!out.exists(), "a refused suite writes nothing");
-    let (code, err) = try_suite("[suite]\nname = 'mine'\n[[device]]\nname = 'x'\n");
+    let (code, err) =
+        try_suite("[suite]\nname = 'mine'\n[[device]]\nname = 'x'\nadapter = 'reference'\n");
     assert!(code == Some(0) && err.contains("suite mine"), "{err}");
+    // a forgotten command is not the built-in device under another name
+    let (code, err) = try_suite("[[device]]\nname = 'x'\n");
+    assert!(
+        code == Some(1) && err.contains("a command is needed"),
+        "{err}"
+    );
 }
 
 /// A DSD rate that cannot be measured, anywhere in the suite, is found before the first device is measured.
@@ -445,7 +454,7 @@ fn a_rate_that_cannot_be_measured_stops_the_run_first() {
         "class = 'B'\nrates = [6144000]",
         "class = 'C'\ntarget_rate = 6144000",
     ] {
-        let text = format!("[suite]\nprofile = 'tiny'\n[[device]]\nname = 'first'\n[[device]]\nname = 'second'\n{second}\n");
+        let text = format!("[suite]\nprofile = 'tiny'\n[[device]]\nname = 'first'\nadapter = 'reference'\n[[device]]\nname = 'second'\nadapter = 'reference'\n{second}\n");
         std::fs::write(&file, text).unwrap();
         let (code, err) = run(&[
             "run",
@@ -469,7 +478,7 @@ fn a_version_command_that_fails_stops_the_run_first() {
     let dir = tempfile::tempdir().unwrap();
     let (file, out) = (dir.path().join("suite.toml"), dir.path().join("out"));
     let text = format!(
-        "[[device]]\nname = 'a'\n[[device]]\nname = 'b'\ncommand = 'conv {{input}} {{output}}'\nversion = '''\"{BIN}\" no-such-command'''\n"
+        "[[device]]\nname = 'a'\nadapter = 'reference'\n[[device]]\nname = 'b'\ncommand = 'conv {{input}} {{output}}'\nversion = '''\"{BIN}\" no-such-command'''\n"
     );
     std::fs::write(&file, text).unwrap();
     let args = [

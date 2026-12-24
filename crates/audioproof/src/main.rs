@@ -704,6 +704,13 @@ fn suite_device(t: &toml::Table) -> Result<SuiteDevice<'_>> {
         k.refuse("target_rate", "is for class C")?;
     }
     k.finish()?;
+    // After the check of the keys, which names a misspelt one. It was measured as the built-in converter, and a forgotten command
+    // gave that one's good figures under this name.
+    if adapter.is_none() && own.is_none() {
+        return Err(Error::Invalid(format!(
+            "device {name:?}: a command is needed, or adapter = \"reference\" for the built-in one"
+        )));
+    }
     Ok(d)
 }
 
