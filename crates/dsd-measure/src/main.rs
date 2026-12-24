@@ -725,6 +725,12 @@ fn device_version(command: &str) -> Result<String> {
         .stdin(std::process::Stdio::null())
         .output()
         .map_err(|e| Error::Invalid(format!("version command {prog:?}: {e}")))?;
+    if !o.status.success() {
+        return Err(Error::Invalid(format!(
+            "version command {command:?} ended with {}",
+            o.status
+        )));
+    }
     let text = [o.stdout, o.stderr].concat();
     let text = String::from_utf8_lossy(&text);
     match text.lines().map(str::trim).find(|l| !l.is_empty()) {
@@ -789,15 +795,20 @@ fn cmd_run(
             .unwrap_or("report"),
     );
     check_folder_names(suite.devices.iter().map(|d| d.name))?;
+    // all of them before the first measurement, so that a typing error in the last one does not cost the others
+    let versions = suite
+        .devices
+        .iter()
+        .map(|d| d.version.map(device_version).transpose())
+        .collect::<Result<Vec<_>>>()?;
     std::fs::create_dir_all(&out_dir)?;
     let ctl = progress_flag();
     let mut had_error = false;
     if let (Some(name), false) = (suite.name, JSON_PROGRESS.load(Ordering::Relaxed)) {
         eprintln!("suite {name}");
     }
-    for d in &suite.devices {
+    for (d, version) in suite.devices.iter().zip(versions) {
         let (name, klass) = (d.name, d.klass);
-        let version = d.version.map(device_version).transpose()?;
         let dev = build_device(
             if d.command.is_some() {
                 name
