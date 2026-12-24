@@ -1,12 +1,12 @@
 //! `dsd::DsdFile` (DSF and DFF) on arbitrary bytes: open, validate, ranged bit reads.
 #![no_main]
 
-use dsd_measure::dsd::DsdFile;
+use audioproof::dsd::DsdFile;
 use libfuzzer_sys::fuzz_target;
 use std::path::PathBuf;
 
 fn scratch() -> PathBuf {
-    std::env::temp_dir().join(format!("dsd-measure-fuzz-{}.bin", std::process::id()))
+    std::env::temp_dir().join(format!("audioproof-fuzz-{}.bin", std::process::id()))
 }
 
 fuzz_target!(|data: &[u8]| {

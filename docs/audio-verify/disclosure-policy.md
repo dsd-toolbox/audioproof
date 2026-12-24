@@ -1,4 +1,4 @@
-[dsd-measure](../../README.md) › [Documentation](../README.md) › [audio-verify](README.md) › Disclosure policy
+[audioproof](../../README.md) › [Documentation](../README.md) › [audio-verify](README.md) › Disclosure policy
 
 # Disclosure policy
 
@@ -12,7 +12,7 @@
 4. For a Rust crate with a security issue, once a fix is released (or the period ends), we file a **RustSec advisory** for the affected versions, with the maintainer's agreement on the wording when they respond. We credit the maintainer's fix, not blame.
 5. The same for other ecosystems: we use that ecosystem's own advisory route.
 
-## A problem in audio-verify or dsd-measure
+## A problem in audio-verify or audioproof
 
 Do not open a public issue. Use the repository's **Security** tab, **Report a vulnerability**, as in [SECURITY.md](../../SECURITY.md). We acknowledge in 7 days and aim to fix in 90. The built-in test files are in scope.
 

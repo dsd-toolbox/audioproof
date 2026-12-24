@@ -1,39 +1,41 @@
-<img src="https://raw.githubusercontent.com/dsd-toolbox/dsd-measure/main/docs/assets/icon-256.png" alt="" width="96">
+<img src="https://raw.githubusercontent.com/dsd-toolbox/audioproof/main/docs/assets/icon-256.png" alt="" width="96">
 
-# dsd-measure
+# audioproof
 
-[![CI](https://github.com/dsd-toolbox/dsd-measure/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dsd-toolbox/dsd-measure/actions/workflows/ci.yml)
-[![CodeQL](https://github.com/dsd-toolbox/dsd-measure/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/dsd-toolbox/dsd-measure/actions/workflows/codeql.yml)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/dsd-toolbox/dsd-measure/badge)](https://scorecard.dev/viewer/?uri=github.com/dsd-toolbox/dsd-measure)
-[![Release](https://img.shields.io/github/v/release/dsd-toolbox/dsd-measure)](https://github.com/dsd-toolbox/dsd-measure/releases/latest)
+[![CI](https://github.com/dsd-toolbox/audioproof/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dsd-toolbox/audioproof/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/dsd-toolbox/audioproof/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/dsd-toolbox/audioproof/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/dsd-toolbox/audioproof/badge)](https://scorecard.dev/viewer/?uri=github.com/dsd-toolbox/audioproof)
+[![Release](https://img.shields.io/github/v/release/dsd-toolbox/audioproof)](https://github.com/dsd-toolbox/audioproof/releases/latest)
 [![MSRV 1.85](https://img.shields.io/badge/MSRV-1.85-orange)](Cargo.toml)
 [![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](#licence-and-credits)
 
-dsd-measure is a Rust library and command line tool that checks the audio quality of DSD and PCM converters, made to run in continuous integration.
+audioproof is a Rust library and command line tool that checks the audio quality of DSD and PCM converters, made to run in continuous integration.
 
 ## Platforms
 
-**No Rust release exists yet.** The releases up to v0.1.4 are the older Python version, which is no longer maintained. **They write tone levels 3.01 dB too low** in `results.json` and `results.csv`; [the changelog](CHANGELOG.md) names the figures and how to correct them. THD, SINAD, dynamic range and noise are not affected.
+The [release page](https://github.com/dsd-toolbox/audioproof/releases) has programs for Linux x86-64, Linux on ARM (both with glibc 2.34 or newer) and Windows x86-64, with checksums. The Windows program is not signed. On macOS, build it from source.
 
-Linux x86-64: every change is tested. Linux on ARM and Windows: the tests run after each merge. macOS: they run every night. The [workflow runs](https://github.com/dsd-toolbox/dsd-measure/actions) show whether they pass.
+This project was called dsd-measure until December 2026. The releases up to v0.1.4 have that name; they are the older Python version, which is no longer maintained. **They write tone levels 3.01 dB too low** in `results.json` and `results.csv`; [the changelog](CHANGELOG.md) names the figures and how to correct them. THD, SINAD, dynamic range and noise are not affected.
+
+Linux x86-64: every change is tested. Linux on ARM and Windows: the tests run after each merge. macOS: they run every night. The [workflow runs](https://github.com/dsd-toolbox/audioproof/actions) show whether they pass.
 
 ## Quick start
 
-Build it from source with a [Rust toolchain](https://rustup.rs), 1.85 or newer:
+Take the program from the release page, or build it from source with a [Rust toolchain](https://rustup.rs), 1.85 or newer:
 
 <!-- docs-run: skip="needs a Rust toolchain" -->
 ```sh
-git clone https://github.com/dsd-toolbox/dsd-measure
-cd dsd-measure
+git clone https://github.com/dsd-toolbox/audioproof
+cd audioproof
 cargo build --release --locked
-target/release/dsd-measure quick reference --class B
+target/release/audioproof quick reference --class B
 ```
 
 The last command measures the built-in reference modulator and writes `report/results.json`. To measure your own converter, give its command with `{input}` and `{output}`:
 
 <!-- docs-run: skip="needs a Rust toolchain and a converter" -->
 ```sh
-target/release/dsd-measure quick mydecoder --class A --command "mydecoder {input} {output}"
+target/release/audioproof quick mydecoder --class A --command "mydecoder {input} {output}"
 ```
 
 The command runs with your rights, so use only commands and suite files you trust.
@@ -59,7 +61,7 @@ It measures THD+N, SINAD, dynamic range, noise, intermodulation, frequency respo
 - [Documentation index](docs/README.md): every page.
 - [Command line options](docs/options.md): every command and the suite file.
 - [Methodology limits](docs/methodology-limits.md): what the figures can and cannot show.
-- [Library API](crates/dsd-measure/API.md): for programs that use the crate.
+- [Library API](crates/audioproof/API.md): for programs that use the crate.
 - [Contributing](CONTRIBUTING.md) and [security reports](SECURITY.md).
 
 ## How to cite

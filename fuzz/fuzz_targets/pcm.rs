@@ -1,7 +1,7 @@
 //! `pcm::PcmStream` (WAV through dsd2pcm, AIFF through `aiff`) on arbitrary bytes.
 #![no_main]
 
-use dsd_measure::pcm::PcmStream;
+use audioproof::pcm::PcmStream;
 use libfuzzer_sys::fuzz_target;
 use std::io::Cursor;
 

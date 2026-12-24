@@ -1,8 +1,8 @@
-[dsd-measure](../README.md) › [Documentation](README.md) › Command line options
+[audioproof](../README.md) › [Documentation](README.md) › Command line options
 
 # Command line options
 
-Every command of the program. `dsd-measure COMMAND --help` lists the options of one command.
+Every command of the program. `audioproof COMMAND --help` lists the options of one command.
 
 | Command | What it does |
 |---|---|
@@ -31,7 +31,7 @@ A wrong option or value ends with status 2 and a message that starts with `error
 
 <!-- docs-run: skip="needs a DSD file and two decoders" -->
 ```sh
-dsd-measure null track.dsf reference@176400 "new=mydecoder {input} {output}" -o null-report
+audioproof null track.dsf reference@176400 "new=mydecoder {input} {output}" -o null-report
 ```
 
 Every decoder gets the same file, and each is compared with the first. With only one named, the built-in reference decoder is the first. The result is `null-report/results.json`, and one line per pair on the terminal. A decoder is one of these:
@@ -47,7 +47,7 @@ All outputs are held in memory: about 1.7 GB for five minutes of stereo at 352.8
 
 ## The gate
 
-`dsd-measure gate OLD NEW` compares two results and ends with status 1 when a figure of the new one is worse than its repeatability allows.
+`audioproof gate OLD NEW` compares two results and ends with status 1 when a figure of the new one is worse than its repeatability allows.
 
 **Nothing measured is never a pass.** The gate fails when a figure is missing in the old result, the new one or both. There are two exceptions: a figure that cannot exist for the device (only a class A device has alias images, and only below 352.8 kHz), and a figure you name with `--accept`, for example `--accept alias_tones.worst_image_db`. A test that failed, such as a converter that did not start or a silent output, is no result to compare: the gate refuses it.
 
@@ -104,7 +104,7 @@ Each device writes a folder named after it. Every character of the name except l
 
 ## See also
 
-- [Library API](../crates/dsd-measure/API.md)
+- [Library API](../crates/audioproof/API.md)
 - [DSD512 and DSD1024](high-rates.md)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

@@ -1,17 +1,17 @@
 cff-version: 1.2.0
-message: "If you use dsd-measure, please cite it as below."
-title: "dsd-measure"
+message: "If you use audioproof, please cite it as below."
+title: "audioproof"
 abstract: "A Rust library and command line tool that checks the audio quality of DSD and PCM converters."
 type: software
 authors:
-  - name: "The dsd-measure authors"
+  - name: "The audioproof authors"
 # Dual-licensed MIT OR Apache-2.0 (see LICENSE-MIT and LICENSE-APACHE). CFF takes one SPDX identifier here, so
 # this names Apache-2.0; the reader may choose either licence.
 license: Apache-2.0
-repository-code: "https://github.com/dsd-toolbox/dsd-measure"
-url: "https://github.com/dsd-toolbox/dsd-measure"
-version: "0.1.4"
-date-released: "2026-11-25"
+repository-code: "https://github.com/dsd-toolbox/audioproof"
+url: "https://github.com/dsd-toolbox/audioproof"
+version: "0.2.0"
+date-released: "2026-12-24"
 keywords:
   - DSD
   - SACD

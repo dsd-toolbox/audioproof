@@ -4,17 +4,29 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
+### Fixed
+
+- `modcheck --reference` could not pass in the Rust version: the two rows on the difference between channels were never measured. The built-in modulator's one stream stands for both channels again.
+
+## 0.2.0 - 2026-12-24
+
+The first release of the Rust version, and the first one called audioproof. It has programs for Linux (x86-64 and ARM) and Windows.
+
 **Read this if you used an earlier version.**
 
 - **0.1.0 to 0.1.4 (Python) wrote tone levels 3.01 dB too low** in `results.json` and `results.csv`. They used the wrong reference: a full-scale sine read -3.01 dBFS. Affected are `fundamental_dbfs`, the multitone `tone_*_dbfs` and `residual_*_dbfs`, the J-Test `carrier_dbfs` and the linearity `measured_dbfs`, and any signal-to-noise ratio you worked out from one of them and a noise figure (3.01 dB too small).
   - Not affected: THD, THD+N, SINAD, dynamic range, noise figures, level errors, the plots, and every figure on the report pages.
   - To correct an old file, add 3.01 dB to the figures named above. `metrics.analysis_version` tells old from new: 2 or lower needs the correction, 3 does not. The Rust version writes the right levels.
 
+### Changed
+
+- **dsd-measure is called audioproof now**: the program, the crate and the repository. There is no alias under the old name. In `results.json` the key `versions.dsd_measure` is `versions.audioproof`, and environment variables start with `AUDIOPROOF_`. Links to the old address and `git clone` are forwarded. **GitHub Actions are not:** a workflow with `uses: dsd-toolbox/dsd-measure/.github/actions/...` stops with `repository not found`, also when it is pinned. Change the address to `dsd-toolbox/audioproof/...`; the commit or tag stays the same.
+
 ### Removed
 
-- **The Python version is gone from the main branch.** dsd-measure is now the Rust library and command line tool in `crates/`. The Python source stays in the history: the tag v0.1.4 has the last release, commit `9bf11baa8789` the last state. It is no longer maintained, and there will be no 0.1.5.
-- With it went what the Rust version does not have yet: report pages and conclusions, FLAC, the `modcheck` options `--output-ext`, `--floor`, `--timeout` and `--keep`, and the commands `limits`, `stimuli`, `check`, `compare`, `init`, `schema` and `cache`.
-- Dropped as well: the browser interface (`dsd-measure ui`), the setup programs for Windows and macOS, the prebuilt wheels, the GitHub Action `gate` on the main branch, and the example reports. A workflow that pins the action to a release tag keeps working.
+- **The Python version is gone from the main branch.** The project is now the Rust library and command line tool in `crates/`. The Python source stays in the history: the tag v0.1.4 has the last release, commit `9bf11baa8789` the last state. It is no longer maintained, and there will be no 0.1.5.
+- With it went what the Rust version does not have yet: report pages and conclusions, FLAC, the `modcheck` options `--output-ext`, `--floor` and `--keep`, and the commands `limits`, `stimuli`, `check`, `compare`, `init`, `schema` and `cache`.
+- Dropped as well: the browser interface (`dsd-measure ui`), the setup programs for Windows and macOS, the prebuilt wheels, the GitHub Action `gate` on the main branch, and the example reports. The releases 0.1.x still have the action; a workflow that pins it to their tag needs the new address (see above).
 
 ### Added
 
@@ -27,7 +39,6 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Fixed
 
-- `modcheck --reference` could not pass in the Rust version: the two rows on the difference between channels were never measured. The built-in modulator's one stream stands for both channels again.
 - **Class C, built-in converter:** it cut every sample at the peak level music may have, and with it DSD64's own ultrasonic noise. Its SINAD at 0 dB SACD read 61 dB instead of 147 dB, and a quiet signal could get a click. The stored results of the Python version have the same fault. `rate_null`, which compares a converter with this one, was limited by it as well.
 - `measure` ends with status 1 when a test failed, for example because the converter did not start. It ended with 0.
 - A suite file is read strictly: an unknown key, a value of the wrong kind or a key without an effect on that device is refused with a sentence. They were ignored, and `gain_db = 3` counted as 0 because it is a whole number. The same goes for options of `measure`, `quick` and `null` that do nothing for the device at hand. `gain_db` of a built-in device is refused as well; `null --suite` used it, `run` never did.
@@ -39,6 +50,8 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - **A silent device** recovered from an overload "in 0 ms". Without the test impulse in the output the delay is not read, and the tests that need it have failed.
 - `measure`, `quick` and `run` end with status 1 when a test named with `--only` could not be measured, and when nothing was measured. `results.json` names the tests that do not exist for the device in `not_applicable`.
 - A converter is stopped after an hour, or after `--timeout` seconds, and has nothing to read on its standard input. One that hung blocked for ever.
+- **A DSD64 decoder with 48, 96 or 192 kHz output** crashed the program in the level test. It is measured now; the multitone and the impulse need an output rate on the 44.1 kHz grid, and the result says so.
+- `measure`, `quick` and `run` refuse a DSD rate of the 48 kHz family at the start. Some tests failed one by one there, and one crashed. `modcheck` judges modulators at 512x48 and 1024x48.
 - A plot says how many points lie outside its axes, and no longer leaves out the last few points of a spectrum.
 - A converter that writes far less sound than it got is a failed test with a sentence that says how much is missing. It crashed the program, and every other result of the run was lost.
 - `null` does not trust an alignment when the delay moves by more than half a sample along the track, for example after a lost sample. Its lowest band begins at 20 Hz, as stated, not at 17.5 Hz. In the library, a sample that is not a number is an error; it could read as silence.

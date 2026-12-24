@@ -1,4 +1,4 @@
-[dsd-measure](../README.md) › [Documentation](README.md) › Performance
+[audioproof](../README.md) › [Documentation](README.md) › Performance
 
 # Performance
 
@@ -20,12 +20,12 @@ The commands, in the order of the table:
 
 <!-- docs-run: skip="the full profile runs for minutes" -->
 ```sh
-dsd-measure --stats measure --device reference --class B --rate 11289600 --in-rate 44100 --profile quick -o quick.json
-dsd-measure --stats measure --device reference --class B --rate 11289600 --in-rate 44100 --profile full -o full.json
-dsd-measure --stats measure --device "dsd-measure modulate {input} {output} 11289600" --class B --rate 11289600 --in-rate 44100 --profile full -o command.json
+audioproof --stats measure --device reference --class B --rate 11289600 --in-rate 44100 --profile quick -o quick.json
+audioproof --stats measure --device reference --class B --rate 11289600 --in-rate 44100 --profile full -o full.json
+audioproof --stats measure --device "audioproof modulate {input} {output} 11289600" --class B --rate 11289600 --in-rate 44100 --profile full -o command.json
 ```
 
-`--stats` prints the time and the peak at the end of the run. It shows the peak of a converter that runs as a separate command only when that command reports it, as the built-in `modulate` does when `DSDM_CHILD_PEAK_FILE` names a file.
+`--stats` prints the time and the peak at the end of the run. It shows the peak of a converter that runs as a separate command only when that command reports it, as the built-in `modulate` does when `AUDIOPROOF_CHILD_PEAK_FILE` names a file.
 
 ## Memory and file length
 
@@ -41,10 +41,10 @@ Files are read, converted and analysed in pieces, so the peak hardly moves when 
 
 <!-- docs-run: skip="needs a WAV file of the length to be measured" -->
 ```sh
-dsd-measure --stats modulate in.wav out.dsf 11289600
+audioproof --stats modulate in.wav out.dsf 11289600
 ```
 
-The other paths, from the tests in `crates/dsd-measure/tests/memory.rs`. The tests fail when the longer run needs over 15 % plus 20 MiB more than the shorter one.
+The other paths, from the tests in `crates/audioproof/tests/memory.rs`. The tests fail when the longer run needs over 15 % plus 20 MiB more than the shorter one.
 
 | Path | Shorter run | Longer run |
 |---|---:|---:|
@@ -55,7 +55,7 @@ The other paths, from the tests in `crates/dsd-measure/tests/memory.rs`. The tes
 
 <!-- docs-run: skip="needs a Rust toolchain" -->
 ```sh
-cargo test --release --locked -p dsd-measure --test memory -- --nocapture --test-threads=1
+cargo test --release --locked -p audioproof --test memory -- --nocapture --test-threads=1
 ```
 
 ## Against the Python version
