@@ -71,10 +71,12 @@ used and how many samples overloaded.
 
 ```rust
 audioproof::measure::measure_device(
-    dev: &dyn device::Device, profile: &str /* "quick" | "full" | "gate" */, in_rate: u32,
+    dev: &dyn device::Device, profile: &str /* "quick" | "full" | "gate" | "tiny" */, in_rate: u32,
     only: Option<&[String]>, ctl: &dyn Control,
 ) -> Result<serde_json::Value>
 ```
+
+`measure_device_jobs` takes `jobs`, the number of tests at a time, before `ctl`; `measure_device` runs one. The profile `tiny` is for tests of the program.
 
 Runs the tests of the profile (or the named ones) and returns `{metrics, plots, not_run, errors, notes, timing_s, reference_chain_ntf}` like
 the Python `measure_device`, including `plots` data arrays (`levels`, `thdn_freq`, `fr`, `spectrum_1k`, `impulse`, `filter`, `group_delay`,
@@ -133,7 +135,7 @@ All return `serde_json::Value` (or plain values) and take a `&dyn Control` where
   `parse(PUBLISHED)` reads the list, `judge(&want, &got, strict_dsd) -> (bool, Vec<String>)` compares.
 * `matrix`: `matrix::run(&devices, &Tools::default(), ctl) -> Result<Value>` measures class A devices with signals from three modulators and class B
   devices through three decoders (`rows`, `not_measured`, `left_out`, `errors`, `complete`); `matrix::table(&result) -> String`.
-* Command line (binary only, behind the default `cli` feature using `clap` 4.6): `file`, `stimulus`, `measure`, `quick`, `run`, `null`, `identical`, `stimuli`, `matrix`, `modcheck`, `resampler`, `pcm-stage`, `gate`, `compare`, `dr`, `modulate`, `versions`.
+* Command line (binary only, behind the default `cli` feature using `clap` 4.6): `file`, `stimulus`, `measure`, `quick`, `run`, `null`, `signals`, `stimuli`, `matrix`, `modcheck`, `resampler`, `pcm-stage`, `gate`, `compare`, `audio-verify`, `flac-decode`, `identical`, `dr`, `modulate`, `versions`.
   Library consumers can pass `--no-default-features` to avoid pulling in `clap` or `toml`.
 
 ## Example for an app shell
