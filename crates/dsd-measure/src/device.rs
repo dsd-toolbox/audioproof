@@ -754,6 +754,8 @@ impl Device for CliDevice {
         let _ = std::fs::remove_file(&i);
         let f = DsdFile::open(&o)?;
         f.validate()?;
+        let want = x.first().map_or(0, Vec::len) as f64 / fs as f64;
+        whole_output(&self.name, f.samples as f64 / f.rate as f64, want)?;
         if dsd_rate != self.dsd_rate && f.rate != dsd_rate {
             return Err(Error::Invalid(format!(
                 "{} was asked for {dsd_rate} Hz and wrote {} Hz",
@@ -810,6 +812,17 @@ pub(crate) fn run_template(
         return Err(Error::Format(format!(
             "the device command failed ({st}): {}",
             e.trim().chars().take(400).collect::<String>()
+        )));
+    }
+    Ok(())
+}
+
+/// Did the converter write about as much as it got? A filter may cost some samples at the ends, not a quarter of a second and not
+/// half of a short record. Without this the analysis would look for a signal that is not there.
+fn whole_output(name: &str, got_s: f64, want_s: f64) -> Result<()> {
+    if got_s < (want_s - 0.25).max(0.5 * want_s) {
+        return Err(Error::Invalid(format!(
+            "{name} wrote {got_s:.2} s of sound where {want_s:.2} s went in"
         )));
     }
     Ok(())
@@ -886,6 +899,12 @@ impl Device for CliDeviceA {
         let (mut y, fs) = PcmStream::open(&o)?.read_all()?;
         let _ = std::fs::remove_file(&i);
         let _ = std::fs::remove_file(&o);
+        let shortest = y.iter().map(Vec::len).min().unwrap_or(0);
+        whole_output(
+            &self.name,
+            shortest as f64 / fs as f64,
+            dsd.samples() as f64 / dsd.rate as f64,
+        )?;
         let g = 10f64.powf(self.gain_db / 20.0);
         if g != 1.0 {
             for ch in &mut y {
@@ -959,6 +978,11 @@ impl Device for CliDeviceC {
                 f.rate, self.target_rate
             )));
         }
+        whole_output(
+            &self.name,
+            f.samples as f64 / f.rate as f64,
+            dsd.samples() as f64 / dsd.rate as f64,
+        )?;
         Ok(DsdOut::from_one(f))
     }
 }

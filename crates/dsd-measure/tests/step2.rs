@@ -924,3 +924,37 @@ fn the_null_does_not_pass_another_level_polarity_or_delay() {
     );
     assert_eq!(run(inverted, Some(wide))["limits"]["pass"], true);
 }
+
+/// One sample lost in the middle: no single delay fits, and the result says so instead of giving a depth.
+#[test]
+fn a_delay_that_moves_along_the_track_is_not_trusted() {
+    let fs = 44_100u32;
+    // 95 s: the delay is read in pieces of 12 s, and some of them have to lie on either side of the middle
+    let music: Vec<f64> = (0..4)
+        .flat_map(|k| band_noise(fs, 30.0, 18_000.0, 9 + k))
+        .collect();
+    let mut lost = music.clone();
+    lost.remove(music.len() / 2);
+    let track = |x: Vec<f64>| ArrayTrack {
+        data: vec![x],
+        rate: fs,
+    };
+    let opts = NullOptions {
+        limits: Some(NullLimits::default()),
+        ..NullOptions::default()
+    };
+    let r = nulltest::compare(&track(music.clone()), &track(lost), &opts, None).unwrap();
+    assert_eq!(r["verdict"]["tier"], "untrustworthy", "{}", r["trust"]);
+    assert!(r["trust"]["reason"].as_str().unwrap().contains("delay"));
+    assert_eq!(r["limits"]["pass"], false);
+    let mut bad = music.clone();
+    bad[70_000] = f64::NAN;
+    assert!(nulltest::compare(&track(music), &track(bad), &opts, None).is_err());
+}
+
+#[test]
+fn a_tone_above_the_nyquist_frequency_has_no_lobe() {
+    let p = vec![1.0; 100];
+    assert_eq!(dsd_measure::analyse::lobe_power(&p, 500, 10), 0.0);
+    assert_eq!(dsd_measure::analyse::lobe_power(&p, 50, 10), 21.0);
+}

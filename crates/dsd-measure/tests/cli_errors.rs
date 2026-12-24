@@ -531,3 +531,45 @@ fn the_null_gate_fails_a_louder_file() {
     );
     assert_eq!(run(&["null", a, b, "--max-gain-db", "0.1"]).0, Some(2));
 }
+
+/// A converter that writes too little is named with what is missing. It once crashed the whole program, and every other result
+/// of the run was lost.
+#[cfg(unix)]
+#[test]
+fn a_converter_that_writes_too_little_is_a_failed_test_not_a_crash() {
+    use dsd_measure::wav::{write_wav, Subtype};
+    let dir = tempfile::tempdir().unwrap();
+    for samples in [0usize, 1000, 70_000] {
+        let (short, out) = (dir.path().join("short.wav"), dir.path().join("r.json"));
+        write_wav(&short, &[vec![0.0; samples]], 88_200, Subtype::Pcm16).unwrap();
+        let device = format!(
+            "sh -c 'cp {} \"$1\"' x {{output}} {{input}}",
+            short.display()
+        );
+        let args = [
+            "measure",
+            "--device",
+            &device,
+            "--class",
+            "A",
+            "--profile",
+            "tiny",
+            "--only",
+            "levels,noise",
+            "--out",
+            out.to_str().unwrap(),
+        ];
+        let (code, err) = run(&args);
+        assert_eq!(code, Some(1), "{samples}: {err}");
+        let r: serde_json::Value = serde_json::from_slice(&std::fs::read(&out).unwrap()).unwrap();
+        assert_eq!(r["errors"], serde_json::json!(["levels", "noise"]));
+        assert!(
+            r["not_run"]["levels"]
+                .as_str()
+                .unwrap()
+                .contains("s of sound where"),
+            "{}",
+            r["not_run"]
+        );
+    }
+}

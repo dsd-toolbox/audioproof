@@ -72,6 +72,9 @@ pub enum Win {
 }
 
 /// Single-segment one-sided power spectrum of the first `nfft` samples.
+///
+/// # Panics
+/// When `x` has fewer than `nfft` samples. The same goes for every analysis here that takes an `nfft`.
 pub fn power_spectrum(x: &[f64], nfft: usize, window: Win) -> Vec<f64> {
     assert!(x.len() >= nfft, "need {nfft} samples, got {}", x.len());
     let w = if window == Win::Bh7 {
@@ -131,8 +134,9 @@ pub fn tone_bin(f: f64, nfft: usize, fs: f64) -> usize {
 }
 
 pub fn lobe_power(p: &[f64], k: usize, half: usize) -> f64 {
-    let (lo, hi) = (k.saturating_sub(half), p.len().min(k + half + 1));
-    p[lo..hi].iter().sum()
+    let hi = p.len().min(k + half + 1);
+    // a tone above the Nyquist frequency has no lobe
+    p[k.saturating_sub(half).min(hi)..hi].iter().sum()
 }
 
 pub fn band_mask(nfft: usize, fs: f64, lo: f64, hi: f64) -> Vec<bool> {
@@ -611,7 +615,7 @@ pub fn multitone_metrics(
         let bins: Vec<usize> = tone_bins
             .iter()
             .cloned()
-            .filter(|&b| b as f64 * fs / nfft as f64 <= f_max)
+            .filter(|&b| b < p.len() && b as f64 * fs / nfft as f64 <= f_max)
             .collect();
         let tone_p: Vec<f64> = bins.iter().map(|&b| p[b]).collect();
         let f = freqs(nfft, fs);
