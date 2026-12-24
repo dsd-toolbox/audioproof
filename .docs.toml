@@ -1,6 +1,6 @@
 # Settings for the shared DSD Toolbox docs tools (dsd-toolbox/dsd-toolbox, tools/docs and
 # docs/docs-tooling.md), run by .github/workflows/docs.yml and docs-audit.yml.
-name = "dsd-measure"
+name = "audioproof"
 kind = "app"                # a Rust command line tool and library
 default_branch = "main"
 

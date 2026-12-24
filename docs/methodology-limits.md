@@ -1,10 +1,10 @@
-[dsd-measure](../README.md) › [Documentation](README.md) › Methodology limits
+[audioproof](../README.md) › [Documentation](README.md) › Methodology limits
 
 # Methodology limits
 
-What dsd-measure can and cannot claim today, in plain words. A hostile methodology review of 0.1.2 found the analysers sound against known answers and the claims too strong; this page is the list of claims that are not yet supported, and what stands behind each one.
+What audioproof can and cannot claim today, in plain words. A hostile methodology review of 0.1.2 found the analysers sound against known answers and the claims too strong; this page is the list of claims that are not yet supported, and what stands behind each one.
 
-> The figures, commands and file names on this page belong to the Python version 0.1.x, which was the reference for the Rust version. The Rust version is held against its recorded results ([tests](../crates/dsd-measure/tests/parity_quick.rs)). The files it names are in the history of this repository, at commit `9bf11baa8789`.
+> The figures, commands and file names on this page belong to the Python version 0.1.x, which was the reference for the Rust version. The Rust version is held against its recorded results ([tests](../crates/audioproof/tests/parity_quick.rs)). The files it names are in the history of this repository, at commit `9bf11baa8789`.
 
 ## What a report supports today
 
@@ -29,8 +29,30 @@ What dsd-measure can and cannot claim today, in plain words. A hostile methodolo
 - **One stimulus family.** Class A devices are fed DSD made by the built-in modulator only. A decoder tuned to that modulator's spectrum, or one that reads differently on another modulator's noise, is not found. Class B devices are judged through the built-in decoder only.
 - **One level and one tone.** The headline is 1 kHz at 0 dB SACD (-6.02 dBFS). Nothing is tested above +3.1 dB SACD for class A. A converter that distorts only at other tones or levels can read well in the headline.
 - **Ultrasonic content** is not scored by SINAD, which integrates 20 Hz to 20 kHz with a brick wall. A decoder that passes all the shaped noise reads well in band.
-- **Repeatability.** Without `--repeat` every figure is one deterministic run: one dither seed, tone phase and record. With it, the interval covers these and the sub-sample offset, and nothing else ([accuracy](accuracy.md#intervals-in-a-result)).
+- **Repeatability.** Without `--repeat` every figure is one deterministic run: one dither seed, tone phase and record. With it, the interval covers these and the sub-sample offset, and nothing else ([accuracy](accuracy.md#intervals-in-a-result)). How far the signal alone moves a figure is [below](#the-chance-part-of-a-single-run).
 - **Near the tone.** Energy within 13.5 Hz of the tone is not counted (the notch), which hides skirt noise close to the carrier.
+
+## The chance part of a single run
+
+Class A and C devices are fed DSD from the built-in modulator, and a modulator is chaotic: a change in the last bits of its input gives another bit stream with another noise pattern. A figure close to that noise moves with it, although nothing about the device changed.
+
+Measured on 2026-12-23: dsd2pcm 0.2.0, class A, quick profile, fed 24 signals that differ only by 1 part in 10^12 in level.
+
+| dsd2pcm filter | THD, lowest to highest | SINAD, lowest to highest | DR(A), lowest to highest |
+|---|---|---|---|
+| `fast`, cutoff 40, 88.2 kHz | -147.4 to -145.2 dB | 121.9 to 122.2 dB | 126.4 to 126.6 dB |
+| `fast`, cutoff wide, 176.4 kHz | -140.5 to -138.2 dB | 116.0 to 116.3 dB | 120.2 to 120.4 dB |
+
+What follows from it:
+
+- **A THD near -145 dB from one run has a chance part of more than 2 dB.** Quote it with its spread, or as a round number. SINAD and dynamic range move by a few tenths.
+- **Compare two builds on the same signal.** One run of the program feeds every device the same bits, so the chance part is the same for both. Two runs with different versions of the program, or on different processors, may not be.
+- The spread belongs to the device and the figure. Other filters and other figures need their own; it is measured only for these two.
+- Class B devices are fed PCM, so our modulator adds no chance part to them. A device with a modulator of its own has its own.
+
+**The wide-band THD can jump.** `thd_wide_vs_frequency` counts a harmonic above the audio band only when it stands 10 dB above the noise beside it. At DSD64 the 5th harmonic of a 5, 10 or 15 kHz tone is close to that line. In 24 runs of the built-in modulator whose inputs differ by 1 part in 10^12, the figure for 10 kHz was -91.4 to -90.0 dB 23 times and -60.4 dB once. The harmonic was there every time, 5 to 11 dB above the noise. Use `thd_wide_vs_frequency_bound` to compare devices: it counts every harmonic together with the noise in its place, and does not jump.
+
+Not traced yet: the results stored for dsd2pcm 0.2.0 with version 0.1.2 have a DR(A) 0.1 dB above the highest of the 24 values for the first filter. Its THD and SINAD lie inside.
 
 ## Null test passbands
 
@@ -57,7 +79,7 @@ A converter that writes integer PCM adds rounding noise whatever its decoder doe
 
 The AES17-2020 clauses below were checked against the standard itself.
 
-| Item | AES17-2020 | dsd-measure |
+| Item | AES17-2020 | audioproof |
 |---|---|---|
 | Band edge and the dBFS reference (a sine whose peak is full scale) | 20 kHz; 0 dBFS is a full-scale sine | the same |
 | Test tone | 997 Hz | 1 kHz, adjusted to a whole number of cycles in the record |

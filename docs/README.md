@@ -1,15 +1,16 @@
-[dsd-measure](../README.md) › Documentation
+[audioproof](../README.md) › Documentation
 
-<img src="https://raw.githubusercontent.com/dsd-toolbox/dsd-measure/main/docs/assets/icon-256.png" alt="" width="96">
+<img src="https://raw.githubusercontent.com/dsd-toolbox/audioproof/main/docs/assets/icon-256.png" alt="" width="96">
 
 # Documentation
 
-The documentation index for dsd-measure, the tool that checks the audio quality of DSD and PCM converters.
+The documentation index for audioproof, the tool that checks the audio quality of DSD and PCM converters.
 
 ## Use
 
 - [Command line options](options.md): every command and the suite file.
-- [Library API](../crates/dsd-measure/API.md): for programs that use the crate.
+- [audio-verify](audio-verify/README.md): is a FLAC decoder bit-exact? With a [GitHub Action](audio-verify/action.md), the [results](audio-verify/results.md) so far and the [disclosure policy](audio-verify/disclosure-policy.md).
+- [Library API](../crates/audioproof/API.md): for programs that use the crate.
 - [DSD512 and DSD1024](high-rates.md): the modulator check for the high DSD rates and its limits.
 
 ## Reference

@@ -1,10 +1,10 @@
-[dsd-measure](../README.md) › [Documentation](README.md) › Accuracy
+[audioproof](../README.md) › [Documentation](README.md) › Accuracy
 
 # Accuracy
 
-How the numbers of dsd-measure are checked, how well they agree with signals whose answer is known, with a second analyser written separately and with other tools, and where they are known to stop being exact. Everything here can be re-run: `scripts/validate.sh` makes every table on this page.
+How the numbers of audioproof are checked, how well they agree with signals whose answer is known, with a second analyser written separately and with other tools, and where they are known to stop being exact. Everything here can be re-run: `scripts/validate.sh` makes every table on this page.
 
-> The figures, commands and file names on this page belong to the Python version 0.1.x, which was the reference for the Rust version. The Rust version is held against its recorded results ([tests](../crates/dsd-measure/tests/parity_quick.rs)). The files it names are in the history of this repository, at commit `9bf11baa8789`.
+> The figures, commands and file names on this page belong to the Python version 0.1.x, which was the reference for the Rust version. The Rust version is held against its recorded results ([tests](../crates/audioproof/tests/parity_quick.rs)). The files it names are in the history of this repository, at commit `9bf11baa8789`.
 
 ## Contents
 
@@ -137,7 +137,7 @@ The sine-fit and notch methods use the exact stimulus frequency and a Kaiser-wei
 
 Error against the known answer (dB) on the same synthetic files, from each analyser and tool:
 
-| Metric | Case | Truth | dsd-measure | Sine-fit analyser | SoX | ffmpeg |
+| Metric | Case | Truth | audioproof | Sine-fit analyser | SoX | ffmpeg |
 |---|---:|---:|---:|---:|---:|---:|
 | THD+N, dB | -6 dBFS tone, harmonic -100 dB | -99.586 | -0.017 | 0.003 | 0.006 | n/a |
 | tone level, dBFS rms | -6 dBFS tone | -6.000 | -0.000 | -0.000 | 0.000 | -0.000 |
@@ -178,7 +178,7 @@ Archimago's 2021-10 and 2022-06 posts use SoX-DSD as the modulator and measure D
 | dr-sdm-8 | sdm-8 | DSD64 | -60.0 | default | 82.2 | -85.1 | -97.8 |
 | dr-clans-8 | clans-8 | DSD64 | -60.0 | default | 62.9 | -63.6 | -77.3 |
 
-| Run | 50 kHz (dBFS/Hz) | 100 kHz (dBFS/Hz) | Highest 1/3 octave (kHz) | 20-40 kHz (dBFS) | 40-96 kHz (dBFS) |
+| Run | 1/3 octave at 50 kHz (dBFS/Hz) | 1/3 octave at 100 kHz (dBFS/Hz) | Highest 1/3 octave (kHz) | 20-40 kHz (dBFS) | 40-96 kHz (dBFS) |
 |---|---:|---:|---:|---:|---:|
 | a21-clans-4 | -104.3 | -82.9 | 226 | -77.4 | -43.5 |
 | a21-clans-6 | -100.7 | -77.7 | 226 | -78.2 | -38.0 |
@@ -254,7 +254,7 @@ It was measured on the quick suite of the reference chain (DSD64, class A at 44.
 
 These figures are for one set of coefficients. The range over other last bits is wider; see [the last bits of the design](#the-last-bits-of-the-design).
 
-"Allowed between two runs" is three standard deviations of a difference (3 x 1.414 x the larger standard deviation of the two interpolators below), rounded up; the release gate uses these values. The figures of the reference chain are the worst case, because they are all noise: a converter that is clear of the floor repeats better. A decoder (class A) that is deterministic gets the identical bitstream in both runs, so its own figures repeat exactly; the spread then matters only between versions of dsd-measure. The multitone range and the alias image are read from single bins, which is why they spread most. The decoder alone has no modulator in front of it and reads the same in every run.
+"Allowed between two runs" is three standard deviations of a difference (3 x 1.414 x the larger standard deviation of the two interpolators below), rounded up; the release gate uses these values. The figures of the reference chain are the worst case, because they are all noise: a converter that is clear of the floor repeats better. A decoder (class A) that is deterministic gets the identical bitstream in both runs, so its own figures repeat exactly; the spread then matters only between versions of audioproof. The multitone range and the alias image are read from single bins, which is why they spread most. The decoder alone has no modulator in front of it and reads the same in every run.
 
 The multitone range of the 0.1.1 reference chain was published as 150.7 dB. With 12 seeds the same 0.1.1 chain reads 151.0 to 153.7 dB (mean 152.4 dB): 150.7 dB was one draw from the low end, and a tolerance of 1 dB around it was narrower than the figure repeats.
 
@@ -272,7 +272,7 @@ The ensemble above changes only the input. There is a second cause of spread, an
 
 **Until 0.1.4 every machine computed the coefficients itself.** Machines did not agree on them. On x86-64 and on aarch64 the complex dot product behind `numpy.poly` adds its terms in another order. For the design used at 0 dB SACD at DSD64 that changes one numerator coefficient by 2 units in the last place, and THD reads -161.3 to -161.9 dB instead of -163.4 to -164.2 dB. (Compared bit by bit with NumPy 2.5.5 and SciPy 1.18.1; the aarch64 side was computed under emulation and agrees with the -161.3 dB that an ARM board had read.) On x86-64 without AVX2 and FMA only the denominator changes, and no figure moves.
 
-**The coefficients are stored** in `crates/dsd-measure/data/ntf.json` and every machine uses them. They are the numbers that x86-64 computes with the NumPy and SciPy versions of `requirements.lock`, written once by `scripts/make-ntf.py`. They were taken because every published figure was made with them, not for their results. On most rows of the table below they do read better than the middle of the range, so the range is the honest statement. The SHA-256 of the file starts with `dd0de56a75496d0c`, and a test holds it.
+**The coefficients are stored** in `crates/audioproof/data/ntf.json` and every machine uses them. They are the numbers that x86-64 computes with the NumPy and SciPy versions of `requirements.lock`, written once by `scripts/make-ntf.py`. They were taken because every published figure was made with them, not for their results. On most rows of the table below they do read better than the middle of the range, so the range is the honest statement. The SHA-256 of the file starts with `dd0de56a75496d0c`, and a test holds it.
 
 **The reference chain version is 3 since then.** Reports name it. Storing the coefficients moves no figure on x86-64. On ARM it does: do not compare a version 2 result made on ARM with a version 3 result by a figure near the reference floor.
 
@@ -319,12 +319,7 @@ Since 0.1.3 the interpolator in front of the reference modulator runs each filte
 
 A single 0.1.3 report is one draw from this distribution, as a 0.1.1 report was: its SINAD reads 146.9 dB where the 0.1.1 report read 147.0 dB, and its multitone floor 152.7 dB where 0.1.1 read 150.7 dB. The stimulus cache and the parallel runner change nothing at all: a cached run, a run with any number of jobs and a serial run without the cache write the same `results.json`, number for number (`tests/test_perf.py`).
 
-To run the ensemble again (12 seeds, four runs at a time; about four minutes of one core per seed, and up to 2.5 GB of memory per run):
-
-<!-- docs-run: skip="ensemble of repeated runs for the release gate, many CPU-hours" -->
-```sh
-sh scripts/repeatability/run.sh ensemble 12 4
-```
+The program that ran the ensemble was part of the Python version. It is in the history, at commit `9bf11baa8789`.
 
 ## Known limits
 

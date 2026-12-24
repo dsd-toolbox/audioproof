@@ -1,23 +1,28 @@
-[dsd-measure](../README.md) › [Documentation](README.md) › Command line options
+[audioproof](../README.md) › [Documentation](README.md) › Command line options
 
 # Command line options
 
-Every command of the program. `dsd-measure COMMAND --help` lists the options of one command.
+Every command of the program. `audioproof COMMAND --help` lists the options of one command.
 
 | Command | What it does |
 |---|---|
 | `quick` | measures one converter: the built-in reference, a known tool, or any command with `{input}` and `{output}` |
 | `run` | runs a suite file (TOML) and writes `results.json` for each device |
 | `measure` | measures a class A, B or C device given by a command, with free choice of rates and tests |
-| `modcheck` | judges a PCM-to-DSD modulator at DSD512 and DSD1024 against fixed limits |
-| `null` | compares two WAV or AIFF files after aligning them |
+| `modcheck` | judges a modulator at DSD512 and DSD1024 against fixed limits; with `--source dsd64` a DSD-to-DSD converter |
+| `null` | compares two WAV or AIFF files after aligning them, or one DSD file through two or more [decoders](#the-null-test) |
+| `signals` | writes the test signals a run feeds a converter, with their hashes |
 | `gate` | compares two results and fails when the new one is worse than its repeatability allows |
 | `compare` | compares two results measured with `--repeat` and marks the figures that differ |
+| `audio-verify` | checks that a [FLAC decoder is bit-exact](audio-verify/README.md) and survives damaged files |
+| `flac-decode` | decodes a FLAC file with the strict reference reader into a WAV file |
 | `dr` | dynamic range, loudness, peaks and clipping of a file or a folder (WAV, AIFF, DSF, DSDIFF) |
 | `file` | level, dynamic range and spectrum of a DSF or DSDIFF file |
 | `modulate` | turns a WAV or AIFF file into DSF with the reference modulator |
 | `stimulus` | writes a sine through the reference modulator |
 | `versions` | prints versions |
+
+`quick`, `run` and `measure` do several tests at a time: one for each processor core, at most four, or as many as `--jobs` says. The figures do not depend on it. Each one takes memory: the quick profile at DSD64 needs about 0.25 GB with one job and 0.75 GB with four.
 
 A wrong option or value ends with status 2 and a message that starts with `error:`. A file that cannot be read ends with status 1.
 
@@ -25,9 +30,9 @@ A wrong option or value ends with status 2 and a message that starts with `error
 
 <!-- docs-run: skip="needs a converter, and takes several times as long as one run" -->
 ```sh
-dsd-measure quick mydecoder --command "mydecoder {input} {output}" --repeat 8 --out old
-dsd-measure quick mydecoder --command "mydecoder-new {input} {output}" --repeat 8 --out new
-dsd-measure compare old new
+audioproof quick mydecoder --command "mydecoder {input} {output}" --repeat 8 --out old
+audioproof quick mydecoder --command "mydecoder-new {input} {output}" --repeat 8 --out new
+audioproof compare old new
 ```
 
 `--repeat N` (`quick`, `measure`, `run`) measures over N realisations of the test signals, 8 or more. Each has another dither seed, tone phase, sub-sample offset and record start. The table then gives each figure as `x +- y dB`: the median, and the distance to the farthest run. Only the tests behind the table run again. `results.json` holds the intervals in `metrics.repeatability`; its other figures are those of the first run, the same as without the option.
@@ -36,13 +41,44 @@ dsd-measure compare old new
 
 | Verdict | Meaning |
 |---|---|
-| `differs` | the intervals do not overlap, and neither figure is at the floor |
+| `worse`, `better` | the intervals do not overlap |
 | `not told apart` | the intervals overlap or touch |
-| `at the floor` | at least one figure is within 6 dB of the floor of the reference chain, or beyond it |
+| `at the floor` | both figures are within 6 dB of the floor of the reference chain, or beyond it |
 | `floor not known` | the intervals do not overlap, but no floor was measured for this figure |
+| `too uneven` | the intervals overlap only because they are wider than 20 dB together, for example when a converter was mute in one run |
 | `not in both` | one result does not have the figure |
 
-Results with another DSD rate, class, profile, input rate, output rate or analysis version are refused, and so are results without intervals. `compare` does not fail on a difference; `gate` is the check for a release. `--json FILE` writes the rows.
+When only one of the two is at the floor, the change reads `or more`: the floor hides how good that one is, so the true difference is at least as large.
+
+The status is 0 when no figure is worse, 1 when one is, and 2 when none is worse but one could not be compared. Results that do not belong together are refused with status 1: another DSD rate, class, profile, input rate, output rate or analysis version, a failed test, or no intervals. `compare` finds small differences; `gate` is the check for a release, with fixed tolerances. `--json FILE` writes the rows.
+
+`measure`, `quick` and `run` end with status 1 when a test failed, when a test you named with `--only` could not be measured, and when nothing was measured at all. A test that does not exist for the device, such as alias images of a modulator, is named and does no harm. A converter has failed when it does not start, ends with an error, writes another DSD rate than it was asked for, another number of channels, or far too little or too much sound. After an hour it is stopped; `--timeout SECONDS` changes that.
+
+## The null test
+
+<!-- docs-run: skip="needs a DSD file and two decoders" -->
+```sh
+audioproof null track.dsf reference@176400 "new=mydecoder {input} {output}" -o null-report
+```
+
+Every decoder gets the same file, and each is compared with the first. With only one named, the built-in reference decoder is the first. The result is `null-report/results.json`, and one line per pair on the terminal. A decoder is one of these:
+
+- `reference` or `reference@RATE`: the built-in decoder.
+- `ffmpeg`, `dsd2pcm` or `sox-dsd`: that program. `dsd2pcm:--filter fast` adds arguments.
+- `NAME=COMMAND` with `{input}` and `{output}`. In front of the command, `dsd:` says that it writes DSD, `pcm44100:` (any rate) gives it PCM decoded from the file, and `dff:` gives it a DSDIFF file.
+- The name of a `[[device]]` in the file given with `--suite`.
+
+The comparison finds the delay, gain and polarity between two outputs and takes them away before it looks at the rest. They are in the result (`delay_us`, `gain_db`, `polarity_inverted`) and do not lower the null depth. For a check between two builds use `--gate`: it ends with status 1 when the gain is above 0.000001 dB, the delay above 0.001 microseconds, the polarity inverted, the null depth below 100 dB, the lengths different, or the alignment cannot be trusted. `--max-gain-db`, `--max-offset-us`, `--allow-inverted`, `--min-depth-db` and `--max-length-ms` change these limits. Only the shorter length is compared, and the result has both (`lengths`). With `--gain none` the gain is not looked for: a difference in level then shows in the null depth, and `--max-gain-db` has nothing to check.
+
+All outputs are held in memory: about 1.7 GB for five minutes of stereo at 352.8 kHz per decoder.
+
+## The gate
+
+`audioproof gate OLD NEW` compares two results and ends with status 1 when a figure of the new one is worse than its repeatability allows.
+
+**Nothing measured is never a pass.** The gate fails when a figure is missing in the old result, the new one or both. There are two exceptions: a figure that cannot exist for the device (only a class A device has alias images, and only below 352.8 kHz), and a figure you name with `--accept`, for example `--accept alias_tones.worst_image_db`. A test that failed, such as a converter that did not start or a silent output, is no result to compare: the gate refuses it.
+
+Both results have to come from the same conditions: analysis version, device class, DSD rate, output rate, profile, tests, rate and source of the test signals. They are in `results.json` under `run` and `metrics`. `--scale 2` doubles what every figure may move.
 
 ## The suite file
 
@@ -66,11 +102,37 @@ adapter = "reference"
 class = "A"
 ```
 
+| Key of `[[device]]` | For | Meaning |
+|---|---|---|
+| `name` | every device | its name and folder |
+| `adapter` | every device | `reference` (the built-in one), `cli` (a command), or a known tool: `ffmpeg`, `dsd2pcm`, `sox-dsd` |
+| `command` | not `reference` | the program with `{input}` and `{output}`, and `{rate}` for class B |
+| `class` | every device | `A` (default), `B` or `C` |
+| `dsd_rate` | every device | DSD rate in Hz, 2822400 by default |
+| `rates` | class A and B | more DSD rates for the rate table; a class B command needs `{rate}` |
+| `out_rate` | built-in class A | PCM rate it writes, 352800 by default |
+| `target_rate` | class C | DSD rate it writes, 11289600 by default |
+| `gain_db` | a command | gain in dB added to what the converter writes, to make up for a level it takes away; every figure is read with it |
+| `source` | class B command | `dsd64` instead of `pcm` |
+| `input_ext` | class A command | `dff` instead of `dsf` |
+| `version` | a command | a command that prints the converter's version; its first line goes into the result |
+
+`[suite]` takes `name`, `profile`, `out` and `in_rate`. Any other key, a value of the wrong kind, or a key that does nothing for the device is refused before anything is measured.
+
+A converter that takes DSD and writes DSD can be measured as class B with `source = "dsd64"`: `{input}` is then a DSD64 file made by the reference modulator, so its figures include that first stage. To measure it alone, use class C.
+
+On Windows, put a command with a path between three single quotes. In a text with double quotes, TOML reads `\` as the start of a special character:
+
+<!-- docs-run: skip="an example, not a command" -->
+```toml
+command = '''"C:\Program Files\My Decoder\decode.exe" {input} {output}'''
+```
+
 Each device writes a folder named after it. Every character of the name except letters, digits, `-` and `_` becomes `-`, and two names that would share a folder are refused, also when they differ only in capitals. A suite file is a program: its commands run with your rights.
 
 ## See also
 
-- [Library API](../crates/dsd-measure/API.md)
+- [Library API](../crates/audioproof/API.md)
 - [DSD512 and DSD1024](high-rates.md)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
