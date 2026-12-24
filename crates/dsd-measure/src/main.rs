@@ -506,14 +506,8 @@ fn cmd_run(
                 klass.as_str()
             );
         }
-        let res = repeat::measure_repeated(
-            dev.as_ref(),
-            profile,
-            in_rate,
-            only.as_deref(),
-            runs,
-            &ctl,
-        )?;
+        let res =
+            repeat::measure_repeated(dev.as_ref(), profile, in_rate, only.as_deref(), runs, &ctl)?;
         end_progress();
         if let Some(t) = repeat::table(&res["metrics"]) {
             println!("{name}\n{t}\n");

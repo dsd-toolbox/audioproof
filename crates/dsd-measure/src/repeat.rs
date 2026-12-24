@@ -479,8 +479,10 @@ pub fn compare(old: &Value, new: &Value) -> Vec<Value> {
             }
             _ => "not in both",
         };
-        rows.push(json!({"label": fig.label, "key": key, "old": a, "new": b, "change_db": change,
-            "change_half_db": half, "verdict": verdict}));
+        rows.push(
+            json!({"label": fig.label, "key": key, "old": a, "new": b, "change_db": change,
+            "change_half_db": half, "verdict": verdict}),
+        );
     }
     rows
 }
@@ -625,10 +627,7 @@ mod tests {
             "not told apart"
         );
         for (a, b) in [(&yes, &no), (&no, &yes), (&yes, &yes)] {
-            assert_eq!(
-                verdict(v(100.0, 0.5, a), v(140.0, 0.5, b)),
-                "at the floor"
-            );
+            assert_eq!(verdict(v(100.0, 0.5, a), v(140.0, 0.5, b)), "at the floor");
         }
         assert_eq!(
             verdict(v(100.0, 0.5, &no), v(140.0, 0.5, &Value::Null)),

@@ -79,10 +79,17 @@ const NOISE_FIGURES: [&str; 5] = [
 ];
 
 #[test]
-fn three_db_is_marked_and_another_seed_is_not() {
-    let a = metrics(&Noisy::new(-100.0, 1_000));
-    let same = metrics(&Noisy::new(-100.0, 2_000));
-    let worse = metrics(&Noisy::new(-97.0, 3_000));
+fn three_db_is_marked_another_seed_and_the_floor_are_not() {
+    let (noisy, other_seed) = (Noisy::new(-100.0, 1_000), Noisy::new(-100.0, 2_000));
+    let worse = Noisy::new(-97.0, 3_000);
+    let clean = ReferenceDevice::new_class_a(2_822_400, 44_100);
+    // four independent measurements of eight runs each: at the same time, to keep the test short
+    let devices: [&dyn Device; 4] = [&noisy, &other_seed, &worse, &clean];
+    let m: Vec<Value> = std::thread::scope(|s| {
+        let jobs: Vec<_> = devices.map(|d| s.spawn(move || metrics(d))).into();
+        jobs.into_iter().map(|j| j.join().unwrap()).collect()
+    });
+    let (a, same, worse, clean) = (&m[0], &m[1], &m[2], &m[3]);
 
     let rep = &a["repeatability"];
     assert_eq!(rep["runs"], MIN_RUNS);
@@ -93,14 +100,14 @@ fn three_db_is_marked_and_another_seed_is_not() {
         assert_eq!(f["at_floor"], false, "{k}: {f}");
     }
 
-    assert!(check_comparable(&a, &same).is_empty());
-    let rows = compare(&a, &same);
+    assert!(check_comparable(a, same).is_empty());
+    let rows = compare(a, same);
     println!("{}\n", format_comparison(&rows, "a", "same"));
     for r in &rows {
         assert_ne!(r["verdict"], "differs", "{r}");
     }
 
-    let rows = compare(&a, &worse);
+    let rows = compare(a, worse);
     println!("{}\n", format_comparison(&rows, "a", "worse"));
     for k in NOISE_FIGURES {
         assert_eq!(verdict(&rows, k), "differs", "{k}");
@@ -110,15 +117,10 @@ fn three_db_is_marked_and_another_seed_is_not() {
     assert!((change - 3.0).abs() < 0.2, "{change}");
     // the level is the same in both
     assert_eq!(verdict(&rows, "gain_error_db"), "not told apart");
-}
 
-/// The reference decoder itself reads the noise of the chain, so none of its noise figures is judged.
-#[test]
-fn a_figure_at_the_floor_is_never_marked() {
-    let clean = metrics(&ReferenceDevice::new_class_a(2_822_400, 44_100));
-    let noisy = metrics(&Noisy::new(-100.0, 4_000));
-    let rows = compare(&clean, &noisy);
-    println!("{}\n", format_comparison(&rows, "clean", "noisy"));
+    // the reference decoder itself reads the noise of the chain: nothing is marked against it
+    let rows = compare(clean, a);
+    println!("{}\n", format_comparison(&rows, "clean", "a"));
     for k in NOISE_FIGURES {
         assert_eq!(verdict(&rows, k), "at the floor", "{k}");
     }
