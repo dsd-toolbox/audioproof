@@ -211,10 +211,7 @@ const NEWER: &[(&str, &str)] = &[
 /// The figure of the quick profile whose spread a figure of the full profile has: itself, or for the rows of the rate
 /// table the same figure of the main measurement.
 fn quick_key(k: &str) -> String {
-    let Some((_, k)) = k
-        .strip_prefix("/rates/")
-        .and_then(|r| r.split_once('/'))
-    else {
+    let Some((_, k)) = k.strip_prefix("/rates/").and_then(|r| r.split_once('/')) else {
         return k.into();
     };
     match k {
@@ -228,12 +225,15 @@ fn quick_key(k: &str) -> String {
 /// The full profile against the published full-profile run of Python 0.1.4 (tests/data/full.json: the metrics of
 /// examples/reference-chain at the tag v0.1.4, unchanged). That is one run, so the width comes from the eight recorded
 /// quick runs: the same signals through the same chain, and shorter records, which do not spread less.
-fn compare_full(class: &str, dev: &dyn Device) {
+/// `rates` true compares the rate table alone, false everything else, so the two can run side by side.
+fn compare_full(class: &str, dev: &dyn Device, rates: bool) {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
     let quick = read(&dir.join("quick.json"))[class].take();
     let mut want = read(&dir.join("full.json"))[class].take();
     let want = want.as_object_mut().unwrap();
-    want.retain(|k, _| !NEWER.iter().any(|n| k.contains(n.0)));
+    let newer = |k: &str| NEWER.iter().any(|n| k.contains(n.0));
+    want.retain(|k, _| k.starts_with("/rates/") == rates && !newer(k));
+    assert!(!want.is_empty());
     let mut widths = serde_json::Map::new();
     for (k, v) in want.iter_mut() {
         if VERSION_3.iter().any(|e| k.ends_with(e)) {
@@ -241,30 +241,54 @@ fn compare_full(class: &str, dev: &dyn Device) {
         }
         widths.insert(k.clone(), quick[quick_key(k)].clone());
     }
+    let only = ["rate_table".to_string()];
+    let only = rates.then_some(&only[..]);
     let start = std::time::Instant::now();
-    let r = measure_device(dev, "full", 88200, None, &NoControl).unwrap();
-    println!("class {class}: {:.0} s, by test: {}", start.elapsed().as_secs_f64(), r["timing_s"]);
+    let mut r = measure_device(dev, "full", 88200, only, &NoControl).unwrap();
+    println!(
+        "class {class}: {:.0} s, by test: {}",
+        start.elapsed().as_secs_f64(),
+        r["timing_s"]
+    );
     #[cfg(target_os = "linux")]
-    for l in std::fs::read_to_string("/proc/self/status").unwrap().lines() {
-        if l.starts_with("VmHWM") {
-            println!("class {class}: peak memory of this process so far: {l}");
-        }
+    for l in std::fs::read_to_string("/proc/self/status")
+        .unwrap()
+        .lines()
+        .filter(|l| l.starts_with("VmHWM"))
+    {
+        println!("class {class}: peak memory of all tests of this process so far: {l}");
     }
     assert_eq!(r["errors"].as_array().unwrap().len(), 0, "{}", r["not_run"]);
+    if rates {
+        r["metrics"] = json!({"rates": r["metrics"]["rates"]});
+    }
     let mut bad = outside(class, &r["metrics"], &json!(widths), Some(&json!(want)));
-    bad.retain(|b| !NEWER.iter().any(|n| b.contains(n.0)));
-    assert!(bad.is_empty(), "class {class}: {} of {} figures outside:\n{}", bad.len(), want.len(), bad.join("\n"));
+    bad.retain(|b| !newer(b));
+    assert!(
+        bad.is_empty(),
+        "class {class}: {} of {} figures outside:\n{}",
+        bad.len(),
+        want.len(),
+        bad.join("\n")
+    );
 }
 
 #[test]
-#[ignore = "minutes; the nightly job runs it"]
+#[ignore = "takes minutes: the nightly job runs it"]
 fn parity_full_class_a() {
-    compare_full("A", &ReferenceDevice::new_class_a(2822400, 44100));
+    let dev = ReferenceDevice::new_class_a(2822400, 44100);
+    compare_full("A", &dev, false);
 }
 
 #[test]
-#[ignore = "minutes; the nightly job runs it"]
+#[ignore = "takes minutes: the nightly job runs it"]
 fn parity_full_class_b() {
+    compare_full("B", &ReferenceDevice::new(2822400), false);
+}
+
+#[test]
+#[ignore = "takes minutes: the nightly job runs it"]
+fn parity_full_class_b_rates() {
     let dev = ReferenceDevice::new(2822400).with_rates(vec![5644800, 11289600]);
-    compare_full("B", &dev);
+    compare_full("B", &dev, true);
 }
