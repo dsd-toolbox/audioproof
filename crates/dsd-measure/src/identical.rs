@@ -83,7 +83,10 @@ impl Reader {
             }
         };
         // a NaN equals nothing, not even itself
-        if out.iter().any(|c| c[before..].iter().any(|v| !v.is_finite())) {
+        if out
+            .iter()
+            .any(|c| c[before..].iter().any(|v| !v.is_finite()))
+        {
             return Err(Error::Format(
                 "a sample is not a finite number: nothing to compare".into(),
             ));
@@ -240,12 +243,7 @@ fn plural(n: usize, what: &str) -> String {
 /// `result` is `identical` (the same samples, the same length), `shifted` (every sample of the common part is the same, but
 /// samples are missing or added at an end) or `different`. `only_silence_moved` says whether everything missing or added is
 /// silence. `text` is one sentence for people. A reference without any sound is an error.
-pub fn compare(
-    reference: &Path,
-    test: &Path,
-    max_shift: f64,
-    ctl: &dyn Control,
-) -> Result<Value> {
+pub fn compare(reference: &Path, test: &Path, max_shift: f64, ctl: &dyn Control) -> Result<Value> {
     if !(0.0..=3600.0).contains(&max_shift) {
         return Err(Error::Invalid(format!(
             "the largest shift is {max_shift} s; it has to be 0 to 3600 s"

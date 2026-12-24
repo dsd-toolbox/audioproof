@@ -110,18 +110,30 @@ fn a_shift_is_found_and_only_silence_counts_as_harmless() {
     let (f, x) = (Files::new(), noise(20_000));
     // silence in front
     let r = f.check(&x, &each(&x, |c| late(c, 777)));
-    assert_eq!((&r["result"], &r["shift"]), (&"shifted".into(), &777.into()));
-    assert_eq!((&r["added"]["start"], &r["missing"]["start"]), (&777.into(), &0.into()));
+    assert_eq!(
+        (&r["result"], &r["shift"]),
+        (&"shifted".into(), &777.into())
+    );
+    assert_eq!(
+        (&r["added"]["start"], &r["missing"]["start"]),
+        (&777.into(), &0.into())
+    );
     assert_eq!(r["only_silence_moved"], true, "{r}");
     // the first 5 frames of sound are gone
     let r = f.check(&x, &each(&x, |c| c[5..].to_vec()));
-    assert_eq!((&r["result"], &r["shift"]), (&"shifted".into(), &(-5).into()));
+    assert_eq!(
+        (&r["result"], &r["shift"]),
+        (&"shifted".into(), &(-5).into())
+    );
     assert_eq!(r["missing"]["not_silent"], 5);
     assert_eq!(r["only_silence_moved"], false, "{r}");
     // the last frame is gone
     let r = f.check(&x, &each(&x, |c| c[..19_999].to_vec()));
     assert_eq!((&r["result"], &r["shift"]), (&"shifted".into(), &0.into()));
-    assert_eq!((&r["missing"]["end"], &r["only_silence_moved"]), (&1.into(), &false.into()));
+    assert_eq!(
+        (&r["missing"]["end"], &r["only_silence_moved"]),
+        (&1.into(), &false.into())
+    );
 }
 
 #[test]
@@ -132,8 +144,15 @@ fn a_wrong_sample_in_a_shifted_file_is_still_found() {
     y[0][3] += STEP;
     y[0][15_000] += STEP;
     let r = f.check(&x, &each(&y, |c| late(c, 300)));
-    assert_eq!((&r["result"], &r["shift"]), (&"different".into(), &300.into()), "{r}");
-    assert_eq!((&r["differing"], &r["first_difference"]["frame"]), (&2.into(), &3.into()));
+    assert_eq!(
+        (&r["result"], &r["shift"]),
+        (&"different".into(), &300.into()),
+        "{r}"
+    );
+    assert_eq!(
+        (&r["differing"], &r["first_difference"]["frame"]),
+        (&2.into(), &3.into())
+    );
 }
 
 #[test]
@@ -142,7 +161,11 @@ fn a_repeating_signal_is_not_matched_one_period_off() {
     let tone = |k: usize| ((k % 8) as f64 - 3.5) * 0.125;
     let x = vec![(0..20_000).map(tone).collect::<Vec<_>>()];
     let r = f.check(&x, &each(&x, |c| late(c, 1000)));
-    assert_eq!((&r["result"], &r["shift"]), (&"shifted".into(), &1000.into()), "{r}");
+    assert_eq!(
+        (&r["result"], &r["shift"]),
+        (&"shifted".into(), &1000.into()),
+        "{r}"
+    );
 }
 
 #[test]
@@ -160,7 +183,11 @@ fn the_status_of_the_command() {
     let padded = f.wav("late.wav", &each(&x, |c| late(c, 9)), Subtype::Pcm16);
     let cut = f.wav("cut.wav", &each(&x, |c| c[9..].to_vec()), Subtype::Pcm16);
     let mono = f.wav("mono.wav", &x[..1], Subtype::Pcm16);
-    let quiet = f.wav("quiet.wav", &each(&x, |c| vec![0.0; c.len()]), Subtype::Pcm16);
+    let quiet = f.wav(
+        "quiet.wav",
+        &each(&x, |c| vec![0.0; c.len()]),
+        Subtype::Pcm16,
+    );
     let empty = f.0.path().join("empty.wav");
     std::fs::write(&empty, b"").unwrap();
     let json = f.0.path().join("r.json");
@@ -177,7 +204,10 @@ fn the_status_of_the_command() {
     };
     assert_eq!(run(&a, &same, &["--json", json.to_str().unwrap()]), 0);
     let r: Value = serde_json::from_slice(&std::fs::read(&json).unwrap()).unwrap();
-    assert_eq!((&r["result"], &r["pass"]), (&"identical".into(), &true.into()));
+    assert_eq!(
+        (&r["result"], &r["pass"]),
+        (&"identical".into(), &true.into())
+    );
     assert_eq!(run(&a, &padded, &[]), 1);
     assert_eq!(run(&a, &padded, &["--allow-silence"]), 0);
     assert_eq!(run(&a, &cut, &["--allow-silence"]), 1);
