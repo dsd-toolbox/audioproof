@@ -575,10 +575,11 @@ mod tests {
     }
 
     /// The record starts later at the device, and the same time is cut from its answer: a 10 kHz tone comes out where it did.
-    /// A slip of one sample at 352.8 kHz would leave 18 % of the tone, the noise of DSD64 leaves far less than 5 %.
+    /// Read at 44.1 kHz, where the decoder has removed the noise above the audio band, so even a slip of a thousandth of a
+    /// sample would show.
     #[test]
     fn a_later_record_start_is_taken_out_of_the_answer() {
-        const FS: u32 = 352_800;
+        const FS: u32 = 44_100;
         let x = sg::sine(10_000.0, -6.0, 88_200.0, 88_200, 0.0);
         let (from, to) = (FS as usize / 10, FS as usize * 9 / 10);
         for dev in [
@@ -604,7 +605,7 @@ mod tests {
                 let left = power(&mut a.iter().zip(b).map(|(x, y)| x - y));
                 let left = (left / power(&mut a.iter().copied())).sqrt();
                 println!("{:?} {name}: {left}", dev.klass);
-                assert!(left < 0.05, "{:?} {name}: {left}", dev.klass);
+                assert!(left < 1e-5, "{:?} {name}: {left}", dev.klass);
             }
         }
     }
