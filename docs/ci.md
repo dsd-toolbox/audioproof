@@ -23,7 +23,7 @@ No check runs Python code of this product. The recorded reference results come f
 
 ## The ARM check
 
-Real aarch64 hardware runs every test in a release build, then `modcheck --reference` at DSD64 to DSD1024. It starts on a release candidate and by hand. It blocks nothing: a red run on a candidate opens an issue. Emulation is not used, and fuzzing runs on x86-64 only.
+Real aarch64 hardware runs the tests of `rust-test`, then `modcheck --reference` at DSD64 to DSD1024. It starts on a release candidate and by hand. It blocks nothing: a red run on a candidate opens an issue. Emulation is not used, and fuzzing runs on x86-64 only.
 
 The board has 6 cores and 7 GiB of memory. No step comes near that limit. Measured on 24 Dec 2026:
 
