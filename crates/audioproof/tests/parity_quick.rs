@@ -269,7 +269,12 @@ const VERSION_3: [&str; 5] = [
 
 /// Figures of the full profile that Python 0.1.4 did not have, or that name the version: (part of the key, reason).
 const NEWER: &[(&str, &str)] = &[
-    ("/analysis_version", "2 in 0.1.4, 3 now"),
+    ("/analysis_version", "2 in 0.1.4, 4 now"),
+    (
+        "/level/",
+        "the level of the converter, stated since version 4",
+    ),
+    ("/level_db", "the same for a row of the rate table"),
     (
         "/reference_floor/chain_range/",
         "a table of recorded ranges, added after 0.1.4",

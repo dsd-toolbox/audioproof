@@ -464,8 +464,9 @@ pub(crate) fn impulse_peak(y: &[f64], fs: u32, from: usize) -> Result<(usize, bo
     Ok((fine, top > 0.0))
 }
 
-/// DSD rate to the level of the device there in dB (what is left after a declared gain), or why it cannot be read.
-type Levels = Arc<Mutex<HashMap<u32, std::result::Result<f64, String>>>>;
+/// (DSD rate, PCM rate a class B device reads) to the level of the device there in dB (what is left after a declared gain), or why it
+/// cannot be read.
+type Levels = Arc<Mutex<HashMap<(u32, u32), std::result::Result<f64, String>>>>;
 
 /// The lowest level of the 1 kHz tone, against the input, at which a device is still measured.
 const LOWEST_LEVEL_DB: f64 = -40.0;
@@ -481,7 +482,7 @@ pub struct Chain<'a> {
     pub(crate) real: Realisation,
     /// The device delay, measured once for all tests of a run.
     lat: Arc<Mutex<Option<f64>>>,
-    /// The level of the device at each DSD rate, measured once for all tests of a run.
+    /// The level of the device at each pair of rates, measured once for all tests of a run.
     levels: Levels,
     pub ntf: Map<String, Value>,
     /// The PCM rate a class A device wrote for DSD at its main rate; the rate table asks for others.
@@ -561,7 +562,7 @@ impl<'a> Chain<'a> {
         decode_rate: u32,
         passband: f64,
     ) -> Result<(Vec<Vec<f64>>, u32, DsdOut)> {
-        let level = self.level()?;
+        let level = self.level_at(in_rate.unwrap_or(self.in_rate))?;
         let (mut ys, fs, mut dsd) = self.run_raw(x, tag, in_rate, decode_rate, passband)?;
         refer(&mut ys, level);
         if !self.is_dsd_in() {
@@ -573,18 +574,24 @@ impl<'a> Chain<'a> {
     /// The level of the device at the present DSD rate, in dB: a 1 kHz tone at 0 dB SACD, what comes out against what went in.
     /// A gain that was declared for the device is taken out of it already, so this is the deviation from the declaration.
     pub fn level(&mut self) -> Result<f64> {
+        self.level_at(self.in_rate)
+    }
+
+    /// [`Self::level`] for PCM at the rate `ir`. Only a class B device reads PCM; the others are fed by the reference modulator.
+    fn level_at(&mut self, ir: u32) -> Result<f64> {
+        let ir = if self.is_dsd_in() { self.in_rate } else { ir };
+        let key = (self.dsd_rate, ir);
         let shared = self.levels.clone();
         let mut known = shared.lock().unwrap(); // a second test that needs it waits for the first
-        if let Some(l) = known.get(&self.dsd_rate) {
+        if let Some(l) = known.get(&key) {
             return l.clone().map_err(Error::Invalid);
         }
-        let ir = self.in_rate;
         let f = cfreq(1000.0);
         let x = self
             .real
             .tone(f, ref_dbfs(), ir, (1.6 * ir as f64) as usize);
-        let tag = format!("level_{}", self.dsd_rate);
-        let (y, fs, _) = self.run_raw(&[x], &tag, None, REF_FS as u32, 20000.0)?;
+        let tag = format!("level_{}_{ir}", self.dsd_rate);
+        let (y, fs, _) = self.run_raw(&[x], &tag, Some(ir), REF_FS as u32, 20000.0)?;
         let n = nfft_for(fs as f64, REF_NFFT);
         let y = y.first().map_or(&[][..], |y| tail(y, n));
         let found = if y.len() < n {
@@ -600,7 +607,7 @@ impl<'a> Chain<'a> {
                     "the 1 kHz tone at 0 dB SACD is not in the output at a level that can be read, so no figure can be given".into()
                 })
         };
-        known.insert(self.dsd_rate, found.clone());
+        known.insert(key, found.clone());
         found.map_err(Error::Invalid)
     }
 
@@ -1332,9 +1339,13 @@ impl Ctx<'_, '_> {
             .map(|&v| an::db(v / (fsf / n as f64)) + an::SINE_REF_DB)
             .collect();
         let (fl, pl) = thin_log(&fr[1..], &pd_db, 48.0, 10.0);
-        // the noise of a 24-bit output, at the level of the input like the rest
-        let written = self.ch.level()? - self.dev.gain_db();
-        let ref24 = an::db(2f64.powi(-46) / 4.0 / (ir as f64 / 2.0)) + an::SINE_REF_DB - written;
+        // the noise of the 24-bit words a decoder writes, at the level of the input like the rest; DSD has no words
+        let ref24 = if a_mode {
+            let written = self.ch.level()? - self.dev.gain_db();
+            Some(an::db(2f64.powi(-46) / 4.0 / (fsf / 2.0)) + an::SINE_REF_DB - written)
+        } else {
+            None
+        };
         self.plots.insert(
             "noise".into(),
             json!({"f": fl, "dbfs_hz": pl, "fs": fs, "ref_24bit_tpdf": ref24}),
@@ -2483,7 +2494,7 @@ pub(crate) fn measure_once(
     m.insert("device_class".into(), json!(dev.klass().as_str()));
     m.insert("dsd_rate".into(), json!(dev.dsd_rate()));
     // what the converter does to the level, in every result that has a figure
-    if let Some(Ok(l)) = levels.lock().unwrap().get(&dev.dsd_rate()) {
+    if let Some(Ok(l)) = levels.lock().unwrap().get(&(dev.dsd_rate(), in_rate)) {
         let declared = 0.0 - dev.gain_db();
         m.insert(
             "level".into(),

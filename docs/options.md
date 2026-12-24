@@ -76,7 +76,7 @@ All outputs are held in memory: about 1.7 GB for five minutes of stereo at 352.8
 
 ## The published test signals
 
-The program carries the SHA-256 of every file the quick profile feeds a class A and a class B device at DSD64 ([the list](../crates/audioproof/data/stimuli.sha256): 40 WAV and 40 DSF files).
+The program carries the SHA-256 of every file the quick profile feeds a class A and a class B device at DSD64 ([the list](../crates/audioproof/data/stimuli.sha256): 42 WAV and 41 DSF files).
 
 <!-- docs-run: skip="needs a built audioproof" -->
 ```sh
@@ -87,7 +87,7 @@ audioproof signals B --class B
 
 The first command makes the files, compares them with the list and deletes them. The other two write them into the folders `A` and `B`, about 70 MB each; `sha256sum -c` reads the list from the folder above.
 
-- **PCM files** have to be the same. They are byte for byte those of the Python version 0.1.4.
+- **PCM files** have to be the same. 40 of them are byte for byte those of the Python version 0.1.4; the two others are the tones that show the level of the converter.
 - **DSD files** are the bits of the reference modulator, which is chaotic: one part in 10^14 at its input writes another stream with the same statistics. Another processor or system may write other bits. A difference is reported, and fails only with `--strict-dsd`.
 
 `--check FILE` compares with another list, and `--write FILE` writes the list of this machine. Status 1 means a difference that counts. The list was made on Linux x86-64; nothing is claimed for a system that was not checked.

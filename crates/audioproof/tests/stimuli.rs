@@ -8,7 +8,11 @@ use std::collections::BTreeSet;
 fn published(class: &str) -> Table {
     let mut t = parse(PUBLISHED).unwrap();
     t.retain(|n, _| n.starts_with(class));
-    assert_eq!(t.len(), 40, "{class}");
+    assert_eq!(
+        t.len(),
+        if class.starts_with('A') { 41 } else { 42 },
+        "{class}"
+    );
     t
 }
 
@@ -38,7 +42,7 @@ fn the_class_b_files_are_those_of_the_list() {
     check(DeviceClass::B);
 }
 
-/// The list of version 0.1.4, made by the Python generator: every PCM file is the same, byte for byte. Three files have
+/// The list of version 0.1.4, made by the Python generator: every PCM file of it is there still, byte for byte. Three files have
 /// another name now (`polarity_2` to `polarity_4` are `stability` to `stability_3`), so the hashes are compared.
 #[test]
 fn the_pcm_files_are_those_of_the_python_version() {
@@ -48,8 +52,9 @@ fn the_pcm_files_are_those_of_the_python_version() {
         pcm.map(|(_, h)| h.clone()).collect()
     };
     let (old, new) = (hashes(&old), hashes(&parse(PUBLISHED).unwrap()));
-    assert_eq!(old.len(), 40);
-    assert_eq!(old, new);
+    // two more now: the tones that show the level of the converter, one for each input rate
+    assert_eq!((old.len(), new.len()), (40, 42));
+    assert!(old.is_subset(&new));
 }
 
 #[test]

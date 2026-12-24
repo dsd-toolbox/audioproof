@@ -34,12 +34,14 @@ What audioproof can and cannot claim today, in plain words. A hostile methodolog
 
 ## What the figures refer to
 
-**Every figure refers to the level of the input.** Before anything else, a 1 kHz tone at 0 dB SACD goes through the converter, once for each DSD rate. What it comes out louder or quieter is taken out of the whole output. Only then are noise, dynamic range, aliases, images, multitone and plots read.
+**Every figure refers to the level of the input.** Before anything else, a 1 kHz tone at 0 dB SACD goes through the converter, once for each DSD rate and, for a modulator, each PCM rate it is fed. What it comes out louder or quieter is taken out of the whole output. Only then are noise, dynamic range, aliases, images, multitone and plots read.
 
 - **Why:** a converter that turns the level down turns its noise down as well. Against a fixed level its noise, dynamic range, alias and image figures would look better, although the music lost as much. Up to 0.2.0 that was so.
 - **The level stands in every result,** as `metrics.level`: `measured_db` is what the converter does, `declared_db` what `gain_db` in the suite file says, `deviation_db` the difference. `gain_error_db` is that difference too, and `gate` and `compare` judge it. A declaration changes no figure.
 - **The word length still counts.** The noise of a 24-bit output lies at a fixed distance below its full scale. A converter that writes 12 dB lower brings it 12 dB closer to the music, and the figures show that.
 - **Not covered:** a converter whose level depends on the signal, such as a limiter that already works at 0 dB SACD. Its figures refer to its level at that tone.
+- **A mute on silence cannot be seen in the noise figures.** They are read with 32-bit dither as input. A converter that switches its output off there reads as if it had no noise. The dynamic range does see it: it is read beside a tone at -60 dB SACD, and a converter that turns that tone down loses as much range as noise.
+- **Stability is read from the bits the converter writes.** One that turns the level down before its modulator never drives it to the peak level. It is then stable at that input, which says less than for a converter at full level; `metrics.level` shows it.
 - A converter more than 40 dB quieter than its input, or without a clear tone in its output, is not measured.
 
 ## The chance part of a single run
