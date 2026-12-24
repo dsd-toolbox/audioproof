@@ -25,9 +25,23 @@ fn class_b_measurement_matches_python() {
         "{}",
         got["not_run"]
     );
+    wide_thd_below_its_bound(&got["metrics"]);
+    let unsteady = |m: &mut Value| {
+        for f in ["5000", "10000", "15000"] {
+            m["thd_wide_vs_frequency"]
+                .as_object_mut()
+                .unwrap()
+                .remove(f);
+        }
+    };
+    unsteady(&mut got["metrics"]);
     let vs: Vec<Value> = ["v0", "v1"]
         .iter()
-        .map(|k| want[k]["metrics"].clone())
+        .map(|k| {
+            let mut m = want[k]["metrics"].clone();
+            unsteady(&mut m);
+            m
+        })
         .collect();
     assert_eq!(got["not_run"], want["v0"]["not_run"]);
     // the noise realisation differs between runs: the figures must lie in the spread of two Python runs widened a good deal

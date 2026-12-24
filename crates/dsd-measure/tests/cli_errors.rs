@@ -247,6 +247,250 @@ fn two_names_for_one_folder_are_refused_before_anything_is_written() {
     assert_eq!(entries(tmp.path()), ["suite.toml"]);
 }
 
+/// Every key and option has an effect or is refused with a sentence that names it.
+#[test]
+fn nothing_in_a_suite_is_ignored() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("suite.toml");
+    let out = dir.path().join("out");
+    let try_suite = |text: &str| {
+        std::fs::write(&file, text).unwrap();
+        let args = [
+            "run",
+            file.to_str().unwrap(),
+            "--only",
+            "rate_null",
+            "--out",
+            out.to_str().unwrap(),
+        ];
+        run(&args)
+    };
+    let cli = "name = 'x'\ncommand = 'conv {input} {output}'\n";
+    for (device, words) in [
+        ("name = 'x'\nadaptor = 'cli'", "there is no key \"adaptor\""),
+        ("name = 'x'\nadapter = 'cli'", "needs a command"),
+        ("name = 'x'\nadapter = 'import'", "unknown adapter"),
+        (
+            "name = 'x'\nadapter = 'reference'\ncommand = 'conv'",
+            "takes no command",
+        ),
+        (
+            "name = 'x'\ngain_db = 3.0",
+            "gain_db is for a converter with a command",
+        ),
+        (
+            "name = 'x'\nversion = 'conv -V'",
+            "version is for a converter with a command",
+        ),
+        (
+            "name = 'x'\ntarget_rate = 5644800",
+            "target_rate is for class C",
+        ),
+        (
+            "name = 'x'\nclass = 'C'\nrates = [5644800]",
+            "rates is for class A and B",
+        ),
+        (
+            "name = 'x'\nclass = 'B'\nout_rate = 88200",
+            "out_rate is for",
+        ),
+        (
+            "name = 'x'\ndsd_rate = '2822400'",
+            "dsd_rate has to be a rate in Hz",
+        ),
+        (
+            "name = 'x'\ndsd_rate = -1",
+            "dsd_rate has to be a rate in Hz",
+        ),
+        (
+            "name = 'x'\nrates = [5644800, 'DSD256']",
+            "rates has to be a list",
+        ),
+        ("name = 'x'\ninput_ext = 'dff'", "input_ext is for"),
+        ("name = 5", "name has to be a text"),
+    ] {
+        let (code, err) = try_suite(&format!("[[device]]\n{device}\n"));
+        assert!(
+            code == Some(1) && err.contains(words),
+            "{device}: {code:?} {err}"
+        );
+    }
+    for (device, words) in [
+        ("out_rate = 88200", "out_rate is for"),
+        ("class = 'B'\ninput_ext = 'dff'", "input_ext is for"),
+        ("source = 'dsd64'", "source = \"dsd64\" is for class B"),
+        ("input_ext = 'wav'", "input_ext is dsf or dff"),
+    ] {
+        let (code, err) = try_suite(&format!("[[device]]\n{cli}{device}\n"));
+        assert!(
+            code == Some(1) && err.contains(words),
+            "{device}: {code:?} {err}"
+        );
+    }
+    for (head, words) in [
+        (
+            "[suite]\nprofil = 'full'",
+            "[suite]: there is no key \"profil\"",
+        ),
+        ("[suite]\nin_rate = 'x'", "in_rate has to be a rate"),
+        ("jobs = 3", "suite file: there is no key \"jobs\""),
+    ] {
+        let (code, err) = try_suite(&format!("{head}\n[[device]]\nname = 'x'\n"));
+        assert!(
+            code == Some(1) && err.contains(words),
+            "{head}: {code:?} {err}"
+        );
+    }
+    assert!(!out.exists(), "a refused suite writes nothing");
+    let (code, err) = try_suite("[suite]\nname = 'mine'\n[[device]]\nname = 'x'\n");
+    assert!(code == Some(0) && err.contains("suite mine"), "{err}");
+}
+
+/// A version command that fails is no version, and it is asked before anything is measured.
+#[test]
+fn a_version_command_that_fails_stops_the_run_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let (file, out) = (dir.path().join("suite.toml"), dir.path().join("out"));
+    let text = format!(
+        "[[device]]\nname = 'a'\n[[device]]\nname = 'b'\ncommand = 'conv {{input}} {{output}}'\nversion = \"'{BIN}' no-such-command\"\n"
+    );
+    std::fs::write(&file, text).unwrap();
+    let args = [
+        "run",
+        file.to_str().unwrap(),
+        "--only",
+        "rate_null",
+        "--out",
+        out.to_str().unwrap(),
+    ];
+    let (code, err) = run(&args);
+    assert!(
+        code == Some(1) && err.contains("version command"),
+        "{code:?} {err}"
+    );
+    assert!(!out.exists());
+}
+
+/// The keys that need a converter: a whole number for the gain counts, and the version goes into the result.
+#[test]
+fn gain_and_version_of_a_suite_have_an_effect() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("suite.toml");
+    let level = |gain: &str| {
+        let out = dir.path().join(format!("out{}", gain.len()));
+        let text = format!(
+            "[suite]\nprofile = 'tiny'\n[[device]]\nname = 'x'\nclass = 'B'\ncommand = \"'{BIN}' modulate {{input}} {{output}} {{rate}}\"\nversion = \"'{BIN}' --version\"\n{gain}"
+        );
+        std::fs::write(&file, text).unwrap();
+        let (code, err) = run(&[
+            "run",
+            file.to_str().unwrap(),
+            "--only",
+            "levels",
+            "--out",
+            out.to_str().unwrap(),
+        ]);
+        assert_eq!(code, Some(0), "{err}");
+        let r: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(out.join("x/results.json")).unwrap()).unwrap();
+        assert_eq!(
+            r["device_version"],
+            concat!("dsd-measure ", env!("CARGO_PKG_VERSION"))
+        );
+        r["metrics"]["gain_error_db"].as_f64().unwrap()
+    };
+    let moved = level("gain_db = 3\n") - level("");
+    assert!((moved - 3.0).abs() < 0.001, "{moved}");
+}
+
+#[test]
+fn options_without_an_effect_are_refused() {
+    let wav = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/content_mono48.wav");
+    let dsf = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/file.dsf");
+    for (args, words) in [
+        (
+            vec![
+                "measure",
+                "--device",
+                "reference",
+                "--class",
+                "B",
+                "--out-rate",
+                "88200",
+            ],
+            "--out-rate",
+        ),
+        (
+            vec![
+                "measure",
+                "--device",
+                "reference",
+                "--class",
+                "A",
+                "--target-rate",
+                "5644800",
+            ],
+            "--target-rate",
+        ),
+        (
+            vec![
+                "measure",
+                "--device",
+                "reference",
+                "--class",
+                "C",
+                "--rates",
+                "5644800",
+            ],
+            "--rates",
+        ),
+        (
+            vec![
+                "quick",
+                "x",
+                "--command",
+                "conv {input} {output}",
+                "--out-rate",
+                "88200",
+            ],
+            "--out-rate",
+        ),
+        (vec!["null", wav, wav, "--suite", "x.toml"], "--suite"),
+        (
+            vec!["null", dsf, "reference", "--diff-wav", "x.wav"],
+            "--diff-wav",
+        ),
+    ] {
+        let (code, err) = run(&args);
+        assert!(
+            matches!(code, Some(1) | Some(2)) && err.contains(words),
+            "{args:?}: {code:?} {err}"
+        );
+    }
+}
+
+/// A converter that does not start is no pass, whichever command measures it.
+#[test]
+fn a_program_that_does_not_start_is_a_failed_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("r.json");
+    let args = [
+        "measure",
+        "--device",
+        "/nonexistent/conv {input} {output}",
+        "--class",
+        "A",
+        "--profile",
+        "tiny",
+        "--only",
+        "levels",
+        "--out",
+        out.to_str().unwrap(),
+    ];
+    let (code, err) = run(&args);
+    assert_eq!(code, Some(1), "{err}");
+}
+
 #[test]
 fn a_rate_of_zero_is_refused_not_divided_by() {
     let dsf = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/file.dsf");

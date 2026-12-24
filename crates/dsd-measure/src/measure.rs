@@ -1989,6 +1989,9 @@ impl Ctx<'_, '_> {
                 "no extra DSD rates requested (suite key rates = [5644800, 11289600])".into(),
             ));
         }
+        if self.dev.klass() == DeviceClass::C {
+            return Err(Skip::NotRun("not for class C".into()));
+        }
         let base_rate = self.ch.dsd_rate;
         let ir = self.in_rate;
         let f_tone = cfreq(1000.0);

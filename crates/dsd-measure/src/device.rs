@@ -385,14 +385,21 @@ pub trait Device: Sync {
     }
 }
 
-/// Reference class C conversion: decode each channel to 352.8 kHz PCM, then modulate to `target_rate`.
+/// Reference class C conversion: decode each channel to 88.2 (or 96) kHz PCM, then modulate to `target_rate`.
+///
+/// The low rate takes away the ultrasonic noise of the DSD. At 352.8 kHz that noise stays in the PCM and adds up to 0.25 to its
+/// peaks: with a signal at the peak level it drives the second modulator beyond its limit.
 pub fn reference_rate_convert(
     dsd: &DsdOut,
     target_rate: u32,
     work: &mut Work,
     ctl: &dyn Control,
 ) -> Result<DsdOut> {
-    let mid_rate = 352_800u32;
+    let mid_rate = if dsd.rate % 44_100 == 0 {
+        88_200
+    } else {
+        96_000
+    };
     let mut files = Vec::with_capacity(dsd.channels());
     for c in 0..dsd.channels() {
         let pcm = dsd.decode(c, mid_rate, 20000.0, ctl)?;
@@ -400,12 +407,15 @@ pub fn reference_rate_convert(
         let path = work.path(&format!("refconv-{c}.dsf"));
         let chunk = 1 << 16;
         let src = || -> Box<dyn Iterator<Item = Vec<f64>> + '_> {
-            Box::new(
-                pcm.chunks(chunk)
-                    .map(|p| p.iter().map(|v| v.clamp(-PEAK_LIMIT, PEAK_LIMIT)).collect()),
-            )
+            // no limit at the peak level: what is left of the noise goes a little beyond it, and a cut sample is a click
+            Box::new(pcm.chunks(chunk).map(<[f64]>::to_vec))
         };
-        encode_to_file(&src, n, mid_rate, target_rate, Kind::Dsf, &path, ctl)?;
+        let info = encode_to_file(&src, n, mid_rate, target_rate, Kind::Dsf, &path, ctl)?;
+        if info.overload_samples > 0 {
+            return Err(Error::Invalid(
+                "the built-in rate converter is overloaded by this signal".into(),
+            ));
+        }
         files.push(DsdFile::open(&path)?);
     }
     Ok(DsdOut::from_mono(files))
@@ -584,6 +594,8 @@ pub struct CliDevice {
     /// Feed DSD at this rate instead of PCM: the reference modulator turns every test signal into a DSF file first. For a
     /// converter that takes DSD and writes DSD, measured like a modulator; the figures include that first stage.
     pub source_dsd: Option<u32>,
+    /// Extra DSD rates for the rate table; the command needs `{rate}` for them.
+    pub rates: Vec<u32>,
 }
 
 /// Every channel of `x` through the reference modulator, one mono file each.
@@ -688,6 +700,9 @@ impl Device for CliDevice {
     fn gain_db(&self) -> f64 {
         self.gain_db
     }
+    fn extra_rates(&self) -> &[u32] {
+        &self.rates
+    }
     fn pcm_to_dsd(
         &self,
         x: &[Vec<f64>],
@@ -696,6 +711,23 @@ impl Device for CliDevice {
         work: &mut Work,
         ctl: &dyn Control,
     ) -> Result<DsdOut> {
+        self.pcm_to_dsd_at(self.dsd_rate, x, fs, tag, work, ctl)
+    }
+    fn pcm_to_dsd_at(
+        &self,
+        dsd_rate: u32,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        if dsd_rate != self.dsd_rate && !self.command.contains("{rate}") {
+            return Err(Error::Invalid(format!(
+                "{} writes DSD at {} Hz only, not at {dsd_rate} Hz: its command has no {{rate}}",
+                self.name, self.dsd_rate
+            )));
+        }
         let kind = if self.source_dsd.is_some() {
             "source.dsf"
         } else {
@@ -711,10 +743,16 @@ impl Device for CliDevice {
         } else {
             write_wav(&i, x, fs, Subtype::Pcm32)?;
         }
-        run_template(&self.command, &i, &o, Some(self.dsd_rate), work, ctl)?;
+        run_template(&self.command, &i, &o, Some(dsd_rate), work, ctl)?;
         let _ = std::fs::remove_file(&i);
         let f = DsdFile::open(&o)?;
         f.validate()?;
+        if dsd_rate != self.dsd_rate && f.rate != dsd_rate {
+            return Err(Error::Invalid(format!(
+                "{} was asked for {dsd_rate} Hz and wrote {} Hz",
+                self.name, f.rate
+            )));
+        }
         Ok(DsdOut::from_one(f))
     }
 }
@@ -777,6 +815,8 @@ pub struct CliDeviceA {
     pub dsd_rate: u32,
     pub gain_db: f64,
     pub input_kind: Kind,
+    /// Extra DSD rates for the rate table.
+    pub rates: Vec<u32>,
     last_fmt: Mutex<Option<AudioFormat>>,
 }
 
@@ -793,6 +833,7 @@ impl CliDeviceA {
             dsd_rate,
             gain_db,
             input_kind: Kind::Dsf,
+            rates: vec![],
             last_fmt: Mutex::new(None),
         }
     }
@@ -810,6 +851,9 @@ impl Device for CliDeviceA {
     }
     fn gain_db(&self) -> f64 {
         self.gain_db
+    }
+    fn extra_rates(&self) -> &[u32] {
+        &self.rates
     }
     fn output_format(&self) -> Option<AudioFormat> {
         self.last_fmt.lock().unwrap().clone()

@@ -2,9 +2,10 @@
 //! rate_table, and plot data arrays.
 
 use dsd_measure::control::{Control, NoControl};
-use dsd_measure::device::{Device, DeviceClass, DsdOut, ReferenceDevice, Work};
+use dsd_measure::device::{CliDevice, Device, DeviceClass, DsdOut, ReferenceDevice, Work};
 use dsd_measure::error::Result;
 use dsd_measure::gate;
+use dsd_measure::levels::{db_to_amp, peak_dbfs, ref_dbfs};
 use dsd_measure::measure::{finish_result, measure_device};
 use dsd_measure::modcheck;
 use dsd_measure::nulltest::{self, ArrayTrack, NullOptions};
@@ -266,6 +267,7 @@ fn a_device_with_one_rate_refuses_another() {
         dsd_rate: 2822400,
         gain_db: 0.0,
         source_dsd: None,
+        rates: vec![],
     };
     let mut work = Work::new(None).unwrap();
     let r = dev.pcm_to_dsd_at(5644800, &[vec![0.0; 10]], 88200, "t", &mut work, &NoControl);
@@ -540,5 +542,93 @@ fn a_test_name_that_does_not_exist_is_refused() {
     ] {
         let e = measure_device(&dev, "tiny", 44100, Some(&only), &NoControl).unwrap_err();
         assert!(e.to_string().contains("the tests are"), "{e}");
+    }
+}
+
+/// A converter that is started as a command is told the rate; one that cannot be told has no rate table.
+#[test]
+fn a_command_is_told_the_rate_of_each_row() {
+    let me = env!("CARGO_BIN_EXE_dsd-measure");
+    let run = |rate: &str| {
+        let dev = CliDevice {
+            name: "me".into(),
+            command: format!("'{me}' modulate {{input}} {{output}} {rate}"),
+            dsd_rate: 2_822_400,
+            gain_db: 0.0,
+            source_dsd: None,
+            rates: vec![5_644_800],
+        };
+        let only = ["rate_table".to_string()];
+        measure_device(&dev, "tiny", 88_200, Some(&only), &NoControl).unwrap()
+    };
+    let told = run("{rate}");
+    let thdn = &told["metrics"]["rates"]["DSD128"]["thdn_db"];
+    assert!(thdn.as_f64().unwrap() < -170.0, "{told}");
+    let fixed = run("2822400");
+    assert!(fixed["metrics"]["rates"].is_null());
+    assert_eq!(fixed["errors"], json!(["rate_table"]));
+    assert!(
+        fixed["not_run"]["rate_table"]
+            .as_str()
+            .unwrap()
+            .contains("{rate}"),
+        "{}",
+        fixed["not_run"]
+    );
+}
+
+/// Known answer: a tone goes through the built-in DSD64 to DSD256 converter and comes out as the same tone. What is left after
+/// the calculated tone is taken away, with no fit of level, phase or delay, is an error of the tone itself and the noise of the chain. The converter once cut every sample at the peak level, with the ultrasonic noise
+/// on it: at 0 dB SACD 61 dB below the tone was left.
+#[test]
+fn the_rate_converter_gives_back_the_tone_it_got() {
+    let (fs, secs, f) = (88_200u32, 2usize, 997.0f64);
+    let w = 2.0 * std::f64::consts::PI * f;
+    for (level, floor) in [
+        (ref_dbfs(), -140.0),
+        (peak_dbfs(), -120.0),
+        (ref_dbfs() - 60.0, -80.0),
+    ] {
+        let a = db_to_amp(level);
+        let x: Vec<f64> = (0..secs * fs as usize)
+            .map(|k| a * (w * k as f64 / fs as f64).sin())
+            .collect();
+        let mut work = Work::new(None).unwrap();
+        let first = ReferenceDevice::new(2_822_400)
+            .pcm_to_dsd(&[x], fs, "tone", &mut work, &NoControl)
+            .unwrap();
+        let dev = ReferenceDevice::new_class_c(2_822_400, 11_289_600);
+        let out = dev
+            .dsd_to_dsd(&first, "tone", &mut work, &NoControl)
+            .unwrap();
+        assert_eq!(out.rate, 11_289_600);
+        let y = out.decode(0, 44_100, 20_000.0, &NoControl).unwrap();
+        // whole periods of 1 s, away from both ends, and only the band up to 20 kHz
+        let rest: Vec<f64> = (0..y.len())
+            .map(|k| y[k] - a * (w * k as f64 / 44_100.0).sin())
+            .collect();
+        let n = 32_768;
+        let p = dsd_measure::analyse::power_spectrum(
+            &rest[22_050..],
+            n,
+            dsd_measure::analyse::Win::Bh7,
+        );
+        let to = (20_000.0 * n as f64 / 44_100.0) as usize;
+        let bin = (f * n as f64 / 44_100.0).round() as usize;
+        let tone: f64 = p[bin - 10..=bin + 10].iter().sum();
+        let noise: f64 = p[..to].iter().sum::<f64>() - tone;
+        let db = |v: f64| 10.0 * (v / (a * a / 2.0)).log10();
+        println!(
+            "{level:.1} dBFS: tone {:.1} dB, noise {:.1} dB",
+            db(tone),
+            db(noise)
+        );
+        assert!(db(noise) < floor, "{level} dBFS: noise {} dB", db(noise));
+        // the error of the tone comes from the first modulator and grows with the level: 4 parts in a million at the peak level
+        assert!(
+            db(tone) < floor.max(-106.0),
+            "{level} dBFS: the tone is off by {} dB",
+            db(tone)
+        );
     }
 }

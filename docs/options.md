@@ -62,6 +62,23 @@ adapter = "reference"
 class = "A"
 ```
 
+| Key of `[[device]]` | For | Meaning |
+|---|---|---|
+| `name` | every device | its name and folder |
+| `adapter` | every device | `reference` (the built-in one), `cli` (a command), or a known tool: `ffmpeg`, `dsd2pcm`, `sox-dsd` |
+| `command` | not `reference` | the program with `{input}` and `{output}`, and `{rate}` for class B |
+| `class` | every device | `A` (default), `B` or `C` |
+| `dsd_rate` | every device | DSD rate in Hz, 2822400 by default |
+| `rates` | class A and B | more DSD rates for the rate table; a class B command needs `{rate}` |
+| `out_rate` | built-in class A | PCM rate it writes, 352800 by default |
+| `target_rate` | class C | DSD rate it writes, 11289600 by default |
+| `gain_db` | a command | gain in dB added to what the converter writes, to make up for a level it takes away |
+| `source` | class B command | `dsd64` instead of `pcm` |
+| `input_ext` | class A command | `dff` instead of `dsf` |
+| `version` | a command | a command that prints the converter's version; its first line goes into the result |
+
+`[suite]` takes `name`, `profile`, `out` and `in_rate`. Any other key, a value of the wrong kind, or a key that does nothing for the device is refused before anything is measured.
+
 A converter that takes DSD and writes DSD can be measured as class B with `source = "dsd64"`: `{input}` is then a DSD64 file made by the reference modulator, so its figures include that first stage. To measure it alone, use class C.
 
 Each device writes a folder named after it. Every character of the name except letters, digits, `-` and `_` becomes `-`, and two names that would share a folder are refused, also when they differ only in capitals. A suite file is a program: its commands run with your rights.
