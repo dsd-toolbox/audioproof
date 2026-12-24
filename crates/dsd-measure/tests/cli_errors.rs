@@ -258,3 +258,21 @@ fn a_rate_of_zero_is_refused_not_divided_by() {
         );
     }
 }
+
+#[test]
+fn modcheck_compare_refuses_what_it_cannot_compare_with_status_2() {
+    for args in [
+        vec!["modcheck", "--compare", OK],
+        vec!["modcheck", "--compare", OK, MISSING],
+        vec!["modcheck", "--compare", OK, OK, "--reference"],
+        vec!["modcheck", "--compare", OK, OK, "--command", "x"],
+        vec!["modcheck", "--compare", OK, OK, "--stimuli", "x"],
+        vec!["modcheck", "--reference", "--stimuli", "x"],
+        vec!["modcheck", "--command", "x", "--stimuli", ""],
+        // a folder, and a file that is not JSON
+        vec!["modcheck", "--compare", OK, OK],
+        vec!["modcheck", "--compare", BIN, BIN],
+    ] {
+        assert_usage(&args);
+    }
+}
