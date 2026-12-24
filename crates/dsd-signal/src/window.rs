@@ -3,7 +3,7 @@
 use crate::special::i0;
 use std::f64::consts::PI;
 
-/// A window specification, the subset of `get_window`'s names that dsd-measure uses.
+/// A window specification, the subset of `get_window`'s names that audioproof uses.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Window {
     Hann,

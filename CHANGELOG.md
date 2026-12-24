@@ -4,17 +4,38 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
+### Added
+
+- Repeatability intervals: `quick`, `measure` and `run` take `--repeat N` (8 or more; `repeat = 8` in a suite file). The dither seed, tone phase, sub-sample offset and record start change from run to run, and the table gives each figure as `x +- y dB`. Without the option nothing changes.
+- `compare OLD NEW` compares two such results. It marks a difference only when the intervals do not overlap. It ends with status 1 when a figure is worse, and 2 when one could not be compared.
+- `stimuli` makes the test signals of the quick profile again and compares their SHA-256 with the published list. The 40 PCM files are byte for byte those of 0.1.4; the 40 DSD files have a new list, because the Rust version's modulator writes other bits.
+- `matrix` measures a decoder with test signals from SoX-DSD and a plain 5th-order loop as well as the built-in modulator, and a modulator through SoX-DSD and ffmpeg as well as the built-in decoder. A tool that is not installed is named, and the run is incomplete, with status 1; `--without` leaves its rows out.
+- `identical`: do two WAV, AIFF or FLAC files hold the same samples? It searches a shift, names the first difference, and counts what is missing or added at the ends.
+- `resampler`: measures a PCM to PCM rate converter (class D) for each pair of rates: pass band, stop band, images, aliases, impulse response and group delay, each with its measurement floor. Before each pair the measurement has to find the known faults of a linear interpolation.
+
+### Changed
+
+- The error for a tone at a wrong level says what `gain_db` is for: a converter that lowers the level on purpose needs it in the suite file.
+
+## 0.2.0 - 2026-12-24
+
+The first release of the Rust version, and the first one called audioproof. It has programs for Linux (x86-64 and ARM) and Windows.
+
 **Read this if you used an earlier version.**
 
 - **0.1.0 to 0.1.4 (Python) wrote tone levels 3.01 dB too low** in `results.json` and `results.csv`. They used the wrong reference: a full-scale sine read -3.01 dBFS. Affected are `fundamental_dbfs`, the multitone `tone_*_dbfs` and `residual_*_dbfs`, the J-Test `carrier_dbfs` and the linearity `measured_dbfs`, and any signal-to-noise ratio you worked out from one of them and a noise figure (3.01 dB too small).
   - Not affected: THD, THD+N, SINAD, dynamic range, noise figures, level errors, the plots, and every figure on the report pages.
   - To correct an old file, add 3.01 dB to the figures named above. `metrics.analysis_version` tells old from new: 2 or lower needs the correction, 3 does not. The Rust version writes the right levels.
 
+### Changed
+
+- **dsd-measure is called audioproof now**: the program, the crate and the repository. There is no alias under the old name. In `results.json` the key `versions.dsd_measure` is `versions.audioproof`, and environment variables start with `AUDIOPROOF_`. Links to the old address and `git clone` are forwarded. **GitHub Actions are not:** a workflow with `uses: dsd-toolbox/dsd-measure/.github/actions/...` stops with `repository not found`, also when it is pinned. Change the address to `dsd-toolbox/audioproof/...`; the commit or tag stays the same.
+
 ### Removed
 
-- **The Python version is gone from the main branch.** dsd-measure is now the Rust library and command line tool in `crates/`. The Python source stays in the history: the tag v0.1.4 has the last release, commit `9bf11baa8789` the last state. It is no longer maintained, and there will be no 0.1.5.
-- With it went what the Rust version does not have yet: report pages and conclusions, FLAC, the `modcheck` options `--output-ext`, `--floor`, `--timeout` and `--keep`, and the commands `limits`, `stimuli`, `check`, `compare`, `init`, `schema` and `cache`.
-- Dropped as well: the browser interface (`dsd-measure ui`), the setup programs for Windows and macOS, the prebuilt wheels, the GitHub Action `gate` on the main branch, and the example reports. A workflow that pins the action to a release tag keeps working.
+- **The Python version is gone from the main branch.** The project is now the Rust library and command line tool in `crates/`. The Python source stays in the history: the tag v0.1.4 has the last release, commit `9bf11baa8789` the last state. It is no longer maintained, and there will be no 0.1.5.
+- With it went what the Rust version does not have yet: report pages and conclusions, FLAC, the `modcheck` options `--output-ext`, `--floor` and `--keep`, and the commands `limits`, `stimuli`, `check`, `compare`, `init`, `schema` and `cache`.
+- Dropped as well: the browser interface (`dsd-measure ui`), the setup programs for Windows and macOS, the prebuilt wheels, the GitHub Action `gate` on the main branch, and the example reports. The releases 0.1.x still have the action; a workflow that pins it to their tag needs the new address (see above).
 
 ### Added
 
@@ -22,7 +43,6 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - The coefficients of the reference modulator are stored in the program, so every machine modulates with the same numbers. Results carry the range the chain itself has at DSD64, DSD128 and DSD256 (`reference_floor.chain_range`) when only the last bits of these coefficients change; at DSD64 its THD moves between -165.7 and -157.8 dB.
 - `quick`, `run` and `measure` do up to four tests at a time (`--jobs`). The quick profile of the built-in decoder took 21 s instead of 61 s on a 30-core machine under load, with 0.73 GB of memory instead of 0.25 GB.
 - `audio-verify`: is a FLAC decoder bit-exact, and does it survive damaged files? A built-in set of files, flipped bits, cut ends and random damage are compared with a strict reader in the program, which `flac-decode` also offers alone. `flac` 1.5.0 passes it. A [GitHub Action](docs/audio-verify/action.md) runs it in the CI of a decoder.
-- `resampler`: measures a PCM to PCM rate converter (class D) for each pair of rates: pass band, stop band, images, aliases, impulse response and group delay, each with its measurement floor. Before each pair the measurement has to find the known faults of a linear interpolation.
 - For release checks: `null` takes one DSD file through two or more decoders, also converters that write DSD; `signals` writes the test signals; `modcheck --source dsd64` and `source = "dsd64"` in a suite judge converters that take DSD and write DSD. `--only` takes names with spaces or commas between them.
 - `modcheck --stimuli DIR` keeps the input files, and `modcheck --compare A.json B.json` says whether two results hold the same output bits for the same input, for example from two machines. Results hold the hash of every input.
 
@@ -33,6 +53,18 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - A suite file is read strictly: an unknown key, a value of the wrong kind or a key without an effect on that device is refused with a sentence. They were ignored, and `gain_db = 3` counted as 0 because it is a whole number. The same goes for options of `measure`, `quick` and `null` that do nothing for the device at hand. `gain_db` of a built-in device is refused as well; `null --suite` used it, `run` never did.
 - The device delay is found in the audio band. For a modulator at DSD64 whose shaped noise is louder than the test impulse, it was read from the noise: 0.8 s for one converter whose true delay is under a tenth of a millisecond. The impulse, step, overload and polarity figures of such a device were wrong, also in the Python versions; at DSD128 and DSD256 none is known.
 - For a converter started as a command, `rates` had no effect. Its command now gets each rate as `{rate}`; without `{rate}`, or when it writes another rate, the rate table is an error with the reason.
+- **A converter that writes something else than it was asked for** is a failed test: another DSD rate, another number of channels, or too much sound. DSD64 written for DSD128 gave figures of DSD64 under the name of DSD128, and mono for stereo crashed the program.
+- **`modcheck` has a limit for the level** (0.1 dB) and the option `--gain-db`. A modulator at half the level passed, and its noise and dynamic range even looked 6 dB better. For a converter that lowers the level on purpose, give its gain; noise and dynamic range then read higher and lower by that much than before.
+- **`gain_db` applies to every figure of a class B device.** `noise_wide`, `ultrasonic` and the noise in the rate table were read without it.
+- **A silent device** recovered from an overload "in 0 ms". Without the test impulse in the output the delay is not read, and the tests that need it have failed.
+- `measure`, `quick` and `run` end with status 1 when a test named with `--only` could not be measured, and when nothing was measured. `results.json` names the tests that do not exist for the device in `not_applicable`.
+- A converter is stopped after an hour, or after `--timeout` seconds, and has nothing to read on its standard input. One that hung blocked for ever.
+- **A DSD64 decoder with 48, 96 or 192 kHz output** crashed the program in the level test. It is measured now; the multitone and the impulse need an output rate on the 44.1 kHz grid, and the result says so.
+- `measure`, `quick` and `run` refuse a DSD rate of the 48 kHz family at the start. Some tests failed one by one there, and one crashed. `modcheck` judges modulators at 512x48 and 1024x48.
+- A plot says how many points lie outside its axes, and no longer leaves out the last few points of a spectrum.
+- A converter that writes far less sound than it got is a failed test with a sentence that says how much is missing. It crashed the program, and every other result of the run was lost.
+- `null` does not trust an alignment when the delay moves by more than half a sample along the track, for example after a lost sample. Its lowest band begins at 20 Hz, as stated, not at 17.5 Hz. In the library, a sample that is not a number is an error; it could read as silence.
+- In the library, `write_wav` returns an error for data without a channel, channels of different lengths and files of 4 GiB or more. It ended in a crash or wrote wrong sizes. A WAV file appears under its name only when it is complete.
 - **`null` at 44.1 and 48 kHz** left out about 17.96 to 20 kHz: a fault there did not lower the null depth. The audio band is complete now.
 - **`null` called two outputs identical that differ in level or polarity**, because it takes both away before it compares. `identical` now means the same level and polarity as well, and a gain from 0.0005 dB on is named (it was 0.095 dB). New: `null --gate` ends with status 1 when gain, delay, polarity or null depth is beyond its limit.
 - **A silent output** read as a dynamic range of 2991 dB. Without the -60 dB tone in the output the dynamic range is not measured, the test counts as failed, and the run ends with status 1. `modcheck` no longer passes a figure without a value, except a search for tones that found none.

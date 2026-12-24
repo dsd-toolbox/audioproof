@@ -1,12 +1,12 @@
-[dsd-measure](../../README.md) › [Documentation](../README.md) › audio-verify: is a decoder bit-exact?
+[audioproof](../../README.md) › [Documentation](../README.md) › audio-verify: is a decoder bit-exact?
 
 # audio-verify: is a decoder bit-exact?
 
-`dsd-measure audio-verify` checks a FLAC decoder in CI: every sample has to be right, and a damaged file must not crash it.
+`audioproof audio-verify` checks a FLAC decoder in CI: every sample has to be right, and a damaged file must not crash it.
 
 <!-- docs-run: skip="needs a FLAC decoder" -->
 ```sh
-dsd-measure audio-verify --command "mydecoder {input} {output}" -o audio-verify
+audioproof audio-verify --command "mydecoder {input} {output}" -o audio-verify
 ```
 
 The command decodes one FLAC file into a WAV file with integer samples of the same size (8-bit files as 8-bit WAV, 24-bit as 24-bit; 12 and 20-bit samples sit at the top of 2 and 3 bytes, with zero bits below). It runs without a shell and with your rights, so use only commands you trust.
@@ -29,6 +29,8 @@ A decoder that accepts a damaged file which the reference refuses is counted, no
 A mismatch names the channel and the first sample that differs. Look at the sample size first: `ffmpeg -i {input} {output}`, for example, writes 16-bit WAV for 8-bit and 24-bit files, and that is a true mismatch.
 
 ## How the check was checked
+
+A decoder that crashes often can make the system write a memory dump each time. On a Linux CI machine that takes minutes and much disk space; switch the dumps off there before the check.
 
 The reference reader is written from the format description (RFC 9639). The official FLAC program, version 1.5.0, passes all 1791 cases of a run with the 64 common files of the [IETF decoder testbench](../reference-tools.md#the-flac-reference-image) as `--corpus`. The tests plant one wrong sample, a crash, a hang and a refused file, and each is found.
 
