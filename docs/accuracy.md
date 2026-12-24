@@ -2,7 +2,7 @@
 
 # Accuracy
 
-How the numbers of audioproof are checked, how well they agree with signals whose answer is known, with a second analyser written separately and with other tools, and where they are known to stop being exact. Everything here can be re-run: `scripts/validate.sh` makes every table on this page.
+How the numbers of audioproof are checked, how well they agree with signals whose answer is known, with a second analyser written separately and with other tools, and where they are known to stop being exact. The tables were made with `scripts/validate.sh` of the Python version. That script is not in the Rust version; it is in the history, at the commit named below.
 
 > The figures, commands and file names on this page belong to the Python version 0.1.x, which was the reference for the Rust version. The Rust version is held against its recorded results ([tests](../crates/audioproof/tests/parity_quick.rs)). The files it names are in the history of this repository, at commit `9bf11baa8789`.
 
@@ -223,7 +223,7 @@ Anyone comparing with other published figures needs these.
 
 - **SINAD** here is the 1 kHz tone over everything else in 20 Hz to 20 kHz, unweighted, 20 Hz to 20 kHz (not comparable with an analogue full-scale reading), at the level in the label (0 dB SACD, -6.02 dBFS, unless it says otherwise). It is THD+N with the sign flipped. When the floor is noise, SINAD falls one dB for each dB the tone is lower, so the same device reads 6.02 dB higher at 0 dBFS than at -6.02 dBFS and 54 dB lower at -60 dBFS; a figure without its level is not comparable. When the floor is distortion that scales with the level the figure changes less.
 - **Noise dBFS** is referred to the rms of a full-scale sine (the AES17 convention, also used by ASR and RMAA), so a noise whose mean square is 1e-10 reads -97.0 dBFS. Before 0.1.1 the toolkit quoted the mean square (3.01 dB lower). Tone levels (fundamental, multitone, J-Test carrier, linearity) use the same reference since analysis version 3 (0.1.5): a -6.02 dBFS sine reads -6.02, so a tone level and a noise level can be subtracted for an SNR.
-- **Dynamic range** is the -60 dB method referred to 0 dB SACD (-6.02 dBFS): a device reads 6.02 dB higher against digital full scale, which is what some published tables use.
+- **Dynamic range** is the -60 dB method, from the -60 dB tone as the converter writes it (at most the level it should have), referred to 0 dB SACD (-6.02 dBFS): a device reads 6.02 dB higher against digital full scale, which is what some published tables use.
 - **THD** covers harmonics 2 to 9 below 20 kHz (the 20 kHz band edge decides how many). **THD+N bandwidth** is 20 Hz to 20 kHz; the notch leaves out +-13.5 Hz round the tone.
 - **IMD CCIF** is referred to the power sum of the two tones; the IEC 60268-3 convention refers to the sum of the amplitudes and reads 3.01 dB lower (`imd_db_iec`). **IMD SMPTE** is the root-sum-square of the sidebands re the 7 kHz tone; the arithmetic-sum convention reads up to 6 dB higher with four sidebands (`imd_db_amplitude_sum`). Both include the noise in the 21-bin lobes.
 - **A-weighting** is the IEC 61672-1 curve, 0 dB at 1 kHz; the figure is the noise power through it.
@@ -257,6 +257,14 @@ These figures are for one set of coefficients. The range over other last bits is
 "Allowed between two runs" is three standard deviations of a difference (3 x 1.414 x the larger standard deviation of the two interpolators below), rounded up; the release gate uses these values. The figures of the reference chain are the worst case, because they are all noise: a converter that is clear of the floor repeats better. A decoder (class A) that is deterministic gets the identical bitstream in both runs, so its own figures repeat exactly; the spread then matters only between versions of audioproof. The multitone range and the alias image are read from single bins, which is why they spread most. The decoder alone has no modulator in front of it and reads the same in every run.
 
 The multitone range of the 0.1.1 reference chain was published as 150.7 dB. With 12 seeds the same 0.1.1 chain reads 151.0 to 153.7 dB (mean 152.4 dB): 150.7 dB was one draw from the low end, and a tolerance of 1 dB around it was narrower than the figure repeats.
+
+### Intervals in a result
+
+`--repeat 8` measures the spread for the converter under test instead of taking it from the table above ([how to use it](options.md#repeatability-intervals)). Run 0 has the usual signals. In every later run the dither has another seed, the tones start at another phase and between two samples of the usual ones, and the record starts 10 ms later than in the run before, after dithered silence. The J-Test is a fixed pattern of samples, so only its record start changes; the multitone is moved in time as a whole, which keeps its crest factor.
+
+The interval is the median and the distance to the farthest run, rounded up to 0.01 dB. For two equal converters whose runs are independent, all eight figures of one lie above or below all eight of the other in 1 of 6435 cases, so a figure is marked by chance at most that often. The interval covers these four causes only: not the last bits of the design below, another modulator, or another machine.
+
+A figure is at the floor when any run is within 6 dB of the less good end of the chain's range below, or beyond it. At a DSD rate without a measured range the chain's own figure counts, and for a modulator (class B) that of the decoder alone. SINAD at the peak level is held against the design the modulator used there. The J-Test noise floor and the image figures have no measured floor, so for them `compare` says `floor not known` when the intervals are apart. Two figures at the floor are not told apart as long as every run of the less good one is within these 6 dB; one good run does not excuse seven that are far below.
 
 ### The last bits of the design
 

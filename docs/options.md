@@ -12,7 +12,10 @@ Every command of the program. `audioproof COMMAND --help` lists the options of o
 | `modcheck` | judges a modulator at DSD512 and DSD1024 against fixed limits; with `--source dsd64` a DSD-to-DSD converter |
 | `null` | compares two WAV or AIFF files after aligning them, or one DSD file through two or more [decoders](#the-null-test) |
 | `signals` | writes the test signals a run feeds a converter, with their hashes |
+| `stimuli` | makes the test signals again and compares them with the [published list](#the-published-test-signals) |
+| `matrix` | measures with [other modulators and decoders](#the-matrix) than the built-in ones beside the device |
 | `gate` | compares two results and fails when the new one is worse than its repeatability allows |
+| `compare` | compares two results measured with `--repeat` and marks the figures that differ |
 | `audio-verify` | checks that a [FLAC decoder is bit-exact](audio-verify/README.md) and survives damaged files |
 | `flac-decode` | decodes a FLAC file with the strict reference reader into a WAV file |
 | `dr` | dynamic range, loudness, peaks and clipping of a file or a folder (WAV, AIFF, DSF, DSDIFF) |
@@ -24,6 +27,32 @@ Every command of the program. `audioproof COMMAND --help` lists the options of o
 `quick`, `run` and `measure` do several tests at a time: one for each processor core, at most four, or as many as `--jobs` says. The figures do not depend on it. Each one takes memory: the quick profile at DSD64 needs about 0.25 GB with one job and 0.75 GB with four.
 
 A wrong option or value ends with status 2 and a message that starts with `error:`. A file that cannot be read ends with status 1.
+
+## Repeatability intervals
+
+<!-- docs-run: skip="needs a converter, and takes several times as long as one run" -->
+```sh
+audioproof quick mydecoder --command "mydecoder {input} {output}" --repeat 8 --out old
+audioproof quick mydecoder --command "mydecoder-new {input} {output}" --repeat 8 --out new
+audioproof compare old new
+```
+
+`--repeat N` (`quick`, `measure`, `run`) measures over N realisations of the test signals, 8 or more. Each has another dither seed, tone phase, sub-sample offset and record start. The table then gives each figure as `x +- y dB`: the median, and the distance to the farthest run. Only the tests behind the table run again. `results.json` holds the intervals in `metrics.repeatability`; its other figures are those of the first run, the same as without the option.
+
+`compare OLD NEW` takes two result files or folders. The verdict of a figure is one of these:
+
+| Verdict | Meaning |
+|---|---|
+| `worse`, `better` | the intervals do not overlap |
+| `not told apart` | the intervals overlap or touch |
+| `at the floor` | both figures are within 6 dB of the floor of the reference chain or beyond it, and if the intervals are apart, the less good one with every run |
+| `floor not known` | the intervals do not overlap, but no floor was measured for this figure |
+| `too uneven` | the intervals overlap only because they are wider than 20 dB together, for example when a converter was mute in one run |
+| `not in both` | one result does not have the figure |
+
+When only one of the two is at the floor, the change reads `or more`: the floor hides how good that one is, so the true difference is at least as large.
+
+The status is 0 when no figure is worse, 1 when one is, and 2 when none is worse but one could not be compared. Results that do not belong together are refused with status 1: another DSD rate, class, profile, input rate, output rate or analysis version, a failed test, or no intervals. `compare` finds small differences; `gate` is the check for a release, with fixed tolerances. `--json FILE` writes the rows.
 
 `measure`, `quick` and `run` end with status 1 when a test failed, when a test you named with `--only` could not be measured, and when nothing was measured at all. A test that does not exist for the device, such as alias images of a modulator, is named and does no harm. A converter has failed when it does not start, ends with an error, writes another DSD rate than it was asked for, another number of channels, or far too little or too much sound. After an hour it is stopped; `--timeout SECONDS` changes that.
 
@@ -45,6 +74,55 @@ The comparison finds the delay, gain and polarity between two outputs and takes 
 
 All outputs are held in memory: about 1.7 GB for five minutes of stereo at 352.8 kHz per decoder.
 
+## The published test signals
+
+The program carries the SHA-256 of every file the quick profile feeds a class A and a class B device at DSD64 ([the list](../crates/audioproof/data/stimuli.sha256): 42 WAV and 41 DSF files).
+
+<!-- docs-run: skip="needs a built audioproof" -->
+```sh
+audioproof stimuli
+audioproof signals A --class A
+audioproof signals B --class B
+```
+
+The first command makes the files, compares them with the list and deletes them. The other two write them into the folders `A` and `B`, about 70 MB each; `sha256sum -c` reads the list from the folder above.
+
+- **PCM files** have to be the same. 40 of them are byte for byte those of the Python version 0.1.4; the two others are the tones that show the level of the converter.
+- **DSD files** are the bits of the reference modulator, which is chaotic: one part in 10^14 at its input writes another stream with the same statistics. Another processor or system may write other bits. A difference is reported, and fails only with `--strict-dsd`.
+
+`--check FILE` compares with another list, and `--write FILE` writes the list of this machine. Status 1 means a difference that counts. The list was made on Linux x86-64; nothing is claimed for a system that was not checked.
+
+## The matrix
+
+<!-- docs-run: skip="needs a built audioproof and a converter" -->
+```sh
+audioproof matrix --decoder "old=mydecoder {input} {output}" --modulator "new=mymodulator {input} {output}" -o matrix.json
+```
+
+`quick` measures a decoder with DSD from one modulator, ours, and a modulator through one decoder, ours. The matrix changes that part:
+
+| Device | Is measured with |
+|---|---|
+| Class A (`--decoder`) | test signals from the built-in modulator, a plain 5th-order loop, and SoX-DSD (`sdm-8`) |
+| Class B (`--modulator`) | its DSD read back by the built-in decoder, SoX-DSD, and ffmpeg |
+
+The built-in decoder and modulator are always in the table, as the figure to compare with. A tool that is not installed is named under the table, and the run is incomplete: status 1, as for a row that fails. If you do not want the rows of a tool, say so with `--without sox` or `--without ffmpeg`; `complete` in the JSON file says whether every row that was asked for has its figures. `--sox` and `--ffmpeg` name the programs when they are not on the search path; the usual SoX has no DSD and counts as not installed. `--decoder` takes a decoder as the [null test](#the-null-test) does, without `dsd:` and `pcm44100:`. `--rate` sets the DSD rate.
+
+Each row has the gain, SINAD, THD and dynamic range of a 1 kHz tone, and the intermodulation of 19 and 20 kHz, from two seconds of each signal. Compare within the table: it is a shorter measurement than `quick`. One run with ffmpeg 8.1.4 and SoX-DSD on Linux x86-64, 2026-12-24, DSD64:
+
+| Device | With | SINAD (dB) | THD (dB) | DR(A) (dB) | IMD (dB) |
+|---|---|---:|---:|---:|---:|
+| reference decoder | signals from the built-in modulator | 146.8 | -163.0 | 151.6 | -135.7 |
+| reference decoder | signals from the 5th-order loop | 120.9 | -131.5 | 124.9 | -118.4 |
+| reference decoder | signals from SoX-DSD | 140.9 | -155.1 | 145.3 | -145.4 |
+| reference modulator | read back by the built-in decoder | 146.8 | -163.0 | 151.6 | -135.7 |
+| reference modulator | read back by SoX-DSD | 146.2 | -162.6 | 150.6 | -135.7 |
+| reference modulator | read back by ffmpeg | 146.6 | -163.1 | 151.4 | -135.7 |
+
+The first three rows show the modulators, not the decoder: a decoder cannot read better than the signal it gets.
+
+With the built-in modulator the IMD of about -134 dB is noise of the test signal, not distortion of the device. It moves by up to 2.6 dB when the input changes in its last digit, so it also differs between systems: -135.7 dB in the table, -134.8 dB on Windows, -134.3 dB on 64-bit ARM. SINAD and DR(A) moved by 0.5 dB at most, THD by 1.9 dB. A difference of this size between two rows says nothing about the device.
+
 ## The gate
 
 `audioproof gate OLD NEW` compares two results and ends with status 1 when a figure of the new one is worse than its repeatability allows.
@@ -60,6 +138,7 @@ Both results have to come from the same conditions: analysis version, device cla
 [suite]
 name = "two devices"
 profile = "quick"
+repeat = 8      # optional: intervals over 8 realisations
 out = "report"
 
 [[device]]
@@ -84,7 +163,7 @@ class = "A"
 | `rates` | class A and B | more DSD rates for the rate table; a class B command needs `{rate}` |
 | `out_rate` | built-in class A | PCM rate it writes, 352800 by default |
 | `target_rate` | class C | DSD rate it writes, 11289600 by default |
-| `gain_db` | a command | gain in dB added to what the converter writes, to make up for a level it takes away; every figure is read with it |
+| `gain_db` | a command | gain in dB that makes up for a level the converter takes away on purpose. It is checked: what is left is reported as `gain_error_db`. [No figure depends on it](methodology-limits.md#what-the-figures-refer-to) |
 | `source` | class B command | `dsd64` instead of `pcm` |
 | `input_ext` | class A command | `dff` instead of `dsf` |
 | `version` | a command | a command that prints the converter's version; its first line goes into the result |

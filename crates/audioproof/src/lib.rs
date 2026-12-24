@@ -20,6 +20,7 @@ pub mod flac;
 pub mod floor;
 pub mod gate;
 pub mod levels;
+pub mod matrix;
 pub mod measure;
 pub mod modcheck;
 pub mod modulator;
@@ -28,8 +29,10 @@ pub mod outformat;
 pub mod pcm;
 #[cfg(feature = "plots")]
 pub mod plots;
+pub mod repeat;
 pub mod rng;
 pub mod signals;
+pub mod stimuli;
 pub mod verify;
 pub mod wav;
 

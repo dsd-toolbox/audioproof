@@ -9,28 +9,40 @@ What audioproof can and cannot claim today, in plain words. A hostile methodolog
 ## What a report supports today
 
 - This tool reads this file, at this level, rate and format, on these synthetic signals. The figures are checked against known answers and cross-checked with SoX and ffmpeg by the authors (see [accuracy](accuracy.md)).
-- Release-to-release tracking of the authors' own tools on a fixed suite, on the same host with the same settings, reported as raw figures with the reference floor and the output format stated. This is self-measurement. No repeatability interval has been measured yet, so a change of less than 1 dB is not interpreted.
+- Release-to-release tracking of the authors' own tools on a fixed suite, on the same host with the same settings, reported as raw figures with the reference floor and the output format stated. This is self-measurement. A change of less than 1 dB is not interpreted, unless both results were measured with `--repeat 8` and `compare` marks it.
 
 ## Not claimed yet
 
-1. That any converter is higher quality than, or wins against, any other. The reference chain is ours, one device is not independent of it, and no repeatability interval exists (items 2, 3 and 8).
+1. That any converter is higher quality than, or wins against, any other. The reference chain is ours, and one device is not independent of it (items 2 and 3).
 2. Any ranking of decoders that depends on one output rate, one modulator or one output format. In particular nothing is claimed against a tool that writes 24-bit integer: its file format sets a floor of its own (see [the output format](#output-format)).
 3. Any ranking of PCM to DSD modulators against SoX-DSD from one setting. SoX-DSD is run at `sdm-8` by default and a report names its level mapping; its other documented settings and a matched modulation depth are separate runs.
 4. Audibility of anything. The reports give measured levels and, where a threshold from the literature is cited, name the source and say whether the authors have read it. They make no statement that a difference is or is not heard. The null test gives a depth, not a verdict on hearing.
 5. AES17 measurements or conformance. Only the 20 kHz band edge and the dBFS-re-sine convention follow AES17-2020; see [what follows AES17](#what-follows-aes17).
 6. Independent validation. Every check so far was made by the authors with their own tools. There is no outside analyser, no Audio Precision, REW, Multitone Analyzer or DeltaWave reading, and no outside reviewer yet.
-7. That anyone gets the same numbers on any machine. A run is deterministic on the same package versions. The dependencies are locked (reproduce) and `dsd-measure stimuli --check` compares every test signal with a committed table on each platform CI runs; PCM signals must match, the reference modulator's bitstream is reported. A platform that has not been checked is not claimed.
-8. That a difference smaller than a measured repeatability interval is an improvement or a regression. No such interval exists, so no table marks a better figure.
+7. That anyone gets the same numbers on any machine. A run is deterministic on the same package versions. `audioproof stimuli` compares every test signal of the quick profile with a [published list](options.md#the-published-test-signals); PCM signals must match, the reference modulator's bitstream is reported. A platform that has not been checked is not claimed.
+8. That a difference smaller than a measured repeatability interval is an improvement or a regression. A result has intervals only when it was measured with `--repeat` ([options](options.md#repeatability-intervals)); `compare` then says which figures differ, not which converter is better.
 9. Anything about idle tones, limit cycles, modulator stability, polarity, filter type or ultrasonic safety. These are measured or listed, and not concluded.
 10. Anything about hardware DACs, native DSD playback or music. The signals are synthetic; the null test reads one recording and says how far apart two decoders are on it, not which is right.
 
 ## What is not covered by the figures
 
-- **One stimulus family.** Class A devices are fed DSD made by the built-in modulator only. A decoder tuned to that modulator's spectrum, or one that reads differently on another modulator's noise, is not found. Class B devices are judged through the built-in decoder only.
+- **One stimulus family.** Class A devices are fed DSD made by the built-in modulator only. A decoder tuned to that modulator's spectrum, or one that reads differently on another modulator's noise, is not found by `quick` and `run`. Class B devices are judged through the built-in decoder only. [`audioproof matrix`](options.md#the-matrix) repeats four figures with other modulators and decoders; the full set of tests has one of each.
 - **One level and one tone.** The headline is 1 kHz at 0 dB SACD (-6.02 dBFS). Nothing is tested above +3.1 dB SACD for class A. A converter that distorts only at other tones or levels can read well in the headline.
 - **Ultrasonic content** is not scored by SINAD, which integrates 20 Hz to 20 kHz with a brick wall. A decoder that passes all the shaped noise reads well in band.
-- **Repeatability.** Every figure is one run: one dither seed, one tone phase, one record. How far the signal alone moves it is [below](#the-chance-part-of-a-single-run).
+- **Repeatability.** Without `--repeat` every figure is one deterministic run: one dither seed, tone phase and record. With it, the interval covers these and the sub-sample offset, and nothing else ([accuracy](accuracy.md#intervals-in-a-result)). How far the signal alone moves a figure is [below](#the-chance-part-of-a-single-run).
 - **Near the tone.** Energy within 13.5 Hz of the tone is not counted (the notch), which hides skirt noise close to the carrier.
+
+## What the figures refer to
+
+**Every figure refers to the level of the input.** Before anything else, a 1 kHz tone at 0 dB SACD goes through the converter, once for each DSD rate and, for a modulator, each PCM rate it is fed. What it comes out louder or quieter is taken out of the whole output. Only then are noise, dynamic range, aliases, images, multitone and plots read.
+
+- **Why:** a converter that turns the level down turns its noise down as well. Against a fixed level its noise, dynamic range, alias and image figures would look better, although the music lost as much. Up to 0.2.0 that was so.
+- **The level stands in every result,** as `metrics.level`: `measured_db` is what the converter does, `declared_db` what `gain_db` in the suite file says, `deviation_db` the difference. `gain_error_db` is that difference too, and `gate` and `compare` judge it. A declaration changes no figure.
+- **The word length still counts.** The noise of a 24-bit output lies at a fixed distance below its full scale. A converter that writes 12 dB lower brings it 12 dB closer to the music, and the figures show that.
+- **Not covered:** a converter whose level depends on the signal, such as a limiter that already works at 0 dB SACD. Its figures refer to its level at that tone.
+- **A mute on silence cannot be seen in the noise figures.** They are read with 32-bit dither as input. A converter that switches its output off there reads as if it had no noise. The dynamic range does see it: it is read beside a tone at -60 dB SACD, and a converter that turns that tone down loses as much range as noise.
+- **Stability is read from the bits the converter writes.** One that turns the level down before its modulator never drives it to the peak level. It is then stable at that input, which says less than for a converter at full level; `metrics.level` shows it.
+- A converter more than 40 dB quieter than its input, or without a clear tone in its output, is not measured.
 
 ## The chance part of a single run
 
@@ -93,7 +105,7 @@ So a figure here is not an AES17 figure and cannot be laid beside an Audio Preci
 
 ## What would close each gap
 
-Repeatability intervals over at least eight realisations; a matrix of third-party modulators and decoders; a pinned container with the competitor builds and kept device outputs; readings from outside analysers; a pre-registered protocol with a maintainer review window of at least 14 days; an outside reader of the method. None is done in 0.1.2.
+A matrix of third-party modulators and decoders; a pinned container with the competitor builds and kept device outputs; readings from outside analysers; a pre-registered protocol with a maintainer review window of at least 14 days; an outside reader of the method. None is done yet.
 
 ## See also
 

@@ -121,12 +121,48 @@ fn every_command_rejects_bad_values_with_status_2() {
             ],
         ),
         (
+            "stimuli",
+            vec![
+                vec!["stimuli", "--jobs", "abc"],
+                vec!["stimuli", "--check", MISSING],
+                vec!["stimuli", "--write", "x", "--strict-dsd"],
+                vec!["stimuli", "--write", ""],
+            ],
+        ),
+        (
+            "matrix",
+            vec![
+                vec!["matrix", "--rate", "abc"],
+                vec!["matrix", MISSING],
+                vec!["matrix", "--bogus"],
+                vec!["matrix", "--decoder", ""],
+            ],
+        ),
+        (
             "gate",
             vec![
                 vec!["gate", OK, OK, "--scale", "abc"],
                 vec!["gate", MISSING, OK],
                 vec!["gate", OK, OK, "--bogus"],
                 vec!["gate", "", OK],
+            ],
+        ),
+        (
+            "compare",
+            vec![
+                vec!["compare", OK],
+                vec!["compare", MISSING, OK],
+                vec!["compare", OK, OK, "--bogus"],
+                vec!["compare", "", OK],
+            ],
+        ),
+        (
+            "--repeat",
+            vec![
+                vec!["quick", "reference", "--repeat", "0"],
+                vec!["quick", "reference", "--repeat", "7"],
+                vec!["measure", "--device", "reference", "--repeat", "abc"],
+                vec!["run", OK, "--repeat", "-8"],
             ],
         ),
         (
@@ -172,6 +208,7 @@ fn unreadable_input_is_an_error_not_a_panic() {
         vec!["null", j, e],
         vec!["run", j],
         vec!["gate", j, e],
+        vec!["compare", j, e],
     ];
     for args in cases {
         let (code, err) = run(&args);

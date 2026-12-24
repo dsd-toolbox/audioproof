@@ -194,6 +194,17 @@ pub fn multitone_standard(
     n: Option<usize>,
     fs: Option<f64>,
 ) -> (Vec<f64>, Vec<f64>, Vec<usize>) {
+    multitone_delayed(level_dbfs, n, fs, 0.0)
+}
+
+/// [`multitone_standard`] read `delay` seconds later. The level is set by the peak without the delay, so every tone keeps its
+/// level whatever the delay is.
+pub fn multitone_delayed(
+    level_dbfs: f64,
+    n: Option<usize>,
+    fs: Option<f64>,
+    delay: f64,
+) -> (Vec<f64>, Vec<f64>, Vec<usize>) {
     let d: serde_json::Value =
         serde_json::from_str(include_str!("../data/multitone32.json")).expect("multitone32.json");
     let nfft = d["fft_points"].as_u64().unwrap();
@@ -213,15 +224,22 @@ pub fn multitone_standard(
         .map(|v| v.as_f64().unwrap())
         .collect();
     let amp = d["unit_peak_amplitude"].as_f64().unwrap();
-    let mut x = vec![0.0; n];
-    for (fi, pi) in f.iter().zip(&ph) {
-        let c = 2.0 * PI * fi;
-        for (k, xv) in x.iter_mut().enumerate() {
-            let t = k as f64 / fs;
-            *xv += amp * (c * t + pi).sin();
+    let sum = |delay: f64| {
+        let mut x = vec![0.0; n];
+        for (fi, pi) in f.iter().zip(&ph) {
+            let c = 2.0 * PI * fi;
+            for (k, xv) in x.iter_mut().enumerate() {
+                let t = k as f64 / fs + delay;
+                *xv += amp * (c * t + pi).sin();
+            }
         }
-    }
+        x
+    };
+    let mut x = sum(0.0);
     let peak = x.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+    if delay != 0.0 {
+        x = sum(delay);
+    }
     let a = db_to_amp(level_dbfs);
     let x = x.iter().map(|v| v * a / peak).collect();
     let bins = d["bins"]

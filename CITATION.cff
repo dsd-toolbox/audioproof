@@ -10,7 +10,7 @@ authors:
 license: Apache-2.0
 repository-code: "https://github.com/dsd-toolbox/audioproof"
 url: "https://github.com/dsd-toolbox/audioproof"
-version: "0.2.0"
+version: "0.2.1"
 date-released: "2026-12-24"
 keywords:
   - DSD

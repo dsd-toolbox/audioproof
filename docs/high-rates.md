@@ -135,7 +135,7 @@ writes one table with a column per rate. The DSD64, DSD128 and DSD256 columns ar
 
 The next table is one run of the reference modulator with one set of coefficients. Its distortion and noise move by several dB with the last bits of those coefficients, and the range is measured only up to DSD256 ([accuracy](accuracy.md#the-last-bits-of-the-design)). Read the column of a high rate as an indication, and do not rank a modulator against it.
 
-The reference modulator at the five rates, gate form (`dsd-measure modcheck --reference --form gate --rates 64 128 256 512 1024`, main `6f2f596`, x86_64 CI runner, 13 Dec 2026). DSD64, 128 and 256 are reference rows (not judged).
+The reference modulator at the five rates, gate form (audioproof was called dsd-measure then: `dsd-measure modcheck --reference --form gate --rates 64 128 256 512 1024`, main `6f2f596`, x86_64 CI runner, 13 Dec 2026). DSD64, 128 and 256 are reference rows (not judged).
 
 | Figure | Limit | DSD64 | DSD128 | DSD256 | DSD512 | DSD1024 |
 |---|---:|---:|---:|---:|---:|---:|

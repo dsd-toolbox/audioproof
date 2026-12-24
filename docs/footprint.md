@@ -179,7 +179,7 @@ Each entry gives the signal, the analysis, the metric, the plot and why it is me
 
 - **Signal:** a coherent 1 kHz sine at -60 dB below 0 dB SACD (-66 dBFS).
 - **Analysis:** FFT 2^18, A-weighted and unweighted. The tone is removed with a notch at 1 kHz (not the AES17 notch: its width is as narrow as the window allows, far narrower than the standard's Q of 1.2 to 3), the rest of the 20 Hz to 20 kHz band is integrated.
-- **Metric:** dynamic range = 60 + (the level of the tone, in dB relative to 0 dB SACD, minus the level of the residual noise, in dB), reported unweighted and A-weighted; this is a -60 dB-method figure referred to 0 dB SACD, not the AES17 dynamic range.
+- **Metric:** the level the converter itself writes for a tone at 0 dB SACD, minus the level of the residual noise, in dB, reported unweighted and A-weighted. This is a -60 dB-method figure referred to 0 dB SACD, not the AES17 dynamic range. A converter that turns the level down gains nothing by it ([what the figures refer to](methodology-limits.md#what-the-figures-refer-to)).
 - **Plot:** spectrum of the -66 dBFS tone, y -160 to -60 dB, x log 20 Hz to 20 kHz.
 - **Why:** it is the plain "how quiet is it?" number; it is the RMAA dynamic range figure.
 
@@ -302,7 +302,7 @@ Some tests have a full method (the target) and a reduced method that version 0.1
 | Channels | both channels, worst reported | one channel; the stereo pair only in test 14 |
 | Settling and ramps | first 0.5 s and last 0.1 s discarded, raised-cosine ramps | the last FFT-length window of each record; no ramps (the table row above) |
 | 11 Multitone | 3 s silence and a 2 s ramp; a second multitone at the peak level for class B | 1 s silence, whole periods, no ramp; 0 dB SACD only |
-| 7 Dynamic range, 16 Gain | the measured tone level; the output rms | the nominal tone level (a gain error shifts DR by the same amount); the tone's lobe power |
+| 7 Dynamic range, 16 Gain | the measured tone level; the output rms | the level of a 1 kHz tone at 0 dB SACD, measured in a record of its own; the tone's lobe power. Until 0.2.0 the nominal level was used, and a gain error shifted DR by the same amount |
 | 15 DC offset | 60 s of silence | the mean of the noise record (a noise statistic) |
 | 14 Crosstalk | 20 Hz to 20 kHz, both directions, one-third octaves | 1 kHz and 10 kHz, both directions, plus the channel gain and phase difference at both |
 | 18 Overload recovery | several burst lengths and levels | one 50 ms burst: digital full scale (class B) or the +3.1 dB SACD peak (class A, because the reference modulator cannot be driven higher); resolution about 10 ms |

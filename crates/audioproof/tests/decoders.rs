@@ -14,8 +14,14 @@ use std::path::{Path, PathBuf};
 fn multitone(dir: &Path) -> PathBuf {
     let only = ["multitone".to_string()];
     let r = write_signals(dir, DeviceClass::A, "quick", 88200, Some(&only), &NoControl).unwrap();
-    assert_eq!(r["files"].as_array().unwrap().len(), 1, "{r}");
-    assert_eq!(r["files"][0]["file"], "multitone.dsf");
+    let names: Vec<&str> = r["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["file"].as_str().unwrap())
+        .collect();
+    // the level of the converter is measured first, whatever test is asked for
+    assert_eq!(names, ["level_2822400_88200.dsf", "multitone.dsf"], "{r}");
     dir.join("multitone.dsf")
 }
 

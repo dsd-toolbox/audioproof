@@ -736,4 +736,112 @@ mod tests {
             assert_eq!(read_wav_ints(&p).unwrap(), [want.to_vec()], "{bits} bits");
         }
     }
+
+    /// A WAV file with these format fields; `extra` goes behind the first 16 bytes of the fmt chunk.
+    fn wav(tag: u16, channels: u16, bits: u16, extra: &[u8], data: &[u8]) -> Vec<u8> {
+        let mut b = b"RIFF\0\0\0\0WAVEfmt ".to_vec();
+        b.extend((16 + extra.len() as u32).to_le_bytes());
+        b.extend(tag.to_le_bytes());
+        b.extend(channels.to_le_bytes());
+        b.extend([0; 10]);
+        b.extend(bits.to_le_bytes());
+        b.extend(extra);
+        b.extend(b"data");
+        b.extend((data.len() as u32).to_le_bytes());
+        b.extend(data);
+        b
+    }
+
+    #[test]
+    fn output_that_is_no_integer_wav_is_refused() {
+        let data = [1u8, 0, 2, 0, 3, 0, 4, 0];
+        let ok = wav(1, 2, 16, &[], &data);
+        assert_eq!(wav_ints(&ok).unwrap(), [[1, 3], [2, 4]]);
+        // the long form of the header names the format in its last field
+        let long = |tag: u8| {
+            let mut extra = [0u8; 24];
+            extra[8] = tag;
+            wav(0xFFFE, 2, 16, &extra, &data)
+        };
+        assert_eq!(wav_ints(&long(1)).unwrap(), [[1, 3], [2, 4]]);
+        // a chunk of odd length has a byte of padding behind it
+        let mut odd = ok[..12].to_vec();
+        odd.extend(b"note\x03\0\0\0abc\0");
+        odd.extend(&ok[12..]);
+        assert_eq!(wav_ints(&odd).unwrap(), [[1, 3], [2, 4]]);
+
+        for (what, b) in [
+            ("float", wav(3, 1, 32, &[], &data)),
+            ("float, long header", long(3)),
+            ("no channel", wav(1, 0, 16, &[], &data)),
+            ("12 bits", wav(1, 1, 12, &[], &data)),
+            ("64 bits", wav(1, 1, 64, &[], &data)),
+            ("no data chunk", ok[..36].to_vec()),
+            ("not WAV", b"fLaC and some more text".to_vec()),
+            ("empty", vec![]),
+        ] {
+            assert!(wav_ints(&b).is_err(), "{what}");
+        }
+    }
+
+    #[test]
+    fn missing_samples_and_channels_are_differences() {
+        let x = [signal(2000, 16, 1), signal(2000, 16, 2)];
+        let layout = Layout::Independent;
+        let want = flac::read(&write_flac(&x, 44_100, 16, Coding::Fixed(2), layout, 0)).unwrap();
+        let text = |got: &[Vec<i64>]| first_difference(&want, got).unwrap_or_default();
+        assert_eq!(text(&x), "");
+        assert_eq!(text(&x[..1]), "1 channels, the reference has 2");
+        let short = x.clone().map(|c| c[..1999].to_vec());
+        let t = "1999 samples per channel, the reference has 2000";
+        assert_eq!(text(&short), t);
+        assert_eq!(
+            text(&[vec![], vec![]]),
+            "0 samples per channel, the reference has 2000"
+        );
+        // the last sample of the last channel counts like the first
+        let mut last = x.clone();
+        last[1][1999] += 1;
+        let t = text(&last);
+        assert!(t.contains("channel 1, sample 1999: got"), "{t}");
+        assert!(t.ends_with("(1 samples differ)"), "{t}");
+        // exchanged channels
+        let [l, r] = x;
+        assert!(text(&[r, l]).contains("channel 0, sample 0"));
+    }
+
+    #[test]
+    fn a_12_bit_sample_belongs_at_the_top_of_its_two_bytes() {
+        let x = [signal(500, 12, 5)];
+        let layout = Layout::Independent;
+        let want = flac::read(&write_flac(&x, 44_100, 12, Coding::Verbatim, layout, 0)).unwrap();
+        let up = x.clone().map(|c| c.iter().map(|v| v << 4).collect());
+        assert!(first_difference(&want, &up).is_none());
+        assert!(first_difference(&want, &x).is_some());
+    }
+
+    #[test]
+    fn decoded_files_keep_samples_rate_and_channels() {
+        let d = tempfile::tempdir().unwrap();
+        let (i, o) = (d.path().join("a.flac"), d.path().join("a.wav"));
+        for (name, b) in corpus() {
+            std::fs::write(&i, &b).unwrap();
+            decode_to_wav(&i, &o).unwrap();
+            let want = flac::read(&b).unwrap();
+            let got = read_wav_ints(&o).unwrap();
+            assert_eq!(first_difference(&want, &got), None, "{name}");
+            let f = crate::outformat::wav_format(&o).unwrap();
+            assert_eq!(
+                (f.rate, f.channels as usize, f.bits as u32),
+                (want.rate, want.data.len(), want.bits.div_ceil(8) * 8),
+                "{name}"
+            );
+        }
+        // nothing is written for a damaged file
+        let b = std::fs::read(&i).unwrap();
+        std::fs::write(&i, &b[..b.len() - 1]).unwrap();
+        std::fs::remove_file(&o).unwrap();
+        assert!(decode_to_wav(&i, &o).is_err());
+        assert!(!o.exists());
+    }
 }

@@ -1,7 +1,7 @@
 //! `audioproof` command line (built with `clap` 4.6, binary only via the `cli` feature).
 
 use audioproof::content;
-use audioproof::control::{Control, Flag, NoControl};
+use audioproof::control::{CancelOnly, Control, Flag, NoControl};
 use audioproof::decoders::{self, Decoder};
 use audioproof::device::{
     preset_command, CliDevice, CliDeviceA, CliDeviceC, Device, DeviceClass, ReferenceDevice,
@@ -9,7 +9,9 @@ use audioproof::device::{
 };
 use audioproof::dsd::Kind;
 use audioproof::error::{Error, Result};
-use audioproof::{fileanalysis, gate, measure, modcheck, nulltest, pcm, plots, verify};
+use audioproof::{
+    fileanalysis, gate, matrix, measure, modcheck, nulltest, pcm, plots, repeat, stimuli, verify,
+};
 use clap::{Arg, ArgAction, Command};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,7 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Argument ids that name an input file or folder: must be non-empty and exist (a usage error otherwise).
 const PATH_ARGS: &[&str] = &[
-    "path", "input", "suite", "track_a", "track_b", "old", "new", "compare",
+    "path", "input", "suite", "track_a", "track_b", "old", "new", "compare", "check",
 ];
 /// Other free-text arguments: must not be empty.
 const TEXT_ARGS: &[&str] = &[
@@ -33,6 +35,11 @@ const TEXT_ARGS: &[&str] = &[
     "stimuli",
     "diff-wav",
     "json",
+    "write",
+    "decoder",
+    "modulator",
+    "sox",
+    "ffmpeg",
 ];
 
 fn existing_path(s: &str) -> std::result::Result<String, String> {
@@ -79,10 +86,11 @@ fn cli() -> Command {
     let mut c = cli_base();
     for name in [
         "file", "stimulus", "modulate", "measure", "quick", "run", "null", "modcheck", "dr",
+        "stimuli", "matrix",
     ] {
         c = c.mut_subcommand(name, |s| s.arg(progress_json_arg()));
     }
-    for name in ["measure", "quick", "run", "null", "modcheck"] {
+    for name in ["measure", "quick", "run", "null", "matrix", "modcheck"] {
         c = c.mut_subcommand(name, |s| {
             s.arg(
                 Arg::new("command-timeout")
@@ -142,6 +150,7 @@ fn cli_base() -> Command {
                 .arg(Arg::new("rates").long("rates").help("Comma-separated extra DSD rates for the rate table"))
                 .arg(Arg::new("plots").long("plots").help("Directory to write SVG plots into"))
                 .arg(jobs_arg())
+                .arg(repeat_arg())
                 .arg(Arg::new("out").short('o').long("out")),
         )
         .subcommand(
@@ -157,6 +166,7 @@ fn cli_base() -> Command {
                 .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]).default_value("quick"))
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
                 .arg(jobs_arg())
+                .arg(repeat_arg())
                 .arg(Arg::new("out").short('o').long("out").default_value("report")),
         )
         .subcommand(
@@ -164,6 +174,7 @@ fn cli_base() -> Command {
                 .about("Run a TOML suite file and write results.json per device")
                 .arg(Arg::new("suite").required(true))
                 .arg(jobs_arg())
+                .arg(repeat_arg())
                 .arg(Arg::new("out").short('o').long("out"))
                 .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]))
                 .arg(only_arg()),
@@ -201,6 +212,27 @@ fn cli_base() -> Command {
                 .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]).default_value("quick"))
                 .arg(Arg::new("rate").long("rate").value_parser(clap::value_parser!(u32)).default_value("88200").help("PCM rate of the signals"))
                 .arg(only_arg()),
+        )
+        .subcommand(
+            Command::new("stimuli")
+                .about("Make the test signals of the quick profile and compare their hashes with the published list")
+                .long_about("Makes every file the quick profile feeds a class A and a class B device and compares the SHA-256 of each with the published list.\nThe PCM files have to be the same. The DSD files are the bits of a chaotic modulator, which another processor or system may write differently: a difference there is reported.\nStatus 0: pass. 1: a difference.")
+                .arg(Arg::new("check").long("check").value_name("FILE").help("Compare with this list instead of the published one"))
+                .arg(Arg::new("write").long("write").value_name("FILE").conflicts_with_all(["check", "strict-dsd"]).help("Write the list of this machine instead of comparing"))
+                .arg(Arg::new("strict-dsd").long("strict-dsd").action(ArgAction::SetTrue).help("Fail when a DSD file differs"))
+                .arg(jobs_arg()),
+        )
+        .subcommand(
+            Command::new("matrix")
+                .about("Measure with other modulators and decoders than the built-in ones beside the device")
+                .long_about("Class A devices get test signals from the built-in modulator, a plain 5th-order loop and SoX-DSD. The DSD of class B devices is read back by the built-in decoder, SoX-DSD and ffmpeg.\nThe built-in decoder and modulator are always measured.\nStatus 0: every row has its figures. 1: a row failed, or a tool is not installed. Leave the rows of a tool out with --without.")
+                .arg(Arg::new("decoder").long("decoder").action(ArgAction::Append).help("A class A device: ffmpeg, dsd2pcm, sox-dsd or NAME=COMMAND with {input} and {output}; may be given more than once"))
+                .arg(Arg::new("modulator").long("modulator").action(ArgAction::Append).help("A class B device: NAME=COMMAND with {input} and {output}; may be given more than once"))
+                .arg(Arg::new("rate").long("rate").value_parser(clap::value_parser!(u32)).default_value("2822400").help("DSD rate"))
+                .arg(Arg::new("sox").long("sox").default_value("sox").help("The SoX-DSD program"))
+                .arg(Arg::new("ffmpeg").long("ffmpeg").default_value("ffmpeg").help("The ffmpeg program"))
+                .arg(Arg::new("without").long("without").action(ArgAction::Append).value_delimiter(',').value_parser(["sox", "ffmpeg"]).help("Leave the rows of this tool out; may be given more than once"))
+                .arg(Arg::new("out").short('o').long("out").help("Write the figures as JSON into this file")),
         )
         .subcommand(
             Command::new("modcheck")
@@ -245,6 +277,14 @@ fn cli_base() -> Command {
                 .arg(Arg::new("json").long("json")),
         )
         .subcommand(
+            Command::new("compare")
+                .about("Compare two results measured with --repeat: a difference is marked only outside their intervals")
+                .long_about("Compares two results measured with --repeat. A difference is marked only when the intervals do not overlap.\nStatus 0: no figure is worse. 1: a figure is worse. 2: a figure could not be compared.")
+                .arg(Arg::new("old").required(true))
+                .arg(Arg::new("new").required(true))
+                .arg(Arg::new("json").long("json").help("Write the rows as JSON to this file")),
+        )
+        .subcommand(
             Command::new("dr")
                 .about("Dynamic range, loudness, peaks and clipping of a track or folder (WAV, AIFF, DSF, DFF)")
                 .arg(Arg::new("path").required(true))
@@ -262,6 +302,27 @@ fn only_arg() -> Arg {
         .num_args(1..)
         .value_name("TEST")
         .help("Run only these tests (names with spaces or commas between them)")
+}
+
+/// 1 is a single run; an interval needs at least [`repeat::MIN_RUNS`].
+fn repeat_count(s: &str) -> std::result::Result<usize, String> {
+    match s.parse::<usize>() {
+        Ok(n) if n == 1 || n >= repeat::MIN_RUNS => Ok(n),
+        _ => Err(format!("use 1, or at least {}", repeat::MIN_RUNS)),
+    }
+}
+
+/// `--repeat N`: the table figures as intervals over several draws of the test signals.
+fn repeat_arg() -> Arg {
+    Arg::new("repeat")
+        .long("repeat")
+        .value_name("N")
+        .value_parser(repeat_count)
+        .help("Measure over N realisations of the test signals (8 or more) and report every table figure as x +- y dB")
+}
+
+fn repeats(m: &clap::ArgMatches) -> Option<usize> {
+    m.get_one::<usize>("repeat").copied()
 }
 
 /// `--jobs N`: tests that run side by side.
@@ -382,6 +443,17 @@ fn run_status(name: &str, v: &Value, asked: bool) -> ExitCode {
             .collect()
     };
     let (errors, not_for, tests) = (list("errors"), list("not_applicable"), list_of_tests(v));
+    let level = &v["metrics"]["level"];
+    if let (Some(m), Some(d)) = (level["measured_db"].as_f64(), level["declared_db"].as_f64()) {
+        if m.abs() > 0.01 {
+            let as_said = if (m - d).abs() <= 0.01 {
+                "as declared"
+            } else {
+                "not declared with gain_db"
+            };
+            eprintln!("{name}: the converter changes the level by {m:+.3} dB ({as_said}); every figure is referred to the level of the input");
+        }
+    }
     let mut bad = false;
     for (test, why) in v["not_run"].as_object().into_iter().flatten() {
         let failed = errors.contains(&test.as_str());
@@ -593,6 +665,7 @@ struct Suite<'a> {
     profile: Option<&'a str>,
     out: Option<&'a str>,
     in_rate: u32,
+    repeat: usize,
     devices: Vec<SuiteDevice<'a>>,
 }
 
@@ -606,10 +679,14 @@ fn read_suite(doc: &toml::Table) -> Result<Suite<'_>> {
         .ok_or_else(|| Error::Format("suite has no [[device]] tables".into()))?;
     top.finish()?;
     let (mut name, mut profile, mut out, mut in_rate) = (None, None, None, None);
+    let mut repeat = None;
     if let Some(t) = settings {
         let mut k = Keys::new("[suite]", t);
         (name, profile) = (k.text("name")?, k.text("profile")?);
         (out, in_rate) = (k.text("out")?, k.rate("in_rate")?);
+        repeat = k.get("repeat", "1, or a whole number of at least 8", |v| {
+            repeat_count(&v.as_integer()?.to_string()).ok()
+        })?;
         k.finish()?;
     }
     Ok(Suite {
@@ -617,6 +694,7 @@ fn read_suite(doc: &toml::Table) -> Result<Suite<'_>> {
         profile,
         out,
         in_rate: in_rate.unwrap_or(88_200),
+        repeat: repeat.unwrap_or(1),
         devices: tables
             .into_iter()
             .map(suite_device)
@@ -746,6 +824,105 @@ fn build_device(
     })
 }
 
+/// A device of the matrix as `null` writes decoders: a known tool or `NAME=COMMAND`.
+fn matrix_device(text: &str, klass: DeviceClass, rate: u32) -> Result<Box<dyn Device>> {
+    let wrong = |why: &str| Err(Error::Invalid(format!("{text:?}: {why}")));
+    if klass == DeviceClass::B && !(text.contains('=') && text.contains("{input}")) {
+        return wrong("a modulator is NAME=COMMAND with {input} and {output}");
+    }
+    match Decoder::parse(text)? {
+        Decoder::Reference { .. } => wrong("the built-in decoder is always measured"),
+        Decoder::Command {
+            pcm_in, dsd_out, ..
+        } if pcm_in.is_some() || dsd_out => wrong("pcm: and dsd: are for the null test"),
+        Decoder::Command {
+            input: Kind::Dff, ..
+        } if klass == DeviceClass::B => wrong("dff: is for a decoder"),
+        Decoder::Command {
+            name,
+            command,
+            input,
+            ..
+        } => build_device(
+            &name,
+            klass,
+            rate,
+            352_800,
+            rate,
+            0.0,
+            vec![],
+            Some(&command),
+            None,
+            input,
+        ),
+    }
+}
+
+fn cmd_stimuli(s: &clap::ArgMatches) -> Result<ExitCode> {
+    let want = match s.get_one::<String>("check") {
+        Some(p) => stimuli::parse(&std::fs::read_to_string(p)?)?,
+        None => stimuli::parse(stimuli::PUBLISHED)?,
+    };
+    let ctl = progress_flag();
+    let mut got = stimuli::Table::new();
+    for (i, klass) in [DeviceClass::A, DeviceClass::B].into_iter().enumerate() {
+        ctl.progress(i as f64 / 2.0, &format!("class {} files", klass.as_str()));
+        let part = CancelOnly(&ctl);
+        got.extend(stimuli::collect(klass, jobs(s), &part)?);
+    }
+    ctl.progress(1.0, "Finished");
+    end_progress();
+    if let Some(p) = s.get_one::<String>("write") {
+        std::fs::write(p, stimuli::render(&got))?;
+        println!("wrote {p}: {} files", got.len());
+        return Ok(ExitCode::SUCCESS);
+    }
+    let (ok, lines) = stimuli::judge(&want, &got, s.get_flag("strict-dsd"));
+    println!("{}", lines.join("\n"));
+    Ok(ExitCode::from(!ok as u8))
+}
+
+fn cmd_matrix(s: &clap::ArgMatches) -> Result<ExitCode> {
+    let rate = *s.get_one::<u32>("rate").unwrap();
+    if rate == 0 || rate % matrix::IN_RATE != 0 {
+        return Err(Error::Invalid(format!(
+            "--rate {rate}: the DSD rate has to be a multiple of {} Hz",
+            matrix::IN_RATE
+        )));
+    }
+    let mut devices: Vec<Box<dyn Device>> = vec![
+        Box::new(ReferenceDevice::new_class_a(rate, 352_800)),
+        Box::new(ReferenceDevice {
+            name: "reference modulator".into(),
+            ..ReferenceDevice::new(rate)
+        }),
+    ];
+    for (id, klass) in [("decoder", DeviceClass::A), ("modulator", DeviceClass::B)] {
+        for text in s.get_many::<String>(id).unwrap_or_default() {
+            devices.push(matrix_device(text, klass, rate)?);
+        }
+    }
+    let without = |t: &str| {
+        s.get_many::<String>("without")
+            .unwrap_or_default()
+            .any(|w| w == t)
+    };
+    let tools = matrix::Tools {
+        sox: s.get_one::<String>("sox").unwrap().clone(),
+        ffmpeg: s.get_one::<String>("ffmpeg").unwrap().clone(),
+        without_sox: without("sox"),
+        without_ffmpeg: without("ffmpeg"),
+    };
+    let ctl = progress_flag();
+    let r = matrix::run(&devices, &tools, &ctl)?;
+    end_progress();
+    print!("{}", matrix::table(&r));
+    if let Some(out) = s.get_one::<String>("out") {
+        write_json(&r, Some(out))?;
+    }
+    Ok(ExitCode::from((r["complete"] != true) as u8))
+}
+
 fn cmd_dr(path: &Path) -> Result<Value> {
     let ctl = progress_flag();
     if path.is_dir() {
@@ -851,6 +1028,7 @@ fn cmd_run(
     out_override: Option<&String>,
     prof_override: Option<&String>,
     only: Option<Vec<String>>,
+    repeat: Option<usize>,
     jobs: usize,
 ) -> Result<ExitCode> {
     let text = std::fs::read_to_string(suite_path)?;
@@ -909,15 +1087,19 @@ fn cmd_run(
                 klass.as_str()
             );
         }
-        let mut res = measure::measure_device_jobs(
+        let mut res = repeat::measure_repeated(
             dev.as_ref(),
             profile,
             suite.in_rate,
             only.as_deref(),
+            repeat.unwrap_or(suite.repeat),
             jobs,
             &ctl,
         )?;
         end_progress();
+        if let Some(t) = repeat::table(&res["metrics"]) {
+            println!("{name}\n{t}\n");
+        }
         if run_status(name, &res, only.is_some()) != ExitCode::SUCCESS {
             had_error = true;
         }
@@ -1107,15 +1289,20 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             )?;
             check_device_options(s, spec == "reference", klass)?;
             let ctl = progress_flag();
-            let v = measure::measure_device_jobs(
+            let v = repeat::measure_repeated(
                 dev.as_ref(),
                 profile,
                 in_rate,
                 only.as_deref(),
+                repeats(s).unwrap_or(1),
                 jobs(s),
                 &ctl,
             )?;
             end_progress();
+            // the result itself may go to stdout
+            if let Some(t) = repeat::table(&v["metrics"]) {
+                eprintln!("{t}");
+            }
             write_json(&v, s.get_one::<String>("out"))?;
             if let Some(dir) = s.get_one::<String>("plots") {
                 let written = plots::render_all(&v, Path::new(dir))?;
@@ -1151,9 +1338,20 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             )?;
             check_device_options(s, conv == "reference" && cmd.is_none(), klass)?;
             let ctl = progress_flag();
-            let v =
-                measure::measure_device_jobs(dev.as_ref(), profile, in_rate, None, jobs(s), &ctl)?;
+            let runs = repeats(s).unwrap_or(1);
+            let v = repeat::measure_repeated(
+                dev.as_ref(),
+                profile,
+                in_rate,
+                None,
+                runs,
+                jobs(s),
+                &ctl,
+            )?;
             end_progress();
+            if let Some(t) = repeat::table(&v["metrics"]) {
+                println!("{t}\n");
+            }
             std::fs::create_dir_all(&out_dir)?;
             let res_path = out_dir.join("results.json");
             std::fs::write(&res_path, serde_json::to_string_pretty(&v).unwrap() + "\n")?;
@@ -1166,6 +1364,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             s.get_one::<String>("out"),
             s.get_one::<String>("profile"),
             only_list(s),
+            repeats(s),
             jobs(s),
         ),
         Some(("null", s)) => {
@@ -1315,6 +1514,8 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             );
             Ok(ExitCode::from((r["result"] != "pass") as u8))
         }
+        Some(("stimuli", s)) => cmd_stimuli(s),
+        Some(("matrix", s)) => cmd_matrix(s),
         Some(("modcheck", s)) => {
             if let Some(files) = s.get_many::<String>("compare") {
                 let read = |p: &String| -> Result<serde_json::Value> {
@@ -1408,6 +1609,29 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 ExitCode::SUCCESS
             } else {
                 ExitCode::from(1)
+            })
+        }
+        Some(("compare", s)) => {
+            let [old_p, new_p] = ["old", "new"].map(|k| Path::new(s.get_one::<String>(k).unwrap()));
+            let (old, new) = (gate::load_result(old_p)?, gate::load_result(new_p)?);
+            let bad = repeat::check_comparable(&old, &new);
+            if !bad.is_empty() {
+                return Err(Error::Invalid(format!(
+                    "these two results cannot be compared: {}",
+                    bad.join("; ")
+                )));
+            }
+            let rows = repeat::compare(&old["metrics"], &new["metrics"]);
+            println!("{}", repeat::format_comparison(&rows, "old", "new"));
+            let verdict = repeat::verdict(&rows);
+            if let Some(jp) = s.get_one::<String>("json") {
+                let v = json!({"pass": verdict == Some(true), "old": old_p.display().to_string(), "new": new_p.display().to_string(), "rows": rows});
+                write_json(&v, Some(jp))?;
+            }
+            Ok(match verdict {
+                Some(true) => ExitCode::SUCCESS,
+                Some(false) => ExitCode::from(1),
+                None => ExitCode::from(2),
             })
         }
         Some(("dr", s)) => {
