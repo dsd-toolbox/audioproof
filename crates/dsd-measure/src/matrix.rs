@@ -124,10 +124,13 @@ fn quoted(program: &str) -> String {
     format!("\"{}\"", program.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// What a program prints for `arg`, or why it cannot be used.
-fn ask(program: &str, arg: &str) -> std::result::Result<String, String> {
+/// Whether a program ends well with `arg` and what it prints, or why it cannot be used.
+fn ask(program: &str, arg: &str) -> std::result::Result<(bool, String), String> {
     match Command::new(program).arg(arg).stdin(Stdio::null()).output() {
-        Ok(o) => Ok(String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).into_owned()),
+        Ok(o) => {
+            let text = String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).into_owned();
+            Ok((o.status.success(), text))
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             Err(format!("{program} is not installed"))
         }
@@ -138,7 +141,7 @@ fn ask(program: &str, arg: &str) -> std::result::Result<String, String> {
 /// Why this SoX cannot be used, when it cannot. The usual SoX has no DSD; its help lists the formats and the effects.
 fn sox_missing(program: &str, need: &[&str]) -> Option<String> {
     let help = match ask(program, "--help") {
-        Ok(h) => h,
+        Ok((_, h)) => h, // some builds end their help with status 1
         Err(e) => return Some(e),
     };
     let has = |w: &&str| {
@@ -295,7 +298,11 @@ pub fn run(devices: &[Box<dyn Device>], tools: &Tools, ctl: &dyn Control) -> Res
             Some(why) => skipped.push(format!("class B read back by {SOX}: {why}")),
         }
         match ask(&tools.ffmpeg, "-version") {
-            Ok(_) => decoders.push(FFMPEG),
+            Ok((true, _)) => decoders.push(FFMPEG),
+            Ok((false, _)) => skipped.push(format!(
+                "class B read back by {FFMPEG}: {} -version fails",
+                tools.ffmpeg
+            )),
             Err(why) => skipped.push(format!("class B read back by {FFMPEG}: {why}")),
         }
     }

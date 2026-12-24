@@ -168,8 +168,10 @@ mod matrix {
             "broken",
             "[ \"$1\" = --help ] && { echo 'dsf wav'; echo 'sdm* rate'; exit 0; }\necho no luck >&2\nexit 3",
         );
-        let (code, table, v) = matrix(tmp.path(), &["--sox", &broken, "--ffmpeg", &ffmpeg]);
+        // `broken` as an ffmpeg does not even print its version
+        let (code, table, v) = matrix(tmp.path(), &["--sox", &broken, "--ffmpeg", &broken]);
         assert_eq!(code, Some(1));
+        assert_eq!(table.matches("-version fails").count(), 1, "{table}");
         assert_eq!(v["errors"], 2, "{v}");
         assert_eq!(table.matches("no luck").count(), 2, "{table}");
     }
