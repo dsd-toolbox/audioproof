@@ -236,7 +236,7 @@ See [audio-verify](audio-verify/README.md).
 
 ### flac-decode
 
-`audioproof flac-decode INPUT.flac OUTPUT.wav`. It reads files with 4 to 24 bits for each sample. No options of its own.
+`audioproof flac-decode INPUT.flac OUTPUT.wav`. It reads files with 4 to 24 bits for each sample; any other file ends with `unsupported stream` and status 1. No options of its own.
 
 | Option | Meaning |
 |---|---|
@@ -542,9 +542,10 @@ Every signal goes to both channels. The DSD is decoded by the built-in decoder t
 [Accuracy](accuracy.md#where-the-limits-come-from) says why the limits have these values.
 
 - **A DSD to DSD converter:** `--source dsd64` feeds DSD64 files made by the reference modulator. The source files are measured first. Each noise and distortion limit then becomes the limit plus the source's own figure, added as powers, plus 0.5 dB.
-- **The floor of the check:** `--reference` measures the built-in modulator with the same signals. It also reads back two planted faults, a third harmonic at -110 dB and the noise of an 18-bit dither, each within 0.5 dB. The two rows after the burst are left out: the built-in modulator has no overload protection. The program does not mark a device figure that is close to this floor; compare the two tables yourself.
+- **The floor of the check:** `--reference` measures the built-in modulator with the same signals. It also reads back two planted faults, a third harmonic at -110 dB and the noise of an 18-bit dither, each within 0.5 dB. The two rows after the burst are left out: the built-in modulator has no overload protection. The program does not mark a device figure that is close to this floor; compare the two tables yourself, with a `--reference` run from the same machine.
 - **The same bits on two machines:** run the check on both with `--stimuli FOLDER` and the same folder, then `audioproof modcheck --compare A.json B.json`. Status 0 means that every output is bit for bit the same, 1 that one differs, 2 that not everything could be compared.
 - **A modulator with random dither** fails the last gate row by design. Seed it.
+- **The built-in modulator does not give the same bits on x86-64 and aarch64.** [Accuracy](accuracy.md#what-is-not-claimed) has the figures.
 - **Not covered:** crosstalk (both channels carry the same signal), a DSD source other than DSD64, and the repeatability of these figures. Read a figure close to its limit with that in mind.
 
 ## The suite file
@@ -572,7 +573,7 @@ class = "A"
 | Key of `[[device]]` | For | Meaning |
 |---|---|---|
 | `name` | every device | its name and folder |
-| `adapter` | every device | `reference` (the built-in one), `cli` (a command), or a known tool: `ffmpeg`, `dsd2pcm`, `sox-dsd` |
+| `adapter` | a device without `command` | `reference` (the built-in one), or a known tool: `ffmpeg`, `dsd2pcm`, `sox-dsd`. `cli` says that there is a `command`, and may be left out |
 | `command` | not `reference` | the program with `{input}` and `{output}`, and `{rate}` for class B |
 | `class` | every device | `A` (default), `B` or `C` |
 | `dsd_rate` | every device | DSD rate in Hz, 2822400 by default |
@@ -584,7 +585,7 @@ class = "A"
 | `input_ext` | class A command | `dff` instead of `dsf` |
 | `version` | a command | a command that prints the converter's version; its first line goes into the result |
 
-`[suite]` takes `name`, `profile`, `out`, `in_rate` (PCM rate of the test signals, 88200 by default) and `repeat`. Any other key, a value of the wrong kind, or a key that does nothing for the device is refused before anything is measured.
+`[suite]` takes `name`, `profile`, `out`, `in_rate` (PCM rate of the test signals, 88200 by default) and `repeat`. Any other key, a value of the wrong kind, a key that does nothing for the device, or a device with neither `command` nor `adapter` is refused before anything is measured.
 
 A converter that takes DSD and writes DSD can be measured as class B with `source = "dsd64"`: `{input}` is then a DSD64 file made by the reference modulator, so its figures include that first stage. To measure it alone, use class C.
 

@@ -86,6 +86,7 @@ Measured on 2026-12-23 with the Python version: dsd2pcm 0.2.0, class A, quick pr
 - **Compare two builds on the same signal.** One run of the program feeds every device the same bits. Two versions of the program, or two processors, may not.
 - The spread belongs to the device and the figure. It is measured only for these two filters.
 - Class B devices are fed PCM, so the built-in modulator adds no chance part to them.
+- **Results of the Python version 0.1.2 can read slightly better, and the reason is not fully traced.** For dsd2pcm 0.2.0 the stored DR(A) is 0.1 dB above the highest of the 24 values; for the converter of sacdfs 0.9.0 the stored SINAD is 0.06 to 0.17 dB above the median of 12 runs. Measure the old build again with the new version; do not compare a new result with an old page.
 - **The wide-band THD can jump.** `thd_wide_vs_frequency` counts a harmonic above the audio band only when it stands 10 dB above the noise beside it. To compare devices, use `thd_wide_vs_frequency_bound`, which does not jump.
 
 Two ways to deal with it:
@@ -95,7 +96,7 @@ Two ways to deal with it:
 
 ## Filter figures that noise hides
 
-The filter type, ringing, cut-off and group delay of a DSD to PCM converter are read from one impulse. A PCM output at 88.2 kHz or more also carries the ultrasonic noise of the DSD stream. When that noise is above -60 dB of the impulse, the result says `"measurable": false` under `metrics.impulse` and `metrics.group_delay_us`, with the reason. The numbers beside it are then noise of the test signal. **Do not quote or compare them.**
+The filter type, ringing, cut-off and group delay of a DSD to PCM converter are read from one impulse. A PCM output at 88.2 kHz or more also carries the ultrasonic noise of the DSD stream. When that noise is above -60 dB of the impulse, the result says `"measurable": false` under `metrics.impulse` and `metrics.group_delay_us`, with the reason. The numbers beside that mark, the corners in `metrics.filter_summary` and the plots of impulse, filter and group delay are then noise of the test signal, not the device. **Do not quote or compare them.** At 88.2 kHz the ringing of one converter read 390 samples on average over 12 test signals, with a standard deviation of 988; without the noise it is 26.
 
 In a run on 2026-12-24 the built-in decoder at 352.8 kHz had this noise at -28 dB, and its filter figures were marked this way. The stopband figure of the alias tones does not depend on the impulse.
 
@@ -106,7 +107,7 @@ For a modulator these figures describe the built-in decoder. They are in the res
 1. **That one converter is better than another.** The reference chain is ours, and a device is measured with one modulator or one decoder. [`matrix`](options.md#the-matrix) repeats four figures with others; the full set of tests has one of each.
 2. **Audibility.** The figures are levels. Nothing here says that a difference is or is not heard.
 3. **AES17 conformance.** See [the differences](#differences-from-aes17).
-4. **The same numbers on any machine.** A run is deterministic on one machine and one version. The PCM test signals must match the published list; the bits of the reference modulator may differ on another processor.
+4. **The same numbers on any machine.** A run is deterministic on one machine and one version. The PCM test signals must match the published list. The bits of the built-in modulator differ between x86-64 and aarch64: its Fourier transform rounds differently in the last digit there, and a modulator turns that into another bit stream. Compared on 2026-12-24 with `modcheck --reference` at DSD64 to DSD1024, 45 of 50 outputs differed and only silence was the same. All 155 rows of the verdict passed or failed alike; the largest difference was 1.6 dB, in the intermodulation at DSD64, a figure at the level of the noise.
 5. **That a difference smaller than the repeatability is an improvement or a regression.**
 6. **Anything about hardware, native DSD playback or music.** The signals are synthetic and the measurement is of files.
 7. **Conclusions on idle tones, limit cycles, stability or filter type** for class A, B and C. They are measured and listed, and not judged. Only `modcheck` judges, against its own limits.

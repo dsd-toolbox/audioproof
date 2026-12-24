@@ -22,6 +22,6 @@ Methods and measurement practice that this product follows, without taking code 
 their authors, are credited in README.md and docs/accuracy.md ("Sources and credit").
 
 Third-party tools that audioproof runs as separate programs are not part of this
-product and are not distributed with it: SoX-DSD (GPL-2.0-or-later), sacd_extract
-(GPL-2.0-or-later), ffmpeg (LGPL-2.1-or-later) and SoX (GPL-2.0-or-later).
+product and are not distributed with it: SoX-DSD (GPL-2.0-or-later),
+ffmpeg (LGPL-2.1-or-later) and SoX (GPL-2.0-or-later).
 docs/accuracy.md ("Sources and credit") names their authors.

@@ -29,15 +29,17 @@ Use the release build: the tests analyse minutes of DSD, and the memory tests me
 | Check | When | What it does |
 |---|---|---|
 | `rust-lint` | pull request, main | the public-text audit, `cargo fmt`, `clippy` and `cargo doc` without warnings, `cargo deny` |
-| `rust-test` | pull request, main | the library without the command line, then every test in a release build, then the [audio-verify action](docs/audio-verify/README.md#as-a-github-action) on a right decoder and on a command that has to fail |
+| `rust-test` | pull request, main | the library without the command line, then every test in a release build |
+| `rust-checked` | pull request, main | the tests of the library's rules and of the command line in a build with overflow checks, then the [audio-verify action](docs/audio-verify/README.md#as-a-github-action) on a right decoder and on a command that has to fail |
 | `rust-fuzz` | pull request that changes a file reader; weekly | 60 seconds of fuzzing for each reader, 10 minutes each week. It does not block a merge |
 | `workflows` | pull request, main | security audit of the GitHub workflows |
 | `docs` | pull request, main | page layout, links, facts and marked command blocks |
 | `CI` on GitHub | after a merge, nightly | every test on Linux x86-64, Linux on ARM and Windows, and a build with Rust 1.85; nightly also the full profile of class A and B against the recorded results |
 | `macOS` on GitHub | nightly | every test on macOS |
+| ARM check | release candidate, by hand | `modcheck --reference` at DSD64 to DSD1024 on aarch64 hardware. It blocks nothing: a red run on a candidate opens an issue |
 | CodeQL | pull request on GitHub, tag, nightly | security analysis |
 
-A pull request needs `rust-lint`, `rust-test`, `workflows` and `docs`. The tests of peak memory and of the number of threads read `/proc`, so they run on Linux only.
+A pull request needs `rust-lint`, `rust-test`, `rust-checked`, `workflows` and `docs`. The tests of peak memory and of the number of threads read `/proc`, so they run on Linux only.
 
 The recorded reference results come from the last Python version, 0.1.4. No check runs Python code of this product; the scripts that made the results are in the history, at commit `9bf11baa8789`.
 
