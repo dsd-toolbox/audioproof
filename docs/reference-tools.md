@@ -34,9 +34,9 @@ The container files that built these versions went with the Python version. They
 | Part | Version | Licence |
 |---|---|---|
 | `flac` and `metaflac`, the reference programs | [xiph/flac](https://github.com/xiph/flac) 1.5.0 | BSD-3-Clause (library), GPL-2.0-or-later (programs) |
-| FLAC decoder testbench of the IETF CELLAR working group: 67 common, 12 uncommon and 12 faulty files | [flac-test-files](https://github.com/ietf-wg-cellar/flac-test-files), commit `aa7b0c6cf32994c106ae517a08134c28a96ff5b2` | CC0 1.0 |
+| FLAC decoder testbench of the IETF CELLAR working group: 64 common, 11 uncommon and 11 faulty FLAC files | [flac-test-files](https://github.com/ietf-wg-cellar/flac-test-files), commit `aa7b0c6cf32994c106ae517a08134c28a96ff5b2` | CC0 1.0 |
 
-The build stops when a download or one corpus file differs from its recorded SHA-256, when a file is missing or added, when the licence file is not CC0 1.0, or when `flac` does not decode all 67 common files.
+The build stops when a download or one corpus file differs from its recorded SHA-256, when a file is missing or added, when the licence file is not CC0 1.0, or when `flac` does not decode all 64 common files.
 
 <!-- docs-run: skip="needs a container engine and large downloads" -->
 ```sh
