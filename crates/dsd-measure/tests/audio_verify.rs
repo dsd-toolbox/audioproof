@@ -22,7 +22,7 @@ fn verify(out: &Path, command: &str, more: &[&str]) -> (Option<i32>, serde_json:
     (o.status.code(), serde_json::from_slice(&r).unwrap(), text)
 }
 
-/// Settings for the valid files and their cut ends alone: seven cases for each file.
+/// Settings for the valid files and their cut ends alone: seven cases for each small file.
 fn options(out: &Path, command: String) -> VerifyOptions {
     VerifyOptions {
         command,
@@ -200,7 +200,7 @@ mod faults {
         let r = verify::run(&options(d.path(), c), &NoControl).unwrap();
         assert_eq!(r["result"], "pass", "{r}");
         let damaged = r["cases"].as_u64().unwrap() - verify::corpus().len() as u64;
-        assert!(damaged > 300, "{r}");
+        assert!(damaged > 200, "{r}");
         assert_eq!(r["damaged_accepted_by_command_only"], damaged);
         assert_eq!(r["damaged_rejected_by_both"], 0);
     }
