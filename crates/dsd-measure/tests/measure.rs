@@ -11,7 +11,13 @@ fn class_b_measurement_matches_python() {
     let p = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/measure.json");
     let want: Value = serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap();
     let dev = ReferenceDevice::new(2822400);
-    let got = measure_device(&dev, "tiny", 44100, None, &NoControl).unwrap();
+    let mut got = measure_device(&dev, "tiny", 44100, None, &NoControl).unwrap();
+    // newer than the stored results; tests/analyse.rs holds it against the calculated density
+    got["metrics"]["ultrasonic"]
+        .as_object_mut()
+        .unwrap()
+        .remove("density_narrow_dbfs_hz")
+        .unwrap();
     println!("not_run {:?} errors {:?}", got["not_run"], got["errors"]);
     assert_eq!(
         got["errors"].as_array().unwrap().len(),
