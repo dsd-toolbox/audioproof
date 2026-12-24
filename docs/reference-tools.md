@@ -50,9 +50,9 @@ From the release after 0.3.0 on, each release also publishes the image for Linux
 
 <!-- docs-run: skip="needs a container engine and a published image" -->
 ```sh
-id=$(docker create ghcr.io/dsd-toolbox/audio-verify-flac:VERSION)
-docker cp "$id:/opt/corpus/flac-test-files/subset" corpus
-docker rm "$id"
+docker create --name audio-verify-flac ghcr.io/dsd-toolbox/audio-verify-flac:VERSION
+docker cp audio-verify-flac:/opt/corpus/flac-test-files/subset corpus
+docker rm audio-verify-flac
 ```
 
 `gh attestation verify oci://ghcr.io/dsd-toolbox/audio-verify-flac:VERSION --repo dsd-toolbox/audioproof` checks where it was built. The source of the GPL programs is in the image, in `/opt/flac/share/source`.
