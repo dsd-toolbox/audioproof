@@ -45,7 +45,7 @@ jobs:
     steps:
       - name: Red Hat's Rust
         if: runner.os == 'Linux'
-        run: dnf -y -q --setopt=install_weak_deps=False install rust-toolset binutils git-core tar gzip
+        run: dnf -y -q --setopt=install_weak_deps=False install rust-toolset binutils git-core tar gzip python3
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -67,6 +67,8 @@ jobs:
           name=dsd-measure-$version-$TARGET
           mkdir "$name" dist
           cp README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE NOTICE "$name/"
+          case $TARGET in *windows*) python=python ;; *) python=python3 ;; esac
+          $python -I scripts/third_party_licenses.py > "$name/THIRD-PARTY-LICENSES"
           case $TARGET in
             *windows*)
               cp "target/release/dsd-measure.exe" "$name/"

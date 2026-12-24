@@ -575,7 +575,8 @@ impl<'a> Chain<'a> {
                         .saturating_sub(if k == usize::MAX {
                             hi
                         } else {
-                            (k as f64 * sc) as usize
+                            // up, as the number that is needed is rounded: at 48 kHz it does not divide evenly
+                            (k as f64 * sc).ceil() as usize
                         })
                         .max(lo);
                     y[keep_from..hi].to_vec()
@@ -2247,6 +2248,25 @@ pub fn measure_device(
     measure_device_jobs(dev, profile, in_rate, only, 1, ctl)
 }
 
+/// Can the DSD rates of this device be measured? The test signals repeat on the 44.1 kHz grid, so only its multiples can.
+/// [`measure_device_jobs`] asks this itself; ask it first for every device of a list, so that one does not cost the others.
+pub fn check_dsd_rates(dev: &dyn Device) -> Result<()> {
+    let own = [Some(dev.dsd_rate()), dev.target_rate()];
+    let all = own
+        .into_iter()
+        .flatten()
+        .chain(dev.extra_rates().iter().copied());
+    for r in all {
+        if r % 44_100 != 0 {
+            return Err(Error::Invalid(format!(
+                "{}: a DSD rate of {r} Hz: only multiples of 44.1 kHz can be measured here (modcheck judges modulators at 512x48 and 1024x48)",
+                dev.name()
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// [`measure_device`] with `jobs` tests at a time. The figures are the same for every number of jobs; the memory grows with it.
 pub fn measure_device_jobs(
     dev: &dyn Device,
@@ -2271,6 +2291,7 @@ pub fn measure_device_jobs(
             )));
         }
     }
+    check_dsd_rates(dev)?;
     let default = profile_tests(profile);
     let want = |name: &str| match (only, &default) {
         (Some(o), _) => o.iter().any(|s| s == name),

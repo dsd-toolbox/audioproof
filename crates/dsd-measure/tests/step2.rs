@@ -1121,3 +1121,59 @@ fn a_silent_device_has_no_delay_and_no_recovery() {
         .unwrap()
         .contains("impulse is not in the output"));
 }
+
+/// A DSD64 decoder with 48, 96 or 192 kHz output. `levels` crashed there, because one sample was missing; and the figures have to be
+/// those of the same decoder at 44.1 kHz.
+#[test]
+fn a_decoder_with_an_output_of_48_to_192_khz_is_measured() {
+    use dsd_measure::decode::to_rate;
+    let only = ["levels", "noise", "multitone"].map(String::from);
+    let run =
+        |dev: &dyn Device| measure_device(dev, "tiny", 88_200, Some(&only), &NoControl).unwrap();
+    let base = run(&ReferenceDevice::new_class_a(2_822_400, 44_100));
+    for dev in [
+        shaped(48_000, |y| to_rate(&y, 352_800, 48_000, 20_000.0).unwrap()),
+        shaped(96_000, |y| to_rate(&y, 352_800, 96_000, 20_000.0).unwrap()),
+        shaped(192_000, |y| {
+            to_rate(&y, 352_800, 192_000, 20_000.0).unwrap()
+        }),
+    ] {
+        let r = run(&dev);
+        assert_eq!(r["errors"], json!([]), "{}", r["not_run"]);
+        // its period is no whole number of samples at these rates, and the result says so
+        assert!(r["not_run"]["multitone"]
+            .as_str()
+            .unwrap()
+            .contains("not on the 44.1 kHz grid"));
+        // measured: at most 0.06 dB apart
+        for path in [
+            "/dynamic_range/dr_a_db",
+            "/noise/a_weighted_dbfs",
+            "/gain_error_db",
+        ] {
+            let at = |m: &Value| m["metrics"].pointer(path).and_then(Value::as_f64).unwrap();
+            assert!(
+                (at(&r) - at(&base)).abs() < 0.2,
+                "{path} at {} Hz: {} against {}",
+                dev.rate,
+                at(&r),
+                at(&base)
+            );
+        }
+    }
+}
+
+/// The signals of `measure` repeat on the 44.1 kHz grid. At a DSD rate of the 48 kHz family some tests failed one by one and one
+/// crashed; it is refused as a whole.
+#[test]
+fn a_dsd_rate_of_the_48_khz_family_is_refused() {
+    for dev in [
+        ReferenceDevice::new_class_a(3_072_000, 48_000),
+        ReferenceDevice::new(3_072_000),
+        ReferenceDevice::new_class_c(2_822_400, 6_144_000),
+        ReferenceDevice::new(2_822_400).with_rates(vec![6_144_000]),
+    ] {
+        let e = measure_device(&dev, "tiny", 88_200, None, &NoControl).unwrap_err();
+        assert!(e.to_string().contains("multiples of 44.1 kHz"), "{e}");
+    }
+}

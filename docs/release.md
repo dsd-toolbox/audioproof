@@ -19,7 +19,7 @@ The checks on GitHub cover Linux on x86-64 and ARM, and Windows; macOS runs ever
 
 The final tag starts `release.yml` on GitHub. It runs the whole test suite on each system, builds the program there, and makes a **draft** release with:
 
-- one archive each for Linux x86-64, Linux ARM (both glibc 2.34 or newer) and Windows x86-64; the Windows program is not signed
+- one archive each for Linux x86-64, Linux ARM (both glibc 2.34 or newer) and Windows x86-64; the Windows program is not signed. Each has the licence texts of the Rust crates in the program
 - `SHA256SUMS` for all of them, and build provenance: `gh attestation verify FILE --repo dsd-toolbox/dsd-measure`
 - the section of this version from the changelog
 

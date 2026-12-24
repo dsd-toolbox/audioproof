@@ -357,6 +357,34 @@ fn nothing_in_a_suite_is_ignored() {
     assert!(code == Some(0) && err.contains("suite mine"), "{err}");
 }
 
+/// A DSD rate that cannot be measured, anywhere in the suite, is found before the first device is measured.
+#[test]
+fn a_rate_that_cannot_be_measured_stops_the_run_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let (file, out) = (dir.path().join("suite.toml"), dir.path().join("out"));
+    for second in [
+        "class = 'A'\ndsd_rate = 3072000",
+        "class = 'B'\nrates = [6144000]",
+        "class = 'C'\ntarget_rate = 6144000",
+    ] {
+        let text = format!("[suite]\nprofile = 'tiny'\n[[device]]\nname = 'first'\n[[device]]\nname = 'second'\n{second}\n");
+        std::fs::write(&file, text).unwrap();
+        let (code, err) = run(&[
+            "run",
+            file.to_str().unwrap(),
+            "--only",
+            "polarity",
+            "--out",
+            out.to_str().unwrap(),
+        ]);
+        assert!(
+            code == Some(1) && err.contains("multiples of 44.1 kHz"),
+            "{second}: {code:?} {err}"
+        );
+        assert!(!out.exists(), "{second}");
+    }
+}
+
 /// A version command that fails is no version, and it is asked before anything is measured.
 #[test]
 fn a_version_command_that_fails_stops_the_run_first() {

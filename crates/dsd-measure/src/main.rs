@@ -868,7 +868,28 @@ fn cmd_run(
             .unwrap_or("report"),
     );
     check_folder_names(suite.devices.iter().map(|d| d.name))?;
-    // all of them before the first measurement, so that a typing error in the last one does not cost the others
+    // every device and every version before the first measurement, so that an error in the last one does not cost the others
+    let mut devs = vec![];
+    for d in &suite.devices {
+        let dev = build_device(
+            if d.command.is_some() {
+                d.name
+            } else {
+                "reference"
+            },
+            d.klass,
+            d.dsd_rate,
+            d.out_rate,
+            d.target_rate,
+            d.gain_db,
+            d.rates.clone(),
+            d.command,
+            d.source,
+            d.input,
+        )?;
+        measure::check_dsd_rates(dev.as_ref())?;
+        devs.push(dev);
+    }
     let versions = suite
         .devices
         .iter()
@@ -880,24 +901,8 @@ fn cmd_run(
     if let (Some(name), false) = (suite.name, JSON_PROGRESS.load(Ordering::Relaxed)) {
         eprintln!("suite {name}");
     }
-    for (d, version) in suite.devices.iter().zip(versions) {
+    for ((d, dev), version) in suite.devices.iter().zip(&devs).zip(versions) {
         let (name, klass) = (d.name, d.klass);
-        let dev = build_device(
-            if d.command.is_some() {
-                name
-            } else {
-                "reference"
-            },
-            klass,
-            d.dsd_rate,
-            d.out_rate,
-            d.target_rate,
-            d.gain_db,
-            d.rates.clone(),
-            d.command,
-            d.source,
-            d.input,
-        )?;
         if !JSON_PROGRESS.load(Ordering::Relaxed) {
             eprintln!(
                 "measuring {name} (class {}, profile {profile}) ...",

@@ -38,6 +38,9 @@ jobs:
         run: sh scripts/audit-public.sh
       - name: Test
         run: cargo test --release --workspace --locked --no-fail-fast
+      - name: Every crate in the program has a licence text for the release files
+        if: ${{ matrix.os == 'ubuntu-24.04' }}
+        run: python3 -I scripts/third_party_licenses.py > /dev/null
       - name: The decoder for the audio-verify action
         if: ${{ matrix.os == 'ubuntu-24.04' }}
         run: cargo build --release --locked --manifest-path examples/flac-decoder/Cargo.toml --target-dir target
@@ -46,6 +49,8 @@ jobs:
         uses: $/.github/actions/audio-verify
         with:
           command: target/release/flac-decoder {input} {output}
+          # a report can hold a file that crashes a decoder: nothing of it is published from here
+          artifact-name: ""
       - name: Full profile against the recorded reference results
         if: ${{ matrix.os == 'ubuntu-24.04' && github.event_name != 'push' }}
         run: cargo test --release --locked -p dsd-measure --test parity_quick -- --ignored --nocapture parity_full
