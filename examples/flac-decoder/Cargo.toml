@@ -1,0 +1,14 @@
+# A decoder command for `dsd-measure audio-verify`, around the Rust FLAC decoder rusty_flac. See docs/audio-verify/action.md.
+# Not a member of the workspace: the decoder is no dependency of dsd-measure.
+[package]
+name = "flac-decoder"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[dependencies]
+rusty_flac = "=0.7.1"
+
+[workspace]
