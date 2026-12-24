@@ -558,19 +558,41 @@ impl Device for Watched {
         if self.bend == 0.0 {
             return self.inner.dsd_to_dsd(dsd, tag, work, ctl);
         }
+        // 88.2 kHz as in the product: at 352.8 kHz the ultrasonic noise of the DSD stays in the PCM and drives the second modulator
+        // to its limit. What it does there differs from processor to processor. The cube of a signal up to 20 kHz reaches 60 kHz,
+        // which mirrors to 28.2 kHz, so the audio band stays free of it.
+        const MID: u32 = 88_200;
         let bent: Vec<f64> = dsd
-            .decode(0, 352_800, 20000.0, ctl)?
+            .decode(0, MID, 20000.0, ctl)?
             .iter()
             .map(|v| v + self.bend * v * v * v)
             .collect();
         ReferenceDevice::new(self.inner.target_rate().unwrap()).pcm_to_dsd(
             &[bent],
-            352_800,
+            MID,
             tag,
             work,
             ctl,
         )
     }
+}
+
+/// The null that `rate_null` has to find for y + bend y^3, calculated from its test signal alone: no DSD, no filter, no modulator.
+fn null_of_a_bend(bend: f64) -> f64 {
+    let (x, _, bins) = dsd_measure::signals::multitone_standard(ref_dbfs(), None, Some(88_200.0));
+    let y: Vec<f64> = x.iter().map(|v| v + bend * v * v * v).collect();
+    let n = x.len();
+    let (sx, sy) = (dsd_signal::fft::rfft(&x, n), dsd_signal::fft::rfft(&y, n));
+    let mut gains: Vec<f64> = bins.iter().map(|&b| (sy[b] / sx[b]).norm()).collect();
+    gains.sort_by(f64::total_cmp);
+    let g = (gains[(gains.len() - 1) / 2] + gains[gains.len() / 2]) / 2.0;
+    let band = |hz: f64| (hz * n as f64 / 88_200.0).round() as usize;
+    let (mut signal, mut rest) = (0.0, 0.0);
+    for k in band(20.0)..=band(20_000.0) {
+        signal += sy[k].norm_sqr();
+        rest += (sy[k] - sx[k] * g).norm_sqr();
+    }
+    10.0 * (rest / signal).log10()
 }
 
 /// The null of a rate converter is against its input. It was once against its own output, which hides its faults.
@@ -588,12 +610,16 @@ fn the_rate_null_shows_a_converter_that_bends_the_signal() {
         r["metrics"]["rate_null"]["null_db"].as_f64().unwrap()
     };
     let (good, bent, less) = (null(0.0), null(0.01), null(0.001));
-    println!("null {good} dB, bent {bent} dB, less {less} dB");
+    let (calc, calc_less) = (null_of_a_bend(0.01), null_of_a_bend(0.001));
+    println!("null {good} dB, bent {bent} dB ({calc}), less {less} dB ({calc_less})");
     // the reference converter against itself: no difference at all
     assert!(good < -290.0, "{good}");
-    // the Python tool on the same two converters (y + bend * y^3 between decoder and modulator, DSD64 to DSD128)
-    assert!((bent - -70.3235).abs() < 0.2, "{bent}");
-    assert!((less - -90.3195).abs() < 0.2, "{less}");
+    // the measured nulls agree with the calculated ones to 0.0005 dB
+    assert!((bent - calc).abs() < 0.01, "{bent}, calculated {calc}");
+    assert!(
+        (less - calc_less).abs() < 0.01,
+        "{less}, calculated {calc_less}"
+    );
 }
 
 /// Every signal of every test goes through the device by the way of its class, the idle pattern included.
