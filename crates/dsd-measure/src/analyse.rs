@@ -450,6 +450,9 @@ pub fn noise_floor(
 }
 
 /// Ultrasonic noise: density at fixed frequencies, band levels and the 1/3-octave peak.
+///
+/// `density_dbfs_hz` is the mean of the third octave around each frequency. Where the noise climbs steeply, as at 50 kHz in
+/// DSD64, that lies above the density at the frequency itself, which is `density_narrow_dbfs_hz` (1 kHz to either side).
 pub fn ultrasonic_peak(
     x: &[f64],
     fs: f64,
@@ -471,12 +474,16 @@ pub fn ultrasonic_peak(
             .collect();
         db(mean(&m) / df) + SINE_REF_DB
     };
-    let mut dens = Map::new();
+    let (mut dens, mut narrow) = (Map::new(), Map::new());
     for fc in [50e3, 100e3, 200e3] {
         if fc * third < hi {
             dens.insert(
                 format!("{}", fc as i64),
                 jf(dens_of(fc / third, fc * third)),
+            );
+            narrow.insert(
+                format!("{}", fc as i64),
+                jf(dens_of(fc - 1000.0, fc + 1000.0)),
             );
         }
     }
@@ -505,7 +512,7 @@ pub fn ultrasonic_peak(
             integ.insert(pyfmt_band(lo, up), jf(db(s) + SINE_REF_DB));
         }
     }
-    json!({"peak_hz": best, "peak_density_dbfs_hz": bd, "peak_at_band_edge": edge, "density_dbfs_hz": dens, "bin_hz": df,
+    json!({"peak_hz": best, "peak_density_dbfs_hz": bd, "peak_at_band_edge": edge, "density_dbfs_hz": dens, "density_narrow_dbfs_hz": narrow, "bin_hz": df,
            "averages": welch_segments(x.len(), nfft, nseg, 0.5), "integrated_dbfs": integ})
 }
 
@@ -776,7 +783,8 @@ pub fn dc_offset(x: &[f64]) -> Value {
     json!({"dc": m, "dc_dbfs": 20.0 * m.abs().max(1e-300).log10()})
 }
 
-fn argmax_abs(x: &[f64]) -> usize {
+/// Where the largest magnitude is; 0 for an empty slice.
+pub(crate) fn argmax_abs(x: &[f64]) -> usize {
     let mut best = 0;
     for (i, v) in x.iter().enumerate() {
         if v.abs() > x[best].abs() {

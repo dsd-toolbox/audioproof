@@ -3,13 +3,14 @@
 use clap::{Arg, ArgAction, Command};
 use dsd_measure::content;
 use dsd_measure::control::{Control, Flag, NoControl};
+use dsd_measure::decoders::{self, Decoder};
 use dsd_measure::device::{
     preset_command, CliDevice, CliDeviceA, CliDeviceC, Device, DeviceClass, ReferenceDevice,
     PEAK_LIMIT,
 };
 use dsd_measure::dsd::Kind;
 use dsd_measure::error::{Error, Result};
-use dsd_measure::{fileanalysis, gate, measure, modcheck, nulltest, pcm, plots};
+use dsd_measure::{fileanalysis, gate, measure, modcheck, nulltest, pcm, plots, verify};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -119,12 +120,14 @@ fn cli_base() -> Command {
                 .arg(Arg::new("class").long("class").value_parser(["A", "B", "C"]).default_value("B"))
                 .arg(Arg::new("rate").long("rate").value_parser(clap::value_parser!(u32)).default_value("2822400"))
                 .arg(Arg::new("out-rate").long("out-rate").value_parser(clap::value_parser!(u32)).default_value("352800"))
+                .arg(Arg::new("source").long("source").value_parser(["pcm", "dsd64"]).help("Class B: dsd64 gives the converter DSD64 made by the reference modulator instead of PCM"))
                 .arg(Arg::new("target-rate").long("target-rate").value_parser(clap::value_parser!(u32)).default_value("11289600"))
                 .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]).default_value("quick"))
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
-                .arg(Arg::new("only").long("only").help("Comma-separated test names"))
+                .arg(only_arg())
                 .arg(Arg::new("rates").long("rates").help("Comma-separated extra DSD rates for the rate table"))
                 .arg(Arg::new("plots").long("plots").help("Directory to write SVG plots into"))
+                .arg(jobs_arg())
                 .arg(Arg::new("out").short('o').long("out")),
         )
         .subcommand(
@@ -135,24 +138,30 @@ fn cli_base() -> Command {
                 .arg(Arg::new("class").long("class").value_parser(["A", "B", "C"]).default_value("A"))
                 .arg(Arg::new("rate").long("rate").value_parser(clap::value_parser!(u32)).default_value("2822400"))
                 .arg(Arg::new("out-rate").long("out-rate").value_parser(clap::value_parser!(u32)).default_value("352800"))
+                .arg(Arg::new("source").long("source").value_parser(["pcm", "dsd64"]).help("Class B: dsd64 gives the converter DSD64 made by the reference modulator instead of PCM"))
                 .arg(Arg::new("target-rate").long("target-rate").value_parser(clap::value_parser!(u32)).default_value("11289600"))
                 .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]).default_value("quick"))
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
+                .arg(jobs_arg())
                 .arg(Arg::new("out").short('o').long("out").default_value("report")),
         )
         .subcommand(
             Command::new("run")
                 .about("Run a TOML suite file and write results.json per device")
                 .arg(Arg::new("suite").required(true))
+                .arg(jobs_arg())
                 .arg(Arg::new("out").short('o').long("out"))
                 .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]))
-                .arg(Arg::new("only").long("only").help("Comma-separated test names")),
+                .arg(only_arg()),
         )
         .subcommand(
             Command::new("null")
-                .about("Compare two WAV/AIFF files with the aligned null test")
-                .arg(Arg::new("track_a").required(true))
-                .arg(Arg::new("track_b").required(true))
+                .about("Null test: two WAV/AIFF files, or one DSF/DFF file through two or more decoders")
+                .long_about("Two WAV or AIFF files: `null A.wav B.wav`.\nOne DSD file through decoders, each compared with the first: `null TRACK.dsf reference@176400 new=\"mydecoder {input} {output}\" -o FOLDER`.\nA decoder is reference, reference@RATE, ffmpeg, dsd2pcm, sox-dsd, NAME=COMMAND, or the name of a [[device]] in --suite. Before a command, `dsd:` says that it writes DSD, `pcm44100:` gives it PCM decoded from the file, and `dff:` gives it DSDIFF.")
+                .arg(Arg::new("items").num_args(0..).value_name("FILE|DECODER"))
+                .arg(Arg::new("source").long("source").help("The DSF or DFF file (the same as the first argument)"))
+                .arg(Arg::new("device").long("device").action(ArgAction::Append).help("A decoder; may be given more than once"))
+                .arg(Arg::new("suite").long("suite").help("Suite file whose [[device]] names can be used as decoders"))
                 .arg(Arg::new("trim-start").long("trim-start").value_parser(clap::value_parser!(f64)).default_value("0.5"))
                 .arg(Arg::new("trim-end").long("trim-end").value_parser(clap::value_parser!(f64)).default_value("0.5"))
                 .arg(Arg::new("start").long("start").value_parser(clap::value_parser!(f64)).default_value("0"))
@@ -165,14 +174,43 @@ fn cli_base() -> Command {
                 .arg(Arg::new("out").short('o').long("out")),
         )
         .subcommand(
+            Command::new("signals")
+                .about("Write the test signals a run feeds a converter")
+                .arg(Arg::new("folder").required(true))
+                .arg(Arg::new("class").long("class").value_parser(["A", "B", "C"]).default_value("A"))
+                .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]).default_value("quick"))
+                .arg(Arg::new("rate").long("rate").value_parser(clap::value_parser!(u32)).default_value("88200").help("PCM rate of the signals"))
+                .arg(only_arg()),
+        )
+        .subcommand(
             Command::new("modcheck")
                 .about("Judge a PCM-to-DSD modulator at DSD512 and DSD1024 against fixed limits")
                 .arg(Arg::new("command").long("command").conflicts_with("reference"))
                 .arg(Arg::new("reference").long("reference").action(ArgAction::SetTrue))
+                .arg(Arg::new("source").long("source").value_parser(["pcm", "dsd64"]).default_value("pcm").help("What {input} is: a WAV file, or a DSD64 file made by the reference modulator"))
                 .arg(Arg::new("rates").long("rates").num_args(1..).default_values(["512", "1024"]))
                 .arg(Arg::new("form").long("form").value_parser(["gate", "full"]).default_value("gate"))
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
                 .arg(Arg::new("out").short('o').long("out").default_value("modcheck")),
+        )
+        .subcommand(
+            Command::new("audio-verify")
+                .about("Check that a FLAC decoder is bit-exact, and that damaged files do not crash it")
+                .long_about("Runs the decoder on a built-in set of FLAC files, on damaged copies and on random damage, and compares its WAV output with the built-in reference reader.\nStatus 0: pass. 1: a mismatch or a crash. 2: the check could not run.")
+                .arg(Arg::new("command").long("command").required(true).help("The decoder, with {input} and {output}; run without a shell"))
+                .arg(Arg::new("codec").long("codec").value_parser(["flac"]).default_value("flac"))
+                .arg(Arg::new("corpus").long("corpus").help("Folder with more .flac files, all of them valid"))
+                .arg(Arg::new("fuzz").long("fuzz").value_parser(clap::value_parser!(usize)).default_value("200").help("Number of files with random damage"))
+                .arg(Arg::new("seed").long("seed").value_parser(clap::value_parser!(u64)).default_value("1"))
+                .arg(Arg::new("corrupt-per-file").long("corrupt-per-file").value_parser(clap::value_parser!(usize)).default_value("24").help("Flipped bits for each file"))
+                .arg(Arg::new("timeout").long("timeout").value_parser(clap::value_parser!(f64)).default_value("30").help("Longest time for one file, in seconds"))
+                .arg(Arg::new("out").short('o').long("out").default_value("audio-verify").help("Report folder")),
+        )
+        .subcommand(
+            Command::new("flac-decode")
+                .about("Decode a FLAC file with the strict reference reader into a WAV file")
+                .arg(Arg::new("input").required(true).value_parser(existing_path))
+                .arg(Arg::new("output").required(true)),
         )
         .subcommand(
             Command::new("gate")
@@ -192,6 +230,40 @@ fn cli_base() -> Command {
 
 /// Set by `--json`: progress goes to stderr as one JSON object per line.
 static JSON_PROGRESS: AtomicBool = AtomicBool::new(false);
+
+/// `--only levels noise` and `--only levels,noise` mean the same.
+fn only_arg() -> Arg {
+    Arg::new("only")
+        .long("only")
+        .num_args(1..)
+        .value_name("TEST")
+        .help("Run only these tests (names with spaces or commas between them)")
+}
+
+/// `--jobs N`: tests that run side by side.
+fn jobs_arg() -> Arg {
+    Arg::new("jobs")
+        .long("jobs")
+        .short('j')
+        .value_parser(clap::value_parser!(u16).range(1..))
+        .help("Tests at a time (default: one for each processor core, at most 4); the figures do not depend on it")
+}
+
+fn jobs(m: &clap::ArgMatches) -> usize {
+    match m.get_one::<u16>("jobs") {
+        Some(n) => *n as usize,
+        None => std::thread::available_parallelism().map_or(1, |n| n.get().min(4)),
+    }
+}
+
+fn only_list(m: &clap::ArgMatches) -> Option<Vec<String>> {
+    m.get_many::<String>("only").map(|v| {
+        v.flat_map(|x| x.split([',', ' ']))
+            .map(|x| x.trim().to_string())
+            .filter(|x| !x.is_empty())
+            .collect()
+    })
+}
 
 fn progress_flag() -> Flag {
     let mut f = Flag::new();
@@ -256,6 +328,102 @@ fn parse_u32_list(s: &str) -> Result<Vec<u32>> {
         .collect()
 }
 
+/// What a class B converter is fed: PCM, or DSD64 from the reference modulator.
+fn source_dsd(name: Option<&str>, klass: DeviceClass) -> Result<Option<u32>> {
+    match (name, klass) {
+        (None | Some("pcm"), _) => Ok(None),
+        (Some("dsd64"), DeviceClass::B) => Ok(Some(2_822_400)),
+        (Some("dsd64"), _) => Err(Error::Invalid(
+            "source = \"dsd64\" is for class B: class A and C devices are fed DSD anyway".into(),
+        )),
+        (Some(other), _) => Err(Error::Invalid(format!(
+            "unknown source {other:?}: use pcm or dsd64"
+        ))),
+    }
+}
+
+/// A `[[device]]` table of a suite file as a decoder for the null test.
+fn suite_decoder(t: &toml::Table) -> Result<Decoder> {
+    let text = |k: &str| t.get(k).and_then(|v| v.as_str());
+    let name = text("name").unwrap_or("device");
+    let gain = t
+        .get("gain_db")
+        .and_then(|v| v.as_float().or(v.as_integer().map(|i| i as f64)))
+        .unwrap_or(0.0);
+    let rate = t.get("out_rate").and_then(|v| v.as_integer());
+    match text("adapter").unwrap_or("reference") {
+        "reference" => Ok(Decoder::reference(
+            Some(name),
+            rate.unwrap_or(352_800) as u32,
+            gain,
+        )),
+        kind => {
+            let cmd = text("command")
+                .or_else(|| preset_command(kind))
+                .ok_or_else(|| Error::Invalid(format!("device {name:?} has no command")))?;
+            let input = if text("input_ext") == Some("dff") {
+                Kind::Dff
+            } else {
+                Kind::Dsf
+            };
+            Decoder::command(name, cmd, input, gain)
+        }
+    }
+}
+
+/// `dsd-measure null` on one DSD file.
+fn cmd_null_dsd(
+    s: &clap::ArgMatches,
+    source: &Path,
+    names: &[&String],
+    opts: &nulltest::NullOptions,
+) -> Result<ExitCode> {
+    let doc: toml::Table = match s.get_one::<String>("suite") {
+        Some(p) => toml::from_str(&std::fs::read_to_string(p)?)
+            .map_err(|e| Error::Format(format!("{p}: {e}")))?,
+        None => toml::Table::new(),
+    };
+    let tables: Vec<&toml::Table> = doc
+        .get("device")
+        .and_then(|v| v.as_array())
+        .map(|a| a.iter().filter_map(|d| d.as_table()).collect())
+        .unwrap_or_default();
+    let mut decoders = vec![];
+    for n in names {
+        let named = tables
+            .iter()
+            .find(|t| t.get("name").and_then(|v| v.as_str()) == Some(n.as_str()));
+        decoders.push(match named {
+            Some(t) => suite_decoder(t)?,
+            None => Decoder::parse(n)?,
+        });
+    }
+    if decoders.len() == 1 {
+        decoders.insert(0, Decoder::reference(None, 352_800, 0.0));
+    }
+    let ctl = progress_flag();
+    let res = decoders::null_file(source, &decoders, opts, &ctl)?;
+    end_progress();
+    let out = PathBuf::from(
+        s.get_one::<String>("out")
+            .map_or("null-report", String::as_str),
+    );
+    std::fs::create_dir_all(&out)?;
+    std::fs::write(
+        out.join("results.json"),
+        serde_json::to_string_pretty(&res).unwrap() + "\n",
+    )?;
+    for p in res["pairs"].as_array().unwrap() {
+        println!(
+            "Result: {} against {}: {}",
+            p["b"].as_str().unwrap_or(""),
+            p["a"].as_str().unwrap_or(""),
+            p["verdict"]["headline"].as_str().unwrap_or("")
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 #[allow(clippy::too_many_arguments)] // one argument per CLI option
 fn build_device(
     spec: &str,
@@ -266,6 +434,7 @@ fn build_device(
     gain_db: f64,
     extra_rates: Vec<u32>,
     cmd_override: Option<&str>,
+    source_dsd: Option<u32>,
 ) -> Result<Box<dyn Device>> {
     if spec == "reference" && cmd_override.is_none() {
         let dev = match klass {
@@ -286,6 +455,7 @@ fn build_device(
             command,
             dsd_rate: rate,
             gain_db,
+            source_dsd,
         }),
         DeviceClass::C => Box::new(CliDeviceC::new(spec, command, rate, target_rate, gain_db)),
     })
@@ -371,7 +541,8 @@ fn cmd_run(
     suite_path: &Path,
     out_override: Option<&String>,
     prof_override: Option<&String>,
-    only_override: Option<&String>,
+    only: Option<Vec<String>>,
+    jobs: usize,
 ) -> Result<ExitCode> {
     let text = std::fs::read_to_string(suite_path)?;
     let doc: toml::Table = toml::from_str(&text)
@@ -395,12 +566,6 @@ fn cmd_run(
         .and_then(|s| s.get("in_rate"))
         .and_then(|v| v.as_integer())
         .unwrap_or(88200) as u32;
-    let only: Option<Vec<String>> = only_override.map(|s| {
-        s.split(',')
-            .map(|x| x.trim().to_string())
-            .filter(|x| !x.is_empty())
-            .collect()
-    });
     let devices = doc
         .get("device")
         .and_then(|v| v.as_array())
@@ -459,6 +624,7 @@ fn cmd_run(
             gain_db,
             extra_rates,
             cmd,
+            source_dsd(t.get("source").and_then(|v| v.as_str()), klass)?,
         )?;
         if !JSON_PROGRESS.load(Ordering::Relaxed) {
             eprintln!(
@@ -466,7 +632,14 @@ fn cmd_run(
                 klass.as_str()
             );
         }
-        let res = measure::measure_device(dev.as_ref(), profile, in_rate, only.as_deref(), &ctl)?;
+        let res = measure::measure_device_jobs(
+            dev.as_ref(),
+            profile,
+            in_rate,
+            only.as_deref(),
+            jobs,
+            &ctl,
+        )?;
         end_progress();
         if res["errors"].as_array().is_some_and(|e| !e.is_empty()) {
             had_error = true;
@@ -629,19 +802,31 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             let target_rate = *s.get_one::<u32>("target-rate").unwrap();
             let profile = s.get_one::<String>("profile").unwrap();
             let in_rate = *s.get_one::<u32>("in-rate").unwrap();
-            let only: Option<Vec<String>> = s.get_one::<String>("only").map(|x| {
-                x.split(',')
-                    .map(|t| t.trim().to_string())
-                    .filter(|t| !t.is_empty())
-                    .collect()
-            });
+            let only = only_list(s);
             let extra = match s.get_one::<String>("rates") {
                 Some(r) => parse_u32_list(r)?,
                 None => vec![],
             };
-            let dev = build_device(spec, klass, rate, out_rate, target_rate, 0.0, extra, None)?;
+            let dev = build_device(
+                spec,
+                klass,
+                rate,
+                out_rate,
+                target_rate,
+                0.0,
+                extra,
+                None,
+                source_dsd(s.get_one::<String>("source").map(String::as_str), klass)?,
+            )?;
             let ctl = progress_flag();
-            let v = measure::measure_device(dev.as_ref(), profile, in_rate, only.as_deref(), &ctl)?;
+            let v = measure::measure_device_jobs(
+                dev.as_ref(),
+                profile,
+                in_rate,
+                only.as_deref(),
+                jobs(s),
+                &ctl,
+            )?;
             end_progress();
             write_json(&v, s.get_one::<String>("out"))?;
             if let Some(dir) = s.get_one::<String>("plots") {
@@ -664,9 +849,20 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             let profile = s.get_one::<String>("profile").unwrap();
             let in_rate = *s.get_one::<u32>("in-rate").unwrap();
             let out_dir = PathBuf::from(s.get_one::<String>("out").unwrap());
-            let dev = build_device(conv, klass, rate, out_rate, target_rate, 0.0, vec![], cmd)?;
+            let dev = build_device(
+                conv,
+                klass,
+                rate,
+                out_rate,
+                target_rate,
+                0.0,
+                vec![],
+                cmd,
+                source_dsd(s.get_one::<String>("source").map(String::as_str), klass)?,
+            )?;
             let ctl = progress_flag();
-            let v = measure::measure_device(dev.as_ref(), profile, in_rate, None, &ctl)?;
+            let v =
+                measure::measure_device_jobs(dev.as_ref(), profile, in_rate, None, jobs(s), &ctl)?;
             end_progress();
             std::fs::create_dir_all(&out_dir)?;
             let res_path = out_dir.join("results.json");
@@ -683,13 +879,10 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             Path::new(s.get_one::<String>("suite").unwrap()),
             s.get_one::<String>("out"),
             s.get_one::<String>("profile"),
-            s.get_one::<String>("only"),
+            only_list(s),
+            jobs(s),
         ),
         Some(("null", s)) => {
-            let (ta, fa) =
-                nulltest::ArrayTrack::from_wav(Path::new(s.get_one::<String>("track_a").unwrap()))?;
-            let (tb, fb) =
-                nulltest::ArrayTrack::from_wav(Path::new(s.get_one::<String>("track_b").unwrap()))?;
             let opts = nulltest::NullOptions {
                 trim_start: *s.get_one::<f64>("trim-start").unwrap(),
                 trim_end: *s.get_one::<f64>("trim-end").unwrap(),
@@ -702,6 +895,36 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 diff_gain_db: *s.get_one::<f64>("diff-gain-db").unwrap(),
                 band_hz: 20000.0,
             };
+            let mut items: Vec<&String> = s.get_many("items").unwrap_or_default().collect();
+            let source = s.get_one::<String>("source").or_else(|| {
+                let first = items.first()?.to_lowercase();
+                (first.ends_with(".dsf") || first.ends_with(".dff")).then(|| items.remove(0))
+            });
+            items.extend(s.get_many::<String>("device").unwrap_or_default());
+            // a wrong command line, like every other missing file or argument: status 2
+            let usage = |text: String| {
+                eprintln!("error: {text}\n\nFor more information, try 'dsd-measure null --help'.");
+                Ok(ExitCode::from(2))
+            };
+            if let Some(src) = source {
+                if items.is_empty() {
+                    return usage("name at least one decoder to compare".into());
+                }
+                if let Err(e) = existing_path(src) {
+                    return usage(e);
+                }
+                return cmd_null_dsd(s, Path::new(src), &items, &opts);
+            }
+            let [a, b] = items[..] else {
+                return usage(
+                    "null needs two WAV or AIFF files, or a DSF or DFF file and decoders".into(),
+                );
+            };
+            if let Err(e) = existing_path(a).and_then(|_| existing_path(b)) {
+                return usage(e);
+            }
+            let (ta, fa) = nulltest::ArrayTrack::from_wav(Path::new(a))?;
+            let (tb, fb) = nulltest::ArrayTrack::from_wav(Path::new(b))?;
             let diff_wav = s.get_one::<String>("diff-wav").map(Path::new);
             let mut res = nulltest::compare(&ta, &tb, &opts, diff_wav)?;
             let ch0 = res["channels"][0].clone();
@@ -713,6 +936,82 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             );
             write_json(&res, s.get_one::<String>("out"))?;
             Ok(ExitCode::SUCCESS)
+        }
+        Some(("signals", s)) => {
+            let klass = match s.get_one::<String>("class").unwrap().as_str() {
+                "B" => DeviceClass::B,
+                "C" => DeviceClass::C,
+                _ => DeviceClass::A,
+            };
+            let ctl = progress_flag();
+            let dir = Path::new(s.get_one::<String>("folder").unwrap());
+            let r = decoders::write_signals(
+                dir,
+                klass,
+                s.get_one::<String>("profile").unwrap(),
+                *s.get_one::<u32>("rate").unwrap(),
+                only_list(s).as_deref(),
+                &ctl,
+            )?;
+            end_progress();
+            for f in r["files"].as_array().unwrap() {
+                println!(
+                    "{}  {}",
+                    f["sha256"].as_str().unwrap(),
+                    f["file"].as_str().unwrap()
+                );
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Some(("flac-decode", s)) => {
+            verify::decode_to_wav(
+                Path::new(s.get_one::<String>("input").unwrap()),
+                Path::new(s.get_one::<String>("output").unwrap()),
+            )?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Some(("audio-verify", s)) => {
+            let secs = *s.get_one::<f64>("timeout").unwrap();
+            let opts = verify::VerifyOptions {
+                command: s.get_one::<String>("command").unwrap().clone(),
+                out: PathBuf::from(s.get_one::<String>("out").unwrap()),
+                corpus: s.get_one::<String>("corpus").map(PathBuf::from),
+                fuzz: *s.get_one::<usize>("fuzz").unwrap(),
+                seed: *s.get_one::<u64>("seed").unwrap(),
+                corrupt_per_file: *s.get_one::<usize>("corrupt-per-file").unwrap(),
+                timeout: std::time::Duration::try_from_secs_f64(secs)
+                    .map_err(|e| Error::Invalid(format!("--timeout {secs}: {e}")))?,
+            };
+            let ctl = progress_flag();
+            let r = match verify::run(&opts, &ctl) {
+                Ok(r) => r,
+                Err(e) => {
+                    end_progress();
+                    eprintln!("error: audio-verify could not run: {e}");
+                    return Ok(ExitCode::from(2));
+                }
+            };
+            end_progress();
+            for f in r["failures"].as_array().unwrap().iter().take(20) {
+                let text = |k: &str| f[k].as_str().unwrap_or("").to_string();
+                println!(
+                    "FAIL {}: {}: {}",
+                    text("kind"),
+                    text("case"),
+                    text("detail")
+                );
+            }
+            if r["every_valid_file_failed"] == true {
+                println!("The command failed on every valid file: check the command line first.");
+            }
+            println!(
+                "audio-verify: {}: {} of {} cases passed; the command accepted {} damaged files that the reference refuses",
+                r["result"].as_str().unwrap(),
+                r["passed"],
+                r["cases"],
+                r["damaged_accepted_by_command_only"]
+            );
+            Ok(ExitCode::from((r["result"] != "pass") as u8))
         }
         Some(("modcheck", s)) => {
             let self_check = s.get_flag("reference");
@@ -727,6 +1026,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 .collect::<Result<_>>()?;
             let opts = modcheck::ModcheckOptions {
                 command,
+                source_dsd64: s.get_one::<String>("source").unwrap() == "dsd64",
                 rates,
                 form: s.get_one::<String>("form").unwrap().clone(),
                 in_rate: *s.get_one::<u32>("in-rate").unwrap(),

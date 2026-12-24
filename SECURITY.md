@@ -15,6 +15,6 @@ Do not open a public issue. Use the repository's **Security** tab, **Report a vu
 
 ## Scope
 
-In scope: the readers for WAV, AIFF, DSF and DSDIFF files, and the code that runs commands. Out of scope: the third-party tools you choose to measure.
+In scope: the readers for WAV, AIFF, DSF, DSDIFF and FLAC files, and the code that runs commands. Out of scope: the third-party tools you choose to measure.
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

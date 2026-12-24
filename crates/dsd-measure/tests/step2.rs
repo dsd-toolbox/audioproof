@@ -265,6 +265,7 @@ fn a_device_with_one_rate_refuses_another() {
         command: "true".into(),
         dsd_rate: 2822400,
         gain_db: 0.0,
+        source_dsd: None,
     };
     let mut work = Work::new(None).unwrap();
     let r = dev.pcm_to_dsd_at(5644800, &[vec![0.0; 10]], 88200, "t", &mut work, &NoControl);
@@ -429,5 +430,115 @@ fn no_test_passes_the_device_by() {
         // an exactly silent answer is said to be one; with a modulator behind it there is always noise
         let silent = r["notes"].to_string().contains("digital silence");
         assert_eq!(silent, class == DeviceClass::A, "{class:?}: {}", r["notes"]);
+    }
+}
+
+/// Tests that run side by side give the figures of a run one after the other, bit by bit.
+#[test]
+fn the_number_of_jobs_changes_no_figure() {
+    use dsd_measure::measure::measure_device_jobs;
+    for dev in [
+        ReferenceDevice::new_class_a(2822400, 44100),
+        ReferenceDevice::new(2822400),
+    ] {
+        let run = |jobs: usize| {
+            let r = measure_device_jobs(&dev, "tiny", 44100, None, jobs, &NoControl).unwrap();
+            assert!(
+                r["errors"].as_array().unwrap().is_empty(),
+                "{}",
+                r["not_run"]
+            );
+            r
+        };
+        let (one, four) = (run(1), run(4));
+        for part in [
+            "metrics",
+            "plots",
+            "notes",
+            "not_run",
+            "reference_chain_ntf",
+        ] {
+            assert!(one[part] == four[part], "{part} differs with 4 jobs");
+        }
+        assert!(one["metrics"].as_object().unwrap().len() > 15);
+    }
+}
+
+/// A modulator that takes its input down by 20 dB: the shaped noise at DSD64 is then far louder than the impulse that finds the
+/// device delay. The delay once read 0.8 s for such a device, and the polarity test ended in a panic.
+struct Quiet {
+    inner: ReferenceDevice,
+    late_s: f64,
+}
+
+impl Device for Quiet {
+    fn name(&self) -> &str {
+        "quiet"
+    }
+    fn dsd_rate(&self) -> u32 {
+        self.inner.dsd_rate()
+    }
+    fn gain_db(&self) -> f64 {
+        20.0
+    }
+    fn pcm_to_dsd(
+        &self,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        let lead = (self.late_s * fs as f64) as usize;
+        let y: Vec<Vec<f64>> = x
+            .iter()
+            .map(|c| {
+                let late = std::iter::repeat_n(0.0, lead).chain(c.iter().map(|v| 0.1 * v));
+                late.take(c.len()).collect()
+            })
+            .collect();
+        self.inner.pcm_to_dsd(&y, fs, tag, work, ctl)
+    }
+}
+
+#[test]
+fn the_delay_is_found_under_loud_ultrasonic_noise() {
+    for late_s in [0.0, 0.05] {
+        let dev = Quiet {
+            inner: ReferenceDevice::new(2822400),
+            late_s,
+        };
+        let only = ["impulse", "polarity"].map(String::from);
+        let r = measure_device(&dev, "tiny", 44100, Some(&only), &NoControl).unwrap();
+        let s = r["metrics"]["latency"]["seconds"].as_f64().unwrap();
+        assert!((s - late_s).abs() < 5e-5, "{s} for {late_s}");
+        assert_eq!(r["metrics"]["polarity"], "normal");
+    }
+}
+
+/// A device that answers with something else than the signal has no usable delay: that is said, not a crash.
+#[test]
+fn an_impossible_delay_is_not_measured() {
+    let dev = Quiet {
+        inner: ReferenceDevice::new(2822400),
+        late_s: 0.6,
+    };
+    let only = ["polarity".to_string()];
+    let r = measure_device(&dev, "tiny", 44100, Some(&only), &NoControl).unwrap();
+    assert!(r["errors"].as_array().unwrap().is_empty());
+    let why = r["not_run"]["polarity"].as_str().unwrap_or("none");
+    assert!(why.contains("outside the test signal"), "{why}: {r}");
+}
+
+#[test]
+fn a_test_name_that_does_not_exist_is_refused() {
+    let dev = ReferenceDevice::new_class_a(2_822_400, 88_200);
+    for only in [
+        vec![],
+        vec!["overlaod".to_string()],
+        vec!["noise".to_string(), "x".to_string()],
+    ] {
+        let e = measure_device(&dev, "tiny", 44100, Some(&only), &NoControl).unwrap_err();
+        assert!(e.to_string().contains("the tests are"), "{e}");
     }
 }

@@ -13,16 +13,25 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 ### Removed
 
 - **The Python version is gone from the main branch.** dsd-measure is now the Rust library and command line tool in `crates/`. The Python source stays in the history: the tag v0.1.4 has the last release, commit `9bf11baa8789` the last state. It is no longer maintained, and there will be no 0.1.5.
-- With it went what the Rust version does not have yet: report pages and conclusions, FLAC, the null test that decodes a DSD file, and the commands `signals`, `limits`, `stimuli`, `check`, `compare`, `init`, `schema`, `cache` and `audio-verify`.
+- With it went what the Rust version does not have yet: report pages and conclusions, FLAC, and the commands `limits`, `stimuli`, `check`, `compare`, `init`, `schema` and `cache`.
 - Dropped as well: the browser interface (`dsd-measure ui`), the setup programs for Windows and macOS, the prebuilt wheels, the GitHub Action `gate` on the main branch, and the example reports. A workflow that pins the action to a release tag keeps working.
 
 ### Added
 
 - The Rust version: a library crate and one command line program. It measures class A, B and C converters, compares two files (`null`), judges modulators at DSD512 and DSD1024 (`modcheck`), compares two results (`gate`) and reads dynamic range and loudness (`dr`). [Command line options](docs/options.md) has the list.
 - The coefficients of the reference modulator are stored in the program, so every machine modulates with the same numbers. Results carry the range the chain itself has at DSD64, DSD128 and DSD256 (`reference_floor.chain_range`) when only the last bits of these coefficients change; at DSD64 its THD moves between -165.7 and -157.8 dB.
+- `quick`, `run` and `measure` do up to four tests at a time (`--jobs`). The quick profile of the built-in decoder took 21 s instead of 61 s on a 30-core machine under load, with 0.73 GB of memory instead of 0.25 GB.
+- `audio-verify`: is a FLAC decoder bit-exact, and does it survive damaged files? A built-in set of files, flipped bits, cut ends and random damage are compared with a strict reader in the program, which `flac-decode` also offers alone. `flac` 1.5.0 passes it.
+- For release checks: `null` takes one DSD file through two or more decoders, also converters that write DSD; `signals` writes the test signals; `modcheck --source dsd64` and `source = "dsd64"` in a suite judge converters that take DSD and write DSD. `--only` takes names with spaces or commas between them.
 
 ### Fixed
 
+- The device delay is found in the audio band. For a modulator at DSD64 whose shaped noise is louder than the test impulse, it was read from the noise: 0.8 s for one converter whose true delay is under a tenth of a millisecond. The impulse, step, overload and polarity figures of such a device were wrong, also in the Python versions; at DSD128 and DSD256 none is known.
+- A delay outside the test signal gives "not run" with the reason; the polarity test ended in a crash.
+- The stability test marks each level stable or not (`is_stable`). A loop that clipping keeps bounded but broken has no run of 28 equal bits; it is now caught by its THD+N.
+- The ultrasonic noise has the density at 50, 100 and 200 kHz itself (`density_narrow_dbfs_hz`). `density_dbfs_hz` is the mean of the third octave around it, 5.6 dB higher at 50 kHz in DSD64.
+- `--only` refuses a test name that does not exist and lists the names. Such a name was ignored: a run could measure nothing and still end with status 0.
+- `modcheck` finds the test impulse, and reads its sign, in the audio band as well. The response rows of a modulator at DSD64 were "not measured", or could show the sign of a noise peak.
 - The rate table of a class B device in the Rust version (`--rates`, suite key `rates`) measured every row at the device's main rate: the DSD128 and DSD256 rows held DSD64 figures. No release had this fault.
 - Class C in the Rust version: the null of a rate converter is against the reference conversion of its input, and the noise with the DSD idle pattern is measured through the converter.
 

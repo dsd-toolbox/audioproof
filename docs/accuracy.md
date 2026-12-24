@@ -178,7 +178,7 @@ Archimago's 2021-10 and 2022-06 posts use SoX-DSD as the modulator and measure D
 | dr-sdm-8 | sdm-8 | DSD64 | -60.0 | default | 82.2 | -85.1 | -97.8 |
 | dr-clans-8 | clans-8 | DSD64 | -60.0 | default | 62.9 | -63.6 | -77.3 |
 
-| Run | 50 kHz (dBFS/Hz) | 100 kHz (dBFS/Hz) | Highest 1/3 octave (kHz) | 20-40 kHz (dBFS) | 40-96 kHz (dBFS) |
+| Run | 1/3 octave at 50 kHz (dBFS/Hz) | 1/3 octave at 100 kHz (dBFS/Hz) | Highest 1/3 octave (kHz) | 20-40 kHz (dBFS) | 40-96 kHz (dBFS) |
 |---|---:|---:|---:|---:|---:|
 | a21-clans-4 | -104.3 | -82.9 | 226 | -77.4 | -43.5 |
 | a21-clans-6 | -100.7 | -77.7 | 226 | -78.2 | -38.0 |
@@ -311,12 +311,7 @@ Since 0.1.3 the interpolator in front of the reference modulator runs each filte
 
 A single 0.1.3 report is one draw from this distribution, as a 0.1.1 report was: its SINAD reads 146.9 dB where the 0.1.1 report read 147.0 dB, and its multitone floor 152.7 dB where 0.1.1 read 150.7 dB. The stimulus cache and the parallel runner change nothing at all: a cached run, a run with any number of jobs and a serial run without the cache write the same `results.json`, number for number (`tests/test_perf.py`).
 
-To run the ensemble again (12 seeds, four runs at a time; about four minutes of one core per seed, and up to 2.5 GB of memory per run):
-
-<!-- docs-run: skip="ensemble of repeated runs for the release gate, many CPU-hours" -->
-```sh
-sh scripts/repeatability/run.sh ensemble 12 4
-```
+The program that ran the ensemble was part of the Python version. It is in the history, at commit `9bf11baa8789`.
 
 ## Known limits
 

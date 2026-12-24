@@ -29,8 +29,28 @@ What dsd-measure can and cannot claim today, in plain words. A hostile methodolo
 - **One stimulus family.** Class A devices are fed DSD made by the built-in modulator only. A decoder tuned to that modulator's spectrum, or one that reads differently on another modulator's noise, is not found. Class B devices are judged through the built-in decoder only.
 - **One level and one tone.** The headline is 1 kHz at 0 dB SACD (-6.02 dBFS). Nothing is tested above +3.1 dB SACD for class A. A converter that distorts only at other tones or levels can read well in the headline.
 - **Ultrasonic content** is not scored by SINAD, which integrates 20 Hz to 20 kHz with a brick wall. A decoder that passes all the shaped noise reads well in band.
-- **Repeatability.** Every figure is one deterministic run: one dither seed, tone phase and record. Estimator scatter is documented in [accuracy](accuracy.md); the variance of the stimulus is not measured.
+- **Repeatability.** Every figure is one run: one dither seed, one tone phase, one record. How far the signal alone moves it is [below](#the-chance-part-of-a-single-run).
 - **Near the tone.** Energy within 13.5 Hz of the tone is not counted (the notch), which hides skirt noise close to the carrier.
+
+## The chance part of a single run
+
+Class A and C devices are fed DSD from the built-in modulator, and a modulator is chaotic: a change in the last bits of its input gives another bit stream with another noise pattern. A figure close to that noise moves with it, although nothing about the device changed.
+
+Measured on 2026-12-23: dsd2pcm 0.2.0, class A, quick profile, fed 24 signals that differ only by 1 part in 10^12 in level.
+
+| dsd2pcm filter | THD, lowest to highest | SINAD, lowest to highest | DR(A), lowest to highest |
+|---|---|---|---|
+| `fast`, cutoff 40, 88.2 kHz | -147.4 to -145.2 dB | 121.9 to 122.2 dB | 126.4 to 126.6 dB |
+| `fast`, cutoff wide, 176.4 kHz | -140.5 to -138.2 dB | 116.0 to 116.3 dB | 120.2 to 120.4 dB |
+
+What follows from it:
+
+- **A THD near -145 dB from one run has a chance part of more than 2 dB.** Quote it with its spread, or as a round number. SINAD and dynamic range move by a few tenths.
+- **Compare two builds on the same signal.** One run of the program feeds every device the same bits, so the chance part is the same for both. Two runs with different versions of the program, or on different processors, may not be.
+- The spread belongs to the device and the figure. Other filters and other figures need their own; it is measured only for these two.
+- Class B devices are fed PCM, so our modulator adds no chance part to them. A device with a modulator of its own has its own.
+
+Not traced yet: the results stored for dsd2pcm 0.2.0 with version 0.1.2 have a DR(A) 0.1 dB above the highest of the 24 values for the first filter. Its THD and SINAD lie inside.
 
 ## Null test passbands
 

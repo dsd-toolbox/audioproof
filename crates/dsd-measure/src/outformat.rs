@@ -53,7 +53,11 @@ impl AudioFormat {
 
 /// Inspect a WAV file header and return its format.
 pub fn wav_format(path: &Path) -> Result<AudioFormat> {
-    let mut f = File::open(path)?;
+    wav_format_of(File::open(path)?)
+}
+
+/// [`wav_format`] of an open file.
+pub fn wav_format_of(mut f: impl Read + Seek) -> Result<AudioFormat> {
     let mut head = [0u8; 12];
     f.read_exact(&mut head)
         .map_err(|_| Error::Format("not a WAV file".into()))?;
@@ -102,7 +106,11 @@ pub fn wav_format(path: &Path) -> Result<AudioFormat> {
 
 /// Inspect a FLAC file's STREAMINFO block.
 pub fn flac_format(path: &Path) -> Result<AudioFormat> {
-    let mut f = File::open(path)?;
+    flac_format_of(File::open(path)?)
+}
+
+/// [`flac_format`] of an open file.
+pub fn flac_format_of(mut f: impl Read) -> Result<AudioFormat> {
     let mut head = [0u8; 42];
     f.read_exact(&mut head)
         .map_err(|_| Error::Format("not a FLAC file".into()))?;

@@ -104,15 +104,20 @@ fn analysers_match_python() {
                 check("noise_floor p", &p, &v.out(c, "p"), 1e-12);
                 o
             }
-            "ultrasonic_peak" => ultrasonic_peak(
-                &x(),
-                f(c, "fs"),
-                u(c, "nfft"),
-                8,
-                20000.0,
-                None,
-                &ULTRASONIC_BANDS,
-            ),
+            "ultrasonic_peak" => {
+                let mut u = ultrasonic_peak(
+                    &x(),
+                    f(c, "fs"),
+                    u(c, "nfft"),
+                    8,
+                    20000.0,
+                    None,
+                    &ULTRASONIC_BANDS,
+                );
+                // newer than the recorded results; it has its own test below
+                u.as_object_mut().unwrap().remove("density_narrow_dbfs_hz");
+                u
+            }
             "imd_smpte" => imd_smpte(&x(), f(c, "fs"), u(c, "nfft"), f(c, "f1"), f(c, "f2"), 4),
             "imd_ccif" => imd_ccif(&x(), f(c, "fs"), u(c, "nfft"), f(c, "f1"), f(c, "f2")),
             "multitone_metrics" => {
@@ -234,4 +239,36 @@ fn tone_and_noise_levels_use_the_same_reference() {
         tone - noise
     );
     assert!((tone - noise + m["thdn_db"].as_f64().unwrap()).abs() < 0.01);
+}
+
+/// White noise reads its analytic density both ways. Noise that climbs 6 dB per octave reads the density at 50 kHz in the
+/// narrow figure, and more in the third octave.
+#[test]
+fn the_narrow_density_is_the_density_at_the_frequency() {
+    let fs = 352_800.0;
+    let mut rng = dsd_measure::rng::Pcg64::seed(5);
+    let white: Vec<f64> = (0..1 << 21)
+        .map(|_| 12f64.sqrt() * 1e-3 * (rng.random() - 0.5))
+        .collect();
+    let read = |x: &[f64]| {
+        let u = ultrasonic_peak(x, fs, 1 << 14, 200, 20000.0, None, &ULTRASONIC_BANDS);
+        let at = |k: &str| u[k]["50000"].as_f64().unwrap();
+        (at("density_dbfs_hz"), at("density_narrow_dbfs_hz"))
+    };
+    // power of 1e-6 over half the rate, against a full-scale sine (+3.01 dB)
+    let want = -60.0 - 10.0 * (fs / 2.0f64).log10() + 3.0103;
+    let (third, narrow) = read(&white);
+    assert!(
+        (third - want).abs() < 0.2 && (narrow - want).abs() < 0.2,
+        "{third} {narrow} {want}"
+    );
+    let climbing: Vec<f64> = white.windows(2).map(|w| w[1] - w[0]).collect();
+    let gain = 20.0 * (2.0 * (std::f64::consts::PI * 50e3 / fs).sin()).log10();
+    let (third, narrow) = read(&climbing);
+    assert!(
+        (narrow - want - gain).abs() < 0.2,
+        "{narrow} {}",
+        want + gain
+    );
+    assert!(third > narrow, "{third} {narrow}");
 }

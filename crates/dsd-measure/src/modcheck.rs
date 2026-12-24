@@ -6,8 +6,8 @@
 
 use crate::analyse as an;
 use crate::control::Control;
-use crate::device::{CliDevice, Device, DsdOut, Work, PEAK_LIMIT};
-use crate::dsd::{DsdFile, Kind};
+use crate::device::{run_template, CliDevice, Device, DsdOut, Work, PEAK_LIMIT};
+use crate::dsd::{DsdFile, DsdWriter, Kind};
 use crate::encodefile::encode_to_file;
 use crate::error::{Error, Result};
 use crate::levels::{peak_dbfs, ref_dbfs};
@@ -762,17 +762,7 @@ struct ImpulseCurves {
 fn impulse_curves(stream: &DsdOut, in_rate: u32, ctl: &dyn Control) -> Result<ImpulseCurves> {
     let fs = analysis_rate(stream.rate);
     let y = pcm_win(stream, 0, 0.0, 2.0 * IMPULSE_AT_S, fs, 0.0, 20000.0, ctl)?;
-    let peak = y
-        .iter()
-        .enumerate()
-        .fold((0usize, -1.0f64), |b, (i, &v)| {
-            if v.abs() > b.1 {
-                (i, v.abs())
-            } else {
-                b
-            }
-        })
-        .0;
+    let (peak, positive) = crate::measure::impulse_peak(&y, fs, 0)?;
     let w = (0.25 * fs as f64) as usize;
     if peak < w || peak + w > y.len() {
         return Err(Error::Format(format!(
@@ -791,7 +781,7 @@ fn impulse_curves(stream: &DsdOut, in_rate: u32, ctl: &dyn Control) -> Result<Im
     let (_, gd) = an::group_delay_us(&h, fs as f64, NFFT);
     Ok(ImpulseCurves {
         delay_s: peak as f64 / fs as f64 - IMPULSE_AT_S,
-        positive: y[peak] > 0.0,
+        positive,
         f,
         mag,
         gd,
@@ -1228,10 +1218,77 @@ fn analyse_tag(
 /// Options for [`run`].
 pub struct ModcheckOptions {
     pub command: Option<String>,
+    /// Feed the device DSD64 files made by the reference modulator instead of PCM, for a DSD-to-DSD converter. What the
+    /// source files read themselves is measured too and taken into account in the limits.
+    pub source_dsd64: bool,
     pub rates: Vec<u32>,
     pub form: String,
     pub in_rate: u32,
     pub out_dir: Option<PathBuf>,
+}
+
+/// A signal as a stereo DSD64 file from the reference modulator. That modulator has no overload protection: the burst would
+/// leave its loop saturated to the end of the file. So the parts before, in and after the burst are encoded apart, each from
+/// a loop at rest: the file still saturates in the burst and is clean after it.
+fn dsd64_source(
+    tag: &str,
+    x: &[f64],
+    in_rate: u32,
+    work: &mut Work,
+    ctl: &dyn Control,
+) -> Result<PathBuf> {
+    let n1 = (BURST_AT_S * in_rate as f64) as usize;
+    let nb = (BURST_S * in_rate as f64) as usize;
+    let parts: Vec<&[f64]> = if tag == "overload" {
+        vec![&x[..n1], &x[n1..n1 + nb], &x[n1 + nb..]]
+    } else {
+        vec![x]
+    };
+    let mut bits: Vec<i8> = vec![];
+    for (k, p) in parts.iter().enumerate() {
+        let path = work.path(&format!("{tag}-part{k}.dsf"));
+        let src = || -> Box<dyn Iterator<Item = Vec<f64>> + '_> {
+            Box::new(p.chunks(1 << 16).map(<[f64]>::to_vec))
+        };
+        encode_to_file(&src, p.len(), in_rate, DSD64, Kind::Dsf, &path, ctl)?;
+        let f = DsdFile::open(&path)?;
+        bits.extend(f.bits(0, 0, p.len() * (DSD64 / in_rate) as usize)?);
+        drop(f);
+        std::fs::remove_file(&path)?;
+    }
+    let path = work.path(&format!("{tag}-source.dsf"));
+    let mut w = DsdWriter::create(&path, Kind::Dsf, 2, DSD64, bits.len())?;
+    w.write(&[&bits, &bits])?;
+    w.finish()?;
+    Ok(path)
+}
+
+/// Ripple and group-delay variation of an impulse record, over the source's own when there is one.
+fn response(c: &ImpulseCurves, src: Option<&ImpulseCurves>, f_map: &mut Map<String, Value>) {
+    let at = |x: f64, xs: &[f64], ys: &[f64]| {
+        let k = xs.partition_point(|v| *v <= x).clamp(1, xs.len() - 1);
+        ys[k - 1] + (ys[k] - ys[k - 1]) * (x - xs[k - 1]) / (xs[k] - xs[k - 1])
+    };
+    let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+    for (i, &hz) in c.f.iter().enumerate() {
+        if hz < 20.0 || hz > c.f_hi {
+            continue;
+        }
+        let mut v = [c.mag[i], c.gd[i]];
+        if let Some(s) = src {
+            v[0] -= at(hz, &s.f, &s.mag);
+            v[1] -= at(hz, &s.f, &s.gd);
+        }
+        for k in 0..2 {
+            lo[k] = lo[k].min(v[k]);
+            hi[k] = hi[k].max(v[k]);
+        }
+    }
+    if hi[0] >= lo[0] {
+        f_map.insert("ripple_db".into(), json!(hi[0] - lo[0]));
+        f_map.insert("group_delay_var_us".into(), json!(hi[1] - lo[1]));
+        f_map.insert("response_band_hz".into(), json!([20.0, c.f_hi]));
+    }
 }
 
 /// Run modcheck on the built-in reference modulator (`command: None`) or a CLI modulator template.
@@ -1240,6 +1297,11 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
         return Err(Error::Invalid("--form must be gate or full".into()));
     }
     let self_check = opts.command.is_none();
+    if self_check && opts.source_dsd64 {
+        return Err(Error::Invalid(
+            "the reference modulator takes PCM: a DSD64 source needs --command".into(),
+        ));
+    }
     let t_start = Instant::now();
     let sigs = signal_set(&opts.form, opts.in_rate, self_check);
     let mut rates = opts.rates.clone();
@@ -1256,6 +1318,25 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
         LIMITS.to_vec()
     };
     let mut work = Work::new(None)?;
+    let mut sources: Vec<PathBuf> = vec![];
+    let mut source_figures: Option<Map<String, Value>> = None;
+    let mut source_curves: Option<ImpulseCurves> = None;
+    if opts.source_dsd64 {
+        let (mut f_map, mut extra) = (Map::new(), Map::new());
+        for (tag, x) in &sigs {
+            let p = dsd64_source(tag, x, opts.in_rate, &mut work, ctl)?;
+            let s = DsdOut::borrow(DsdFile::open(&p)?);
+            if tag == "impulse" {
+                source_curves = Some(impulse_curves(&s, opts.in_rate, ctl)?);
+            } else {
+                let lat = source_curves.as_ref().map_or(0.0, |c| c.delay_s);
+                analyse_tag(tag, &s, lat, opts.in_rate, &mut f_map, &mut extra, ctl)?;
+            }
+            sources.push(p);
+        }
+        derive(&mut f_map);
+        source_figures = Some(f_map);
+    }
     let mut rate_rows = Vec::new();
     for (ri, &rate) in rates.iter().enumerate() {
         let mut f_map = Map::new();
@@ -1296,17 +1377,22 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
                     command: cmd,
                     dsd_rate: rate,
                     gain_db: 0.0,
+                    source_dsd: None,
                 };
-                let st = dev.pcm_to_dsd(&[x.clone(), x.clone()], opts.in_rate, tag, &mut work, ctl);
+                let run = |name: &str, work: &mut Work| match sources.get(si) {
+                    Some(p) => {
+                        let o = work.path(&format!("{name}.dsf"));
+                        run_template(&dev.command, p, &o, Some(rate), work, ctl)?;
+                        let f = DsdFile::open(&o)?;
+                        f.validate()?;
+                        Ok(DsdOut::from_one(f))
+                    }
+                    None => dev.pcm_to_dsd(&[x.clone(), x.clone()], opts.in_rate, name, work, ctl),
+                };
+                let st = run(tag, &mut work);
                 if tag == "tone_0" {
                     if let Ok(ref s1) = st {
-                        if let Ok(s2) = dev.pcm_to_dsd(
-                            &[x.clone(), x.clone()],
-                            opts.in_rate,
-                            "tone_0_again",
-                            &mut work,
-                            ctl,
-                        ) {
+                        if let Ok(s2) = run("tone_0_again", &mut work) {
                             let det = bits_sha256(s1)? == bits_sha256(&s2)?;
                             f_map.insert("deterministic".into(), json!(det));
                         }
@@ -1353,29 +1439,13 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
         if self_check {
             f_map.insert("deterministic".into(), json!(true));
         }
-        if let Some(c) = cur {
-            let mut mags = Vec::new();
-            let mut gds = Vec::new();
-            for (i, &hz) in c.f.iter().enumerate() {
-                if hz >= 20.0 && hz <= c.f_hi {
-                    mags.push(c.mag[i]);
-                    gds.push(c.gd[i]);
-                }
-            }
-            if !mags.is_empty() {
-                let rip = mags.iter().copied().fold(f64::NEG_INFINITY, f64::max)
-                    - mags.iter().copied().fold(f64::INFINITY, f64::min);
-                let gdv = gds.iter().copied().fold(f64::NEG_INFINITY, f64::max)
-                    - gds.iter().copied().fold(f64::INFINITY, f64::min);
-                f_map.insert("ripple_db".into(), json!(rip));
-                f_map.insert("group_delay_var_us".into(), json!(gdv));
-                f_map.insert("response_band_hz".into(), json!([20.0, c.f_hi]));
-            }
+        if let Some(c) = &cur {
+            response(c, source_curves.as_ref(), &mut f_map);
         }
         derive(&mut f_map);
         let fam = family(rate).unwrap_or(44_100);
         let judged = rate / fam >= 64 * JUDGED_FROM;
-        let verdict = judge(&f_map, &opts.form, None, &limits);
+        let verdict = judge(&f_map, &opts.form, source_figures.as_ref(), &limits);
         let ok = verdict.iter().all(|r| r["pass"].as_bool() == Some(true)) && errors.is_empty();
         rate_rows.push(json!({
             "rate": rate,
@@ -1406,12 +1476,16 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
         "device": opts.command.as_deref().unwrap_or("built-in reference modulator"),
         "self_check": self_check,
         "form": opts.form,
-        "source": "pcm",
+        "source": if opts.source_dsd64 { "dsd64" } else { "pcm" },
+        "reference_chain": crate::decoders::REFERENCE_CHAIN,
         "in_rate": opts.in_rate,
         "rates": rate_rows,
         "pass": all_pass,
         "seconds": (t_start.elapsed().as_secs_f64() * 10.0).round() / 10.0,
     });
+    if let Some(f) = source_figures {
+        res["source_figures"] = Value::Object(f);
+    }
     if self_check {
         res["rows_not_measured"] = json!(REFERENCE_SKIPS);
     }

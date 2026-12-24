@@ -1,4 +1,4 @@
-// DEDUP: delta-sigma modulator and interpolation chain: also in dsd-upsample; to be merged into one shared library after the audit.
+// DEDUP: delta-sigma modulator and interpolation chain: our upsampler has them too; to be merged into one shared library.
 //! The reference PCM -> DSD modulator (port of `encode.py` and `csrc/dsm.c`).
 //!
 //! * [`dsm_run`] is the C loop, operation for operation, without fused multiply-add: given the
