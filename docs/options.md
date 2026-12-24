@@ -236,7 +236,7 @@ See [audio-verify](audio-verify/README.md).
 
 ### flac-decode
 
-`audioproof flac-decode INPUT.flac OUTPUT.wav`. No options of its own.
+`audioproof flac-decode INPUT.flac OUTPUT.wav`. It reads files with 4 to 24 bits for each sample. No options of its own.
 
 | Option | Meaning |
 |---|---|
@@ -263,7 +263,7 @@ See [audio-verify](audio-verify/README.md).
 
 ### modulate
 
-`audioproof modulate INPUT OUTPUT.dsf [RATE]`. INPUT is a WAV or AIFF file; RATE is the DSD rate in Hz.
+`audioproof modulate INPUT OUTPUT.dsf [RATE]`. INPUT is a WAV or AIFF file; RATE is the DSD rate in Hz (default 11289600, DSD256).
 
 | Option | Meaning |
 |---|---|
@@ -326,7 +326,7 @@ The status is 0 when no figure is worse, 1 when one is, and 2 when none is worse
 audioproof null track.dsf reference@176400 "new=mydecoder {input} {output}" -o null-report
 ```
 
-Every decoder gets the same file, and each is compared with the first. With only one named, the built-in reference decoder is the first. The result is `null-report/results.json`, and one line per pair on the terminal. A decoder is one of these:
+Every decoder gets the same file, and each is compared with the first. All of them have to write the same sample rate. With only one named, the built-in reference decoder is the first. The result is `null-report/results.json`, and one line per pair on the terminal. A decoder is one of these:
 
 - `reference` or `reference@RATE`: the built-in decoder.
 - `ffmpeg`, `dsd2pcm` or `sox-dsd`: that program. `dsd2pcm:--filter fast` adds arguments.

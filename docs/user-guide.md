@@ -103,7 +103,7 @@ audioproof quick mydecoder --command "mydecoder-new {input} {output}" --repeat 8
 audioproof compare old new
 ```
 
-`compare` marks a figure only when the intervals of the two results do not overlap. [Repeatability intervals](options.md#repeatability-intervals) explains its verdicts.
+With `--profile gate`, one such run of a DSD to PCM converter took about three minutes on a desktop processor. `compare` marks a figure only when the intervals of the two results do not overlap. [Repeatability intervals](options.md#repeatability-intervals) explains its verdicts.
 
 ## Checks with a fixed answer
 
