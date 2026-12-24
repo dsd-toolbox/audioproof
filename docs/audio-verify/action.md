@@ -1,4 +1,4 @@
-[dsd-measure](../../README.md) › [Documentation](../README.md) › [audio-verify](README.md) › audio-verify as a GitHub Action
+[audioproof](../../README.md) › [Documentation](../README.md) › [audio-verify](README.md) › audio-verify as a GitHub Action
 
 # audio-verify as a GitHub Action
 
@@ -15,14 +15,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: cargo build --release --locked
-      - uses: dsd-toolbox/dsd-measure/.github/actions/audio-verify@COMMIT
+      - uses: dsd-toolbox/audioproof/.github/actions/audio-verify@COMMIT
         with:
           command: target/release/mydecoder {input} {output}
 ```
 
-Replace `COMMIT` with the full hash of a commit on the main branch of dsd-measure. No release has the action yet. The commit fixes the version of the action and of the check.
+Replace `COMMIT` with the full hash of a commit on the main branch of audioproof. No release has the action yet. The commit fixes the version of the action and of the check.
 
-The action builds dsd-measure from source, so the job needs Rust 1.85 or newer. It is tested on Linux x86-64 only.
+The action builds audioproof from source, so the job needs Rust 1.85 or newer. It is tested on Linux x86-64 only.
 
 ## Inputs
 
@@ -42,7 +42,7 @@ The output `result` is `pass`, `fail` or `error` (the check could not run). The 
 
 ## A decoder library without a command
 
-A library needs a small program around it. [examples/flac-decoder](../../examples/flac-decoder/src/main.rs) is one for the Rust library [rusty_flac](https://crates.io/crates/rusty_flac). It ends with an abort when the library panics. An ordinary Rust panic ends with status 101, which counts as "refused the file" and not as a crash. The CI of dsd-measure runs the action on this program.
+A library needs a small program around it. [examples/flac-decoder](../../examples/flac-decoder/src/main.rs) is one for the Rust library [rusty_flac](https://crates.io/crates/rusty_flac). It ends with an abort when the library panics. An ordinary Rust panic ends with status 101, which counts as "refused the file" and not as a crash. The CI of audioproof runs the action on this program.
 
 ## See also
 

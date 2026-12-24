@@ -1,8 +1,8 @@
-[dsd-measure](../../README.md) › [Documentation](../README.md) › Icon
+[audioproof](../../README.md) › [Documentation](../README.md) › Icon
 
 # Icon
 
-The dsd-measure icon (a meter with a needle), © the dsd-measure project, under the repository's licence, MIT OR Apache-2.0. It is one of the dsd-toolbox icons: the same navy rounded-square tile, blue and white strokes with an amber accent, and one simple glyph for each tool.
+The audioproof icon (a meter with a needle), © the audioproof project, under the repository's licence, MIT OR Apache-2.0. It is one of the dsd-toolbox icons: the same navy rounded-square tile, blue and white strokes with an amber accent, and one simple glyph for each tool.
 
 | File | Use |
 |---|---|
