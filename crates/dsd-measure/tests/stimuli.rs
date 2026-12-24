@@ -1,0 +1,176 @@
+//! The published list of test signals, and the matrix with and without its optional tools.
+
+use dsd_measure::control::NoControl;
+use dsd_measure::device::DeviceClass;
+use dsd_measure::stimuli::{collect, judge, parse, render, Table, PUBLISHED};
+use std::collections::BTreeSet;
+
+fn published(class: &str) -> Table {
+    let mut t = parse(PUBLISHED).unwrap();
+    t.retain(|n, _| n.starts_with(class));
+    assert_eq!(t.len(), 40, "{class}");
+    t
+}
+
+/// The files made here against the list. Other systems have their own `sin`, whose last bit can move a sample of a 32-bit
+/// file, so the PCM files are held to the list where it was made and only reported elsewhere.
+fn check(klass: DeviceClass) {
+    let want = published(&format!("{}/", klass.as_str()));
+    let got = collect(klass, 4, &NoControl).unwrap();
+    let (ok, lines) = judge(&want, &got, false);
+    println!("{}", lines.join("\n"));
+    assert!(want.keys().eq(got.keys()), "{lines:?}");
+    let home = cfg!(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        target_env = "gnu"
+    ));
+    assert!(ok || !home, "{lines:?}");
+}
+
+#[test]
+fn the_class_a_files_are_those_of_the_list() {
+    check(DeviceClass::A);
+}
+
+#[test]
+fn the_class_b_files_are_those_of_the_list() {
+    check(DeviceClass::B);
+}
+
+/// The list of version 0.1.4, made by the Python generator: every PCM file is the same, byte for byte. Three files have
+/// another name now (`polarity_2` to `polarity_4` are `stability` to `stability_3`), so the hashes are compared.
+#[test]
+fn the_pcm_files_are_those_of_the_python_version() {
+    let old = parse(include_str!("data/stimuli-0.1.4.sha256")).unwrap();
+    let hashes = |t: &Table| -> BTreeSet<String> {
+        let pcm = t.iter().filter(|(n, _)| n.ends_with(".wav"));
+        pcm.map(|(_, h)| h.clone()).collect()
+    };
+    let (old, new) = (hashes(&old), hashes(&parse(PUBLISHED).unwrap()));
+    assert_eq!(old.len(), 40);
+    assert_eq!(old, new);
+}
+
+#[test]
+fn a_difference_is_judged_by_its_kind() {
+    let h = |c: char| c.to_string().repeat(64);
+    let list = |rows: &[(&str, char)]| -> Table {
+        rows.iter().map(|(n, c)| (n.to_string(), h(*c))).collect()
+    };
+    let want = list(&[("A/x.dsf", '1'), ("B/p.wav", '2')]);
+    assert_eq!(parse(&render(&want)).unwrap(), want);
+    assert!(judge(&want, &want, true).0);
+    let other_dsd = list(&[("A/x.dsf", '3'), ("B/p.wav", '2')]);
+    assert!(judge(&want, &other_dsd, false).0);
+    assert!(!judge(&want, &other_dsd, true).0);
+    for bad in [
+        list(&[("A/x.dsf", '1'), ("B/p.wav", '3')]),
+        list(&[("B/p.wav", '2')]),
+        list(&[("A/x.dsf", '1'), ("A/y.dsf", '1'), ("B/p.wav", '2')]),
+    ] {
+        assert!(!judge(&want, &bad, false).0, "{bad:?}");
+    }
+    let twice = format!("{0}  a.wav\n{0}  a.wav\n", h('1'));
+    for bad in ["", "# only a comment\n", "abc  a.wav\n", twice.as_str()] {
+        assert!(parse(bad).is_err(), "{bad:?}");
+    }
+}
+
+#[cfg(feature = "cli")]
+mod matrix {
+    use serde_json::Value;
+    use std::path::Path;
+    use std::process::Command;
+
+    /// Run `dsd-measure matrix`; the answer is the status, the table and the rows of the JSON file.
+    fn matrix(dir: &Path, args: &[&str]) -> (Option<i32>, String, Value) {
+        let json = dir.join("matrix.json");
+        let o = Command::new(env!("CARGO_BIN_EXE_dsd-measure"))
+            .arg("matrix")
+            .args(args)
+            .arg("--out")
+            .arg(&json)
+            .output()
+            .unwrap();
+        println!("{}", String::from_utf8_lossy(&o.stderr));
+        let table = String::from_utf8(o.stdout).unwrap();
+        println!("{table}");
+        let v = serde_json::from_str(&std::fs::read_to_string(&json).unwrap()).unwrap();
+        (o.status.code(), table, v)
+    }
+
+    #[test]
+    fn missing_tools_are_named_and_the_rest_is_measured() {
+        let tmp = tempfile::tempdir().unwrap();
+        let none = tmp.path().join("none");
+        let none = none.to_str().unwrap();
+        let (code, table, v) = matrix(tmp.path(), &["--sox", none, "--ffmpeg", none]);
+        assert_eq!(code, Some(0));
+        assert_eq!(table.matches("is not installed").count(), 3, "{table}");
+        let rows = v["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 3, "{v}");
+        for (r, least) in rows.iter().zip([135.0, 100.0, 135.0]) {
+            let f = |k: &str| r[k].as_f64().unwrap();
+            assert!(f("gain_db").abs() < 0.001, "{r}");
+            assert!(f("sinad_db") > least && f("sinad_db") < 200.0, "{r}");
+            assert!(f("dr_a_db") > least && f("dr_a_db") < 200.0, "{r}");
+            assert!(f("imd_db") < -least, "{r}");
+        }
+        assert_eq!(rows[1]["stimulus"], "5th-order loop");
+        assert_eq!(rows[2]["readback"], "built-in");
+    }
+
+    /// Stand-ins for the tools: an ffmpeg that writes a record with a known fault, and two kinds of SoX.
+    #[cfg(unix)]
+    #[test]
+    fn a_tool_is_read_and_a_failure_is_an_error() {
+        use dsd_measure::wav::{write_wav, Subtype};
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("a \"b\" c"); // the program's path is one word of the command
+        std::fs::create_dir(&dir).unwrap();
+        let script = |name: &str, text: &str| {
+            let p = dir.join(name);
+            std::fs::write(&p, format!("#!/bin/sh\n{text}\n")).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            p.to_str().unwrap().to_string()
+        };
+        // 1 dB louder than it should be, with a 2nd harmonic at -80 dB (x^2 of a sine of amplitude a gives a^2 / 2)
+        let gain = 10f64.powf(1.0 / 20.0);
+        for (tag, x) in dsd_measure::matrix::signals() {
+            let top = x.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+            let y = x.iter().map(|v| gain * (v + 2e-4 / top * v * v)).collect();
+            let p = dir.join(format!("{tag}.wav"));
+            write_wav(&p, &[y], dsd_measure::matrix::IN_RATE, Subtype::Float64).unwrap();
+        }
+        let ffmpeg = script(
+            "ffmpeg",
+            "[ \"$1\" = -version ] && exit 0\nfor o; do :; done\n\
+             case \"$*\" in *-tone.dff*) t=tone;; *-low.dff*) t=low;; *-pair.dff*) t=pair;; esac\n\
+             cp \"$(dirname \"$0\")/$t.wav\" \"$o\"",
+        );
+        let plain_sox = script("sox", "echo 'AUDIO FILE FORMATS: 8svx aif wav'");
+        let (code, table, v) = matrix(tmp.path(), &["--sox", &plain_sox, "--ffmpeg", &ffmpeg]);
+        assert_eq!(code, Some(0));
+        assert_eq!(table.matches("SoX without DSD").count(), 2, "{table}");
+        let r = &v["rows"][3];
+        assert_eq!(r["readback"], "ffmpeg", "{v}");
+        let near = |k: &str, want: f64, tol: f64| {
+            let got = r[k].as_f64().unwrap();
+            assert!((got - want).abs() < tol, "{k}: {got} for {want}");
+        };
+        near("gain_db", 1.0, 0.001);
+        near("thd_db", -80.0, 0.05);
+        near("sinad_db", 80.0, 0.05);
+
+        let broken = script(
+            "broken",
+            "[ \"$1\" = --help ] && { echo 'dsf wav'; echo 'sdm* rate'; exit 0; }\necho no luck >&2\nexit 3",
+        );
+        let (code, table, v) = matrix(tmp.path(), &["--sox", &broken, "--ffmpeg", &ffmpeg]);
+        assert_eq!(code, Some(1));
+        assert_eq!(v["errors"], 2, "{v}");
+        assert_eq!(table.matches("no luck").count(), 2, "{table}");
+    }
+}

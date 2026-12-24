@@ -6,7 +6,7 @@ use crate::decode::to_rate;
 use crate::device::{self, Device, DeviceClass, DsdOut, ReferenceDevice, Work};
 use crate::dsd::{sha256_path_with, DsdFile, Kind};
 use crate::error::{Error, Result};
-use crate::measure::measure_device;
+use crate::measure::measure_device_jobs;
 use crate::nulltest::{apply_format_limit, compare, ArrayTrack, NullOptions};
 use crate::outformat::AudioFormat;
 use crate::wav::{write_wav, Subtype};
@@ -407,6 +407,19 @@ pub fn write_signals(
     only: Option<&[String]>,
     ctl: &dyn Control,
 ) -> Result<Value> {
+    write_signals_jobs(dir, klass, profile, in_rate, only, 1, ctl)
+}
+
+/// [`write_signals`] with `jobs` tests at a time. The files are the same for every number of jobs.
+pub fn write_signals_jobs(
+    dir: &Path,
+    klass: DeviceClass,
+    profile: &str,
+    in_rate: u32,
+    only: Option<&[String]>,
+    jobs: usize,
+    ctl: &dyn Control,
+) -> Result<Value> {
     std::fs::create_dir_all(dir)?;
     let inner = match klass {
         DeviceClass::A => ReferenceDevice::new_class_a(2_822_400, 44_100),
@@ -418,7 +431,7 @@ pub fn write_signals(
         dir: dir.into(),
         files: Mutex::new(vec![]),
     };
-    let r = measure_device(&rec, profile, in_rate, only, ctl)?;
+    let r = measure_device_jobs(&rec, profile, in_rate, only, jobs, ctl)?;
     if let Some(e) = r["errors"].as_array().and_then(|e| e.first()) {
         return Err(Error::Format(format!(
             "the test {e} failed: {}",
