@@ -12,10 +12,6 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - `pre_ringing_samples` and `post_ringing_samples` count output samples for class A. They counted samples at 352.8 kHz.
 - **No figure and no plot where nothing could be measured.** `impulse`, `group_delay_us` and `filter_summary` are null then. They held numbers beside `"measurable": false`, and `filter_summary` had no mark at all.
 
-### Fixed
-
-- A `[[device]]` with neither `command` nor `adapter` is an error. It was measured as the built-in converter, so a forgotten command gave that one's good figures under the converter's name. For the built-in one write `adapter = "reference"`.
-
 ## 0.3.0 - 2026-12-24
 
 Measuring PCM: rate converters, stages that keep the rate, and files that have to be identical. No figure of 0.2.1 changes.
