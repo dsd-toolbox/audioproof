@@ -377,7 +377,9 @@ pub fn dynamic_range_windows(
         .iter()
         .map(|w| dynamic_range(w, fs, f0, nfft, band))
         .collect();
-    let mut out = rs[0].as_object().unwrap().clone();
+    // the headline is the last window; a window that lost the tone makes it no headline
+    let lost = rs.iter().find(|r| r["not_measured"].is_string());
+    let mut out = lost.unwrap_or(&rs[0]).as_object().unwrap().clone();
     let vals: Vec<f64> = rs
         .iter()
         .rev()
