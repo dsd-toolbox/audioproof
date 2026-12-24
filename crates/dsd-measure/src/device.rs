@@ -393,7 +393,7 @@ pub trait Device: Sync {
             self.name()
         )))
     }
-    /// Class C: reference converter for `rate_null` (decode to 352.8 kHz, modulate to `target_rate`).
+    /// Class C: reference converter for `rate_null` (decode to 88.2 or 96 kHz, modulate to `target_rate`).
     fn reference_convert(
         &self,
         dsd: &DsdOut,

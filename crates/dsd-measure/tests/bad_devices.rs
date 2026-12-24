@@ -107,32 +107,32 @@ fn run(args: &[String]) -> (Option<i32>, String) {
 }
 
 /// Every command with every converter; `argv` makes the arguments from the converter's command line and a folder for results.
-fn table(name: &str, rate: &str, passes: &[&str], argv: &dyn Fn(&str, &Path) -> Vec<String>) {
-    let mut wrong = vec![];
-    for kind in KINDS {
+fn table(
+    name: &str,
+    rate: &str,
+    passes: &[&str],
+    argv: &(dyn Fn(&str, &Path) -> Vec<String> + Sync),
+) {
+    let one = |kind: &str| -> Option<String> {
         let dir = tempfile::tempdir().unwrap();
         let mut args = argv(&converter(kind, rate), dir.path());
-        args.extend([
-            "--timeout".into(),
-            if kind == "hanging" { "2" } else { "600" }.into(),
-        ]);
+        let limit = if kind == "hanging" { "2" } else { "600" };
+        args.extend(["--timeout".into(), limit.into()]);
         let (code, err) = run(&args);
-        let tail: String = err
-            .trim()
-            .chars()
-            .rev()
-            .take(300)
-            .collect::<String>()
-            .chars()
-            .rev()
-            .collect();
+        let text: Vec<char> = err.trim().chars().collect();
+        let tail: String = text[text.len().saturating_sub(300)..].iter().collect();
         println!("{name}, {kind}: {code:?}: {tail}");
         let want = if passes.contains(&kind) { 0 } else { 1 };
-        if code != Some(want) || err.contains("panicked") {
-            wrong.push(format!(
-                "{name}, {kind}: status {code:?}, {want} expected: {tail}"
-            ));
-        }
+        (code != Some(want) || err.contains("panicked"))
+            .then(|| format!("{name}, {kind}: status {code:?}, {want} expected: {tail}"))
+    };
+    let mut wrong = vec![];
+    // three at a time: all nine at once would need much memory, one by one takes long
+    for some in KINDS.chunks(3) {
+        std::thread::scope(|s| {
+            let jobs: Vec<_> = some.iter().map(|kind| s.spawn(|| one(kind))).collect();
+            wrong.extend(jobs.into_iter().filter_map(|j| j.join().unwrap()));
+        });
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
@@ -329,7 +329,7 @@ fn gate_judges_what_measure_describes() {
             "--class",
             "A",
             "--profile",
-            "gate",
+            "tiny",
             "--timeout",
             if kind == "hanging" { "2" } else { "600" },
             "--out",

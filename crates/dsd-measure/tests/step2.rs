@@ -2,7 +2,9 @@
 //! rate_table, and plot data arrays.
 
 use dsd_measure::control::{Control, NoControl};
-use dsd_measure::device::{CliDevice, Device, DeviceClass, DsdOut, ReferenceDevice, Work};
+use dsd_measure::device::{
+    CliDevice, Device, DeviceClass, DsdOut, ReferenceDevice, Work, PEAK_LIMIT,
+};
 use dsd_measure::error::Result;
 use dsd_measure::gate;
 use dsd_measure::levels::{db_to_amp, peak_dbfs, ref_dbfs};
@@ -567,6 +569,11 @@ impl Device for Watched {
             .iter()
             .map(|v| v + self.bend * v * v * v)
             .collect();
+        let peak = bent.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+        assert!(
+            peak < PEAK_LIMIT,
+            "{peak}: the modulator would cut this signal"
+        );
         ReferenceDevice::new(self.inner.target_rate().unwrap()).pcm_to_dsd(
             &[bent],
             MID,
