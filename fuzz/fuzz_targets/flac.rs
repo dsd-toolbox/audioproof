@@ -1,7 +1,7 @@
 //! `flac::read_limited`, the reference reader of `audio-verify`, on arbitrary bytes.
 #![no_main]
 
-use dsd_measure::flac::read_limited;
+use audioproof::flac::read_limited;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {

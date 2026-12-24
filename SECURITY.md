@@ -1,11 +1,12 @@
 # Security policy
 
-dsd-measure reads audio files that tools and devices produce and runs commands you give it, so it should be run on data you trust. A suite file's `command` and `version` entries run as programs with your privileges: only run suite files you trust.
+audioproof reads audio files that tools and devices produce and runs commands you give it, so it should be run on data you trust. A suite file's `command` and `version` entries run as programs with your privileges: only run suite files you trust.
 
 ## Supported versions
 
 | Version | Security fixes |
 |---|---|
+| the newest 0.2.x release (Rust) | Yes |
 | the `main` branch (Rust) | Yes |
 | 0.1.0 to 0.1.4 (Python) | No, no longer maintained |
 

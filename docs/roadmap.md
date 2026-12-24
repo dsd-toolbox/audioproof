@@ -1,4 +1,4 @@
-[dsd-measure](../README.md) › [Documentation](README.md) › Roadmap
+[audioproof](../README.md) › [Documentation](README.md) › Roadmap
 
 # Roadmap
 
@@ -9,20 +9,25 @@ What is planned and what has been done.
 - The full profile of class C against a reference. Class A and B are compared nightly; no full-profile run of class C was recorded with the Python version.
 - Limits for binary size, memory, dependencies and run time, held in CI.
 - PCM to PCM converters: resamplers first (passband, stopband, images and aliases for each pair of rates), then bit depth and dither, then level and equaliser stages. The check for unchanged audio is there: `identical`.
-- `audio-verify` for lossy codecs and resamplers within measured limits, and a GitHub Action around it.
+- `audio-verify` for lossy codecs and resamplers within measured limits.
 
 ## Done: real-music difference test
 
-Status: done, in `dsd-measure null`.
+Status: done, in `audioproof null`.
 
 Decode a DSD file you supply, with two or more decoders, and report the difference between the outputs (a null test): the level of the difference and its spectrum, aligned in time and level first. It is distinct from the synthetic tests: it cannot be repeated without the same file, and it shows that two decoders differ, not which one is right. See the user guide and [options](options.md#the-null-test).
+
+## Done: other modulators and decoders beside the device
+
+Status: done, in `audioproof matrix` and `audioproof stimuli`.
+
+Class A devices are fed by SoX-DSD and a plain 5th-order loop as well as the built-in modulator, class B devices are read back by SoX-DSD and ffmpeg as well as the built-in decoder, and the test signals have a published list of hashes. See [the matrix](options.md#the-matrix) and [the published test signals](options.md#the-published-test-signals).
 
 ## Not done in 0.1.2 (methodology review)
 
 A hostile methodology review of 0.1.2 found the claims in the reports too strong; those were fixed before the release (see the changelog and [methodology limits](methodology-limits.md)). What it asks for next, in order, for 0.2:
 
-- **Repeatability intervals** over at least eight realisations (dither seed, tone phase, sub-sample offset, record start), so a table can say "differs by x +- y dB" and mark a difference only when intervals do not overlap and neither figure is at the floor.
-- **A matrix of stimuli and readbacks** that are not ours: class A devices fed by SoX-DSD and a plain 5th-order loop as well as the built-in modulator, class B devices read back by SoX-DSD and ffmpeg as well as the built-in decoder, and a published frozen set of stimulus files with hashes.
+- **Repeatability intervals** over at least eight realisations (dither seed, tone phase, sub-sample offset, record start): done in the Rust version, with `--repeat 8` and `compare` ([options](options.md#repeatability-intervals)). Missing: the tables of `modcheck` and of the extra DSD rates.
 - **Every decoder at every common output rate**, an equalised table at one common format, and detection of dither and truncation from the output's low bits.
 - **A pinned container with the competitor builds**, kept device outputs and a checked table of stimulus hashes across platforms.
 - **Outside validation**: a cross-language analyser written from the footprint alone, readings from REW, Multitone Analyzer and DeltaWave, an Audio Precision owner's APx run, and an outside reader of the method.

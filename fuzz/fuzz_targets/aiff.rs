@@ -2,7 +2,7 @@
 //! Run with `-max_len=65536`: the reader's buffers are bounded by the bytes actually present.
 #![no_main]
 
-use dsd_measure::aiff::AiffReader;
+use audioproof::aiff::AiffReader;
 use libfuzzer_sys::fuzz_target;
 use std::io::Cursor;
 
