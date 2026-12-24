@@ -1,7 +1,7 @@
 //! The program stays small: its size and the number of crates in it. Peak memory is in `memory.rs`.
 //! A limit may only grow with a reason in the changelog.
 
-/// Measured on 2026-12-23: 4.98 MB on Linux x86-64.
+/// Measured on 2026-12-24: 4.82 MB on Linux x86-64, without the table of function names; 5.89 MB with it.
 const MAX_PROGRAM_BYTES: u64 = 6_000_000;
 /// Every crate in Cargo.lock, for all systems and with the two of this workspace. Measured on 2026-12-23: 79.
 const MAX_CRATES: usize = 82;

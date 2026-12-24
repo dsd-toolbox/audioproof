@@ -8,16 +8,23 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 Measuring PCM: rate converters, stages that keep the rate, and files that have to be identical. No figure of 0.2.1 changes.
 
+**Known limit, also in 0.2.1:** ringing, group delay and filter corners of a DSD to PCM converter are often lost in the noise of the test signal. `results.json` then says `"measurable": false`, but still holds numbers: do not use them ([methodology limits](docs/methodology-limits.md#what-is-not-covered-by-the-figures)).
+
 ### Added
 
 - `identical`: do two WAV, AIFF or FLAC files hold the same samples? It searches a shift, names the first difference, and counts what is missing or added at the ends.
 - `resampler`: measures a PCM to PCM rate converter (class D) for each pair of rates: pass band, stop band, images, aliases, impulse response and group delay, each with its measurement floor. Before each pair the measurement has to find the known faults of a linear interpolation.
 - `pcm-stage`: measures a PCM to PCM stage that keeps the sample rate (class E): level and linearity, harmonics, noise and its shape in third octaves, and frequency response, with the floor of each figure. `--target FILE` reports the largest deviation from a response you state. Before a command is measured, a stage with a known fault has to read as its formula.
 
+### Changed
+
+- The program for Linux is about 18 % smaller: it no longer holds the table of its function names.
+
 ### Fixed
 
 - A converter that hangs or crashes at the first tone is run once. Before, every test started it again and waited for the time limit.
 - `modcheck --reference` could not pass in the Rust version: the two rows on the difference between channels were never measured. The built-in modulator's one stream stands for both channels again. Its results now record the bits of two channels, so `modcheck --compare` calls a `--reference` result of 0.2.1 different from one of 0.3.0, although the bits are the same.
+- `audio-verify --timeout` with a value that is no time above 0, such as `-1` or `nan`, is a usage error with status 2. Before, `-1` and `nan` ended with status 1, which the GitHub Action reported as `fail` instead of `error`, and `0` failed the decoder on every file.
 
 ## 0.2.1 - 2026-12-24
 
@@ -29,7 +36,7 @@ There is a tag `v0.2.0`, but no release of it: a converter that turned the level
 
 - **0.1.0 to 0.1.4 (Python) wrote tone levels 3.01 dB too low** in `results.json` and `results.csv`. They used the wrong reference: a full-scale sine read -3.01 dBFS. Affected are `fundamental_dbfs`, the multitone `tone_*_dbfs` and `residual_*_dbfs`, the J-Test `carrier_dbfs` and the linearity `measured_dbfs`, and any signal-to-noise ratio you worked out from one of them and a noise figure (3.01 dB too small).
   - Not affected: THD, THD+N, SINAD, dynamic range, noise figures, level errors, the plots, and every figure on the report pages.
-  - To correct an old file, add 3.01 dB to the figures named above. `metrics.analysis_version` tells old from new: 2 or lower needs the correction, 3 does not. The Rust version writes the right levels.
+  - To correct an old file, add 3.01 dB to the figures named above. `metrics.analysis_version` tells old from new: 2 or lower needs the correction, 3 or higher does not. The Rust version writes the right levels.
 
 ### Changed
 
@@ -38,7 +45,7 @@ There is a tag `v0.2.0`, but no release of it: a converter that turned the level
 ### Removed
 
 - **The Python version is gone from the main branch.** The project is now the Rust library and command line tool in `crates/`. The Python source stays in the history: the tag v0.1.4 has the last release, commit `9bf11baa8789` the last state. It is no longer maintained, and there will be no 0.1.5.
-- With it went what the Rust version does not have yet: report pages and conclusions, FLAC, the `modcheck` options `--output-ext`, `--floor` and `--keep`, and the commands `limits`, `stimuli`, `check`, `compare`, `init`, `schema` and `cache`.
+- With it went what the Rust version does not have yet: report pages and conclusions, FLAC, the `modcheck` options `--output-ext`, `--floor` and `--keep`, and the commands `limits`, `check`, `init`, `schema` and `cache`.
 - Dropped as well: the browser interface (`dsd-measure ui`), the setup programs for Windows and macOS, the prebuilt wheels, the GitHub Action `gate` on the main branch, and the example reports. The releases 0.1.x still have the action; a workflow that pins it to their tag needs the new address (see above).
 
 ### Added

@@ -218,7 +218,7 @@ In this mode one more signal is measured: the 0 dB SACD tone with two defects of
 
 The two rows after a full-scale burst are not part of this run. The reference modulator has no overload protection: fed the burst, its loop stayed saturated to the end of the signal at DSD64, DSD512 and DSD1024, which is what those rows are there to find in a converter. It is a reference for signals inside its range, so it is not given the burst, and the result names the two rows in `rows_not_measured`. That the rows read a stream correctly is tested apart, on a stream that saturates during the burst and recovers and on one that does not (`test_the_burst_rows_tell_a_stream_that_recovers_from_one_that_does_not`).
 
-The slow tests of the Python version ran this at DSD512 and required that the reference modulator meets every limit of this run and that both defects are read back (`test_the_reference_modulator_meets_every_limit_at_dsd512`), and at DSD64 that the defects are read back. A test of the Rust version runs `modcheck --reference` at DSD512. The floor figures themselves are not in this page yet. At DSD1024 the run was made once by hand (2026-12-09, 119 s, peak memory 800 MiB; DSD512: 40 s, 575 MiB): the figures were inside the limits except the burst rows and the 100 kHz-1 MHz noise against its first limit, both described on this page. It is not in a test.
+The slow tests of the Python version ran this at DSD512 and required that the reference modulator meets every limit of this run and that both defects are read back (`test_the_reference_modulator_meets_every_limit_at_dsd512`), and at DSD64 that the defects are read back. A test of the Rust version runs `modcheck --reference` at DSD512, and the [ARM check](ci.md#the-arm-check) runs it at five rates on every release candidate. The floor figures themselves are not in this page yet. At DSD1024 the run was made once by hand (2026-12-09, 119 s, peak memory 800 MiB; DSD512: 40 s, 575 MiB): the figures were inside the limits except the burst rows and the 100 kHz-1 MHz noise against its first limit, both described on this page. It is not in a test.
 
 Compare a device's table with this one by eye: the program does not mark a figure that is close to the floor.
 
@@ -268,6 +268,8 @@ What is compared is the SHA-256 of the bits of both channels, not of the file, s
 Every signal that is not the same is named in a line of its own.
 
 `--reference` can be compared the same way, without `--stimuli`: the built-in modulator reads no file, and the result holds the hash of the samples it was given. Two machines whose mathematics library rounds a sine differently have different samples there, and `--compare` then says that the inputs differ.
+
+**The built-in modulator itself does not give the same bits on x86-64 and aarch64.** Its Fourier transform uses other instructions on each processor and rounds differently in the last digit, and a modulator turns that into another bit stream. Compared on 2026-12-24 with the same input at DSD64 to DSD1024: 45 of 50 outputs differ, only silence is the same. All 155 rows of the verdict pass or fail alike on both machines; the largest difference is 1.6 dB, in the intermodulation at DSD64, a figure at the level of the noise. So compare a device's results with a `--reference` run from the same machine.
 
 ## File sizes, time and memory
 

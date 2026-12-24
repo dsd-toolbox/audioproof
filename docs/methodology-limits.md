@@ -30,6 +30,7 @@ What audioproof can and cannot claim today, in plain words. A hostile methodolog
 - **One level and one tone.** The headline is 1 kHz at 0 dB SACD (-6.02 dBFS). Nothing is tested above +3.1 dB SACD for class A. A converter that distorts only at other tones or levels can read well in the headline.
 - **Ultrasonic content** is not scored by SINAD, which integrates 20 Hz to 20 kHz with a brick wall. A decoder that passes all the shaped noise reads well in band.
 - **Repeatability.** Without `--repeat` every figure is one deterministic run: one dither seed, tone phase and record. With it, the interval covers these and the sub-sample offset, and nothing else ([accuracy](accuracy.md#intervals-in-a-result)). How far the signal alone moves a figure is [below](#the-chance-part-of-a-single-run).
+- **Ringing, group delay and filter corners of a class A device** are read from impulses in a DSD signal, through the noise of that signal. When the noise is above the -60 dB at which ringing is counted, `impulse` and `group_delay_us` in `results.json` say `"measurable": false`. **The numbers beside that mark, the corners in `filter_summary` and the plots of impulse, filter and group delay are then noise, not the device.** At 88.2 kHz the ringing of one converter read 390 samples on average over 12 test signals, with a standard deviation of 988; without the noise it is 26. Do not quote or compare them.
 - **Near the tone.** Energy within 13.5 Hz of the tone is not counted (the notch), which hides skirt noise close to the carrier.
 
 ## What the figures refer to
@@ -64,7 +65,10 @@ What follows from it:
 
 **The wide-band THD can jump.** `thd_wide_vs_frequency` counts a harmonic above the audio band only when it stands 10 dB above the noise beside it. At DSD64 the 5th harmonic of a 5, 10 or 15 kHz tone is close to that line. In 24 runs of the built-in modulator whose inputs differ by 1 part in 10^12, the figure for 10 kHz was -91.4 to -90.0 dB 23 times and -60.4 dB once. The harmonic was there every time, 5 to 11 dB above the noise. Use `thd_wide_vs_frequency_bound` to compare devices: it counts every harmonic together with the noise in its place, and does not jump.
 
-Not traced yet: the results stored for dsd2pcm 0.2.0 with version 0.1.2 have a DR(A) 0.1 dB above the highest of the 24 values for the first filter. Its THD and SINAD lie inside.
+**Results of version 0.1.2 can read slightly better, and the reason is not fully traced.** Measure the old build again with the new version; do not compare a new result with an old page.
+
+- For dsd2pcm 0.2.0, first filter, the stored DR(A) is 0.1 dB above the highest of the 24 values. Its THD and SINAD lie inside.
+- For the converter of sacdfs 0.9.0, measured on 2026-12-24 with 12 test signals in five settings, the stored SINAD is 0.06 to 0.17 dB above the median. Two of the five values lie inside the range of the 12, three are 0.02 to 0.04 dB above it. Both stored image levels lie inside, 0.6 and 2.4 dB below the median.
 
 ## Null test passbands
 
