@@ -13,7 +13,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-PROGRAM = "dsd-measure"
+PROGRAM = "audioproof"
 # File names, without what follows a dot, dash or underscore, that carry a licence or a notice.
 STEMS = {"LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE", "COPYRIGHT"}
 # Crates whose package has no licence file, looked at by a person: the licence is named in their Cargo.toml only.

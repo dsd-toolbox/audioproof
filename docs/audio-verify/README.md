@@ -1,12 +1,12 @@
-[dsd-measure](../../README.md) › [Documentation](../README.md) › audio-verify: is a decoder bit-exact?
+[audioproof](../../README.md) › [Documentation](../README.md) › audio-verify: is a decoder bit-exact?
 
 # audio-verify: is a decoder bit-exact?
 
-`dsd-measure audio-verify` checks a FLAC decoder in CI: every sample has to be right, and a damaged file must not crash it.
+`audioproof audio-verify` checks a FLAC decoder in CI: every sample has to be right, and a damaged file must not crash it.
 
 <!-- docs-run: skip="needs a FLAC decoder" -->
 ```sh
-dsd-measure audio-verify --command "mydecoder {input} {output}" -o audio-verify
+audioproof audio-verify --command "mydecoder {input} {output}" -o audio-verify
 ```
 
 The command decodes one FLAC file into a WAV file with integer samples of the same size (8-bit files as 8-bit WAV, 24-bit as 24-bit; 12 and 20-bit samples sit at the top of 2 and 3 bytes, with zero bits below). It runs without a shell and with your rights, so use only commands you trust.

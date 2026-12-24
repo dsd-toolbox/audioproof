@@ -1,5 +1,5 @@
 [package]
-name = "dsd-measure-fuzz"
+name = "audioproof-fuzz"
 version = "0.0.0"
 edition = "2021"
 publish = false
@@ -9,7 +9,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-dsd-measure = { path = "../crates/dsd-measure", default-features = false }
+audioproof = { path = "../crates/audioproof", default-features = false }
 
 # Its own workspace: the fuzz crate needs nightly and sanitizer flags the main workspace does not.
 [workspace]
