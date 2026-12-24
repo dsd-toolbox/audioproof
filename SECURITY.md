@@ -1,6 +1,6 @@
 # Security policy
 
-dsd-measure reads audio files that tools and devices produce and runs commands you give it, so it should be run on data you trust. A suite file's `command` entries run as programs with your privileges: only run suite files you trust.
+dsd-measure reads audio files that tools and devices produce and runs commands you give it, so it should be run on data you trust. A suite file's `command` and `version` entries run as programs with your privileges: only run suite files you trust.
 
 ## Supported versions
 

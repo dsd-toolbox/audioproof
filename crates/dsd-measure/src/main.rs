@@ -12,7 +12,7 @@ use dsd_measure::dsd::Kind;
 use dsd_measure::error::{Error, Result};
 use dsd_measure::{fileanalysis, gate, measure, modcheck, nulltest, pcm, plots, verify};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -172,6 +172,12 @@ fn cli_base() -> Command {
                 .arg(Arg::new("max-delay").long("max-delay").value_parser(clap::value_parser!(f64)).default_value("0.5"))
                 .arg(Arg::new("polarity").long("polarity").value_parser(["auto", "keep"]).default_value("auto"))
                 .arg(Arg::new("gain").long("gain").value_parser(["match", "none"]).default_value("match"))
+                .arg(Arg::new("gate").long("gate").action(ArgAction::SetTrue).help("Judge the result: status 1 when gain, delay, polarity or depth is beyond its limit. The limits are for two builds that should do the same"))
+                .arg(Arg::new("max-gain-db").long("max-gain-db").requires("gate").value_parser(clap::value_parser!(f64)).help("With --gate: largest gain between the two [default: 0.000001]"))
+                .arg(Arg::new("max-offset-us").long("max-offset-us").requires("gate").value_parser(clap::value_parser!(f64)).help("With --gate: largest delay between the two in microseconds [default: 0.001]"))
+                .arg(Arg::new("min-depth-db").long("min-depth-db").requires("gate").value_parser(clap::value_parser!(f64)).help("With --gate: smallest null depth in the audio band [default: 100]"))
+                .arg(Arg::new("max-length-ms").long("max-length-ms").requires("gate").value_parser(clap::value_parser!(f64)).help("With --gate: largest difference in length in milliseconds [default: 0]"))
+                .arg(Arg::new("allow-inverted").long("allow-inverted").requires("gate").action(ArgAction::SetTrue).help("With --gate: inverted polarity passes"))
                 .arg(Arg::new("diff-wav").long("diff-wav"))
                 .arg(Arg::new("diff-gain-db").long("diff-gain-db").value_parser(clap::value_parser!(f64)).default_value("0"))
                 .arg(Arg::new("out").short('o').long("out")),
@@ -195,7 +201,7 @@ fn cli_base() -> Command {
                 .arg(Arg::new("form").long("form").value_parser(["gate", "full"]).default_value("gate"))
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
                 .arg(Arg::new("stimuli").long("stimuli").value_name("DIR").conflicts_with("reference").help("Keep the input files in this folder, and use the ones already there"))
-                .arg(Arg::new("compare").long("compare").num_args(2).value_names(["A.json", "B.json"]).conflicts_with_all(["command", "reference", "stimuli"]).help("Compare the output bits recorded in two results. Status 0: all the same. 1: one differs. 2: not all could be compared"))
+                .arg(Arg::new("compare").long("compare").num_args(2).value_names(["A.json", "B.json"]).conflicts_with_all(["command", "reference", "stimuli", "source", "rates", "form", "in-rate", "out"]).help("Compare the output bits recorded in two results. Status 0: all the same. 1: one differs. 2: not all could be compared"))
                 .arg(Arg::new("out").short('o').long("out").default_value("modcheck")),
         )
         .subcommand(
@@ -222,7 +228,8 @@ fn cli_base() -> Command {
                 .about("Release gate: fail when a new result is worse than an old one beyond repeatability")
                 .arg(Arg::new("old").required(true))
                 .arg(Arg::new("new").required(true))
-                .arg(Arg::new("scale").long("scale").value_parser(clap::value_parser!(f64)).default_value("1"))
+                .arg(Arg::new("scale").long("scale").value_parser(clap::value_parser!(f64)).default_value("1").help("Widen (above 1) or narrow the repeatability of every figure"))
+                .arg(Arg::new("accept").long("accept").action(ArgAction::Append).value_name("FIGURE").help("A figure that may be missing, for example alias_tones.worst_image_db; may be given more than once"))
                 .arg(Arg::new("json").long("json")),
         )
         .subcommand(
@@ -347,32 +354,237 @@ fn source_dsd(name: Option<&str>, klass: DeviceClass) -> Result<Option<u32>> {
     }
 }
 
-/// A `[[device]]` table of a suite file as a decoder for the null test.
-fn suite_decoder(t: &toml::Table) -> Result<Decoder> {
-    let text = |k: &str| t.get(k).and_then(|v| v.as_str());
-    let name = text("name").unwrap_or("device");
-    let gain = t
-        .get("gain_db")
-        .and_then(|v| v.as_float().or(v.as_integer().map(|i| i as f64)))
-        .unwrap_or(0.0);
-    let rate = t.get("out_rate").and_then(|v| v.as_integer());
-    match text("adapter").unwrap_or("reference") {
-        "reference" => Ok(Decoder::reference(
-            Some(name),
-            rate.unwrap_or(352_800) as u32,
-            gain,
-        )),
-        kind => {
-            let cmd = text("command")
-                .or_else(|| preset_command(kind))
-                .ok_or_else(|| Error::Invalid(format!("device {name:?} has no command")))?;
-            let input = if text("input_ext") == Some("dff") {
-                Kind::Dff
-            } else {
-                Kind::Dsf
-            };
-            Decoder::command(name, cmd, input, gain)
+/// Was this option on the command line (and not only its default)?
+fn given(m: &clap::ArgMatches, id: &str) -> bool {
+    m.value_source(id) == Some(clap::parser::ValueSource::CommandLine)
+}
+
+/// The exit status of a run: 1 when a test failed, for example because the converter did not start.
+fn run_status(v: &Value) -> ExitCode {
+    ExitCode::from(v["errors"].as_array().is_some_and(|e| !e.is_empty()) as u8)
+}
+
+/// Options of `measure` and `quick` that would have no effect on this device are refused.
+fn check_device_options(m: &clap::ArgMatches, built_in: bool, klass: DeviceClass) -> Result<()> {
+    let wrong = |id: &str, why: &str| Err(Error::Invalid(format!("--{id} {why}")));
+    if given(m, "out-rate") && !(built_in && klass == DeviceClass::A) {
+        return wrong("out-rate", "is for the built-in class A decoder");
+    }
+    if given(m, "target-rate") && klass != DeviceClass::C {
+        return wrong("target-rate", "is for class C");
+    }
+    if m.try_contains_id("rates").unwrap_or(false) && klass == DeviceClass::C {
+        return wrong("rates", "is for class A and B");
+    }
+    Ok(())
+}
+
+/// A table of a suite file. Every key is read through it, so that no key is left aside without a word: `finish` refuses the
+/// keys nobody asked for, and a value of the wrong kind is an error.
+struct Keys<'a> {
+    what: String,
+    table: &'a toml::Table,
+    asked: BTreeSet<&'static str>,
+}
+
+impl<'a> Keys<'a> {
+    fn new(what: impl Into<String>, table: &'a toml::Table) -> Self {
+        Keys {
+            what: what.into(),
+            table,
+            asked: BTreeSet::new(),
         }
+    }
+    fn get<T>(
+        &mut self,
+        key: &'static str,
+        kind: &str,
+        read: impl Fn(&'a toml::Value) -> Option<T>,
+    ) -> Result<Option<T>> {
+        self.asked.insert(key);
+        self.table
+            .get(key)
+            .map(|v| {
+                read(v).ok_or_else(|| {
+                    Error::Invalid(format!("{}: {key} has to be {kind}, not {v:?}", self.what))
+                })
+            })
+            .transpose()
+    }
+    fn text(&mut self, key: &'static str) -> Result<Option<&'a str>> {
+        self.get(key, "a text", |v| v.as_str())
+    }
+    fn number(&mut self, key: &'static str) -> Result<Option<f64>> {
+        self.get(key, "a number", |v| {
+            v.as_float().or(v.as_integer().map(|i| i as f64))
+        })
+    }
+    fn rate(&mut self, key: &'static str) -> Result<Option<u32>> {
+        self.get(key, "a rate in Hz", as_rate)
+    }
+    /// The key is in the file, but has no effect for the reason given.
+    fn refuse(&self, key: &str, why: &str) -> Result<()> {
+        match self.table.contains_key(key) {
+            true => Err(Error::Invalid(format!("{}: {key} {why}", self.what))),
+            false => Ok(()),
+        }
+    }
+    fn finish(self) -> Result<()> {
+        match self.table.keys().find(|k| !self.asked.contains(k.as_str())) {
+            Some(k) => Err(Error::Invalid(format!(
+                "{}: there is no key {k:?}; the keys are {}",
+                self.what,
+                self.asked.iter().copied().collect::<Vec<_>>().join(", ")
+            ))),
+            None => Ok(()),
+        }
+    }
+}
+
+fn as_rate(v: &toml::Value) -> Option<u32> {
+    v.as_integer()
+        .and_then(|i| u32::try_from(i).ok())
+        .filter(|r| *r > 0)
+}
+
+/// A `[[device]]` of a suite file.
+struct SuiteDevice<'a> {
+    name: &'a str,
+    klass: DeviceClass,
+    command: Option<&'a str>,
+    version: Option<&'a str>,
+    input: Kind,
+    dsd_rate: u32,
+    out_rate: u32,
+    target_rate: u32,
+    gain_db: f64,
+    rates: Vec<u32>,
+    source: Option<u32>,
+}
+
+fn suite_device(t: &toml::Table) -> Result<SuiteDevice<'_>> {
+    let mut k = Keys::new("[[device]]", t);
+    let name = k
+        .text("name")?
+        .ok_or_else(|| Error::Format("[[device]] missing name".into()))?;
+    k.what = format!("device {name:?}");
+    let adapter = k.text("adapter")?;
+    let own = k.text("command")?;
+    let command = match (adapter, own) {
+        (Some("reference"), Some(_)) => {
+            return Err(Error::Invalid(format!(
+                "device {name:?}: adapter = \"reference\" is the built-in one and takes no command"
+            )))
+        }
+        (None | Some("reference"), None) => None,
+        (_, Some(c)) => Some(c),
+        (Some("cli"), None) => Some(preset_command(name).ok_or_else(|| {
+            Error::Invalid(format!(
+                "device {name:?}: adapter = \"cli\" needs a command"
+            ))
+        })?),
+        (Some(other), None) => Some(preset_command(other).ok_or_else(|| {
+            Error::Invalid(format!(
+                "device {name:?}: unknown adapter {other:?}: use reference, cli or a known tool"
+            ))
+        })?),
+    };
+    let klass = match k.text("class")?.unwrap_or("A") {
+        "A" => DeviceClass::A,
+        "B" => DeviceClass::B,
+        "C" => DeviceClass::C,
+        other => return Err(Error::Invalid(format!("unknown device class {other:?}"))),
+    };
+    let input = match k.text("input_ext")? {
+        None | Some("dsf") => Kind::Dsf,
+        Some("dff") => Kind::Dff,
+        Some(other) => {
+            return Err(Error::Invalid(format!(
+                "device {name:?}: input_ext is dsf or dff, not {other:?}"
+            )))
+        }
+    };
+    let d = SuiteDevice {
+        name,
+        klass,
+        command,
+        version: k.text("version")?,
+        input,
+        dsd_rate: k.rate("dsd_rate")?.unwrap_or(2_822_400),
+        out_rate: k.rate("out_rate")?.unwrap_or(352_800),
+        target_rate: k.rate("target_rate")?.unwrap_or(11_289_600),
+        gain_db: k.number("gain_db")?.unwrap_or(0.0),
+        rates: k
+            .get("rates", "a list of rates in Hz", |v| {
+                v.as_array()?.iter().map(as_rate).collect()
+            })?
+            .unwrap_or_default(),
+        source: source_dsd(k.text("source")?, klass)?,
+    };
+    if command.is_some() {
+        k.refuse("out_rate", "is for the built-in class A decoder")?;
+    } else {
+        k.refuse("gain_db", "is for a converter with a command")?;
+        k.refuse("version", "is for a converter with a command")?;
+        k.refuse("source", "is for a converter with a command")?;
+    }
+    if klass != DeviceClass::A {
+        k.refuse("out_rate", "is for the built-in class A decoder")?;
+    }
+    if klass != DeviceClass::A || command.is_none() {
+        k.refuse("input_ext", "is for a class A converter with a command")?;
+    }
+    if klass == DeviceClass::C {
+        k.refuse("rates", "is for class A and B")?;
+    } else {
+        k.refuse("target_rate", "is for class C")?;
+    }
+    k.finish()?;
+    Ok(d)
+}
+
+/// A suite file: its settings and its devices, every key checked before anything is measured.
+struct Suite<'a> {
+    name: Option<&'a str>,
+    profile: Option<&'a str>,
+    out: Option<&'a str>,
+    in_rate: u32,
+    devices: Vec<SuiteDevice<'a>>,
+}
+
+fn read_suite(doc: &toml::Table) -> Result<Suite<'_>> {
+    let mut top = Keys::new("suite file", doc);
+    let settings = top.get("suite", "a [suite] table", |v| v.as_table())?;
+    let tables: Vec<&toml::Table> = top
+        .get("device", "a list of [[device]] tables", |v| {
+            v.as_array()?.iter().map(|d| d.as_table()).collect()
+        })?
+        .ok_or_else(|| Error::Format("suite has no [[device]] tables".into()))?;
+    top.finish()?;
+    let (mut name, mut profile, mut out, mut in_rate) = (None, None, None, None);
+    if let Some(t) = settings {
+        let mut k = Keys::new("[suite]", t);
+        (name, profile) = (k.text("name")?, k.text("profile")?);
+        (out, in_rate) = (k.text("out")?, k.rate("in_rate")?);
+        k.finish()?;
+    }
+    Ok(Suite {
+        name,
+        profile,
+        out,
+        in_rate: in_rate.unwrap_or(88_200),
+        devices: tables
+            .into_iter()
+            .map(suite_device)
+            .collect::<Result<_>>()?,
+    })
+}
+
+/// A device of a suite file as a decoder for the null test.
+fn suite_decoder(d: &SuiteDevice) -> Result<Decoder> {
+    match d.command {
+        None => Ok(Decoder::reference(Some(d.name), d.out_rate, d.gain_db)),
+        Some(cmd) => Decoder::command(d.name, cmd, d.input, d.gain_db),
     }
 }
 
@@ -388,16 +600,16 @@ fn cmd_null_dsd(
             .map_err(|e| Error::Format(format!("{p}: {e}")))?,
         None => toml::Table::new(),
     };
-    let tables: Vec<&toml::Table> = doc
-        .get("device")
-        .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|d| d.as_table()).collect())
-        .unwrap_or_default();
+    let suite = match doc.is_empty() {
+        true => None,
+        false => Some(read_suite(&doc)?),
+    };
     let mut decoders = vec![];
     for n in names {
-        let named = tables
+        let named = suite
             .iter()
-            .find(|t| t.get("name").and_then(|v| v.as_str()) == Some(n.as_str()));
+            .flat_map(|s| &s.devices)
+            .find(|d| d.name == n.as_str());
         decoders.push(match named {
             Some(t) => suite_decoder(t)?,
             None => Decoder::parse(n)?,
@@ -426,7 +638,24 @@ fn cmd_null_dsd(
             p["verdict"]["headline"].as_str().unwrap_or("")
         );
     }
-    Ok(ExitCode::SUCCESS)
+    let pairs = res["pairs"].as_array().unwrap();
+    Ok(null_status(
+        pairs
+            .iter()
+            .map(|p| (p["b"].as_str().unwrap_or(""), &p["result"])),
+    ))
+}
+
+/// With `--gate`: name every limit that is exceeded, and end with status 1 when there is one.
+fn null_status<'a>(results: impl Iterator<Item = (&'a str, &'a Value)>) -> ExitCode {
+    let mut bad = false;
+    for (name, r) in results {
+        for e in r["limits"]["exceeded"].as_array().into_iter().flatten() {
+            eprintln!("FAIL {name}: {}", e.as_str().unwrap_or(""));
+            bad = true;
+        }
+    }
+    ExitCode::from(bad as u8)
 }
 
 #[allow(clippy::too_many_arguments)] // one argument per CLI option
@@ -440,6 +669,7 @@ fn build_device(
     extra_rates: Vec<u32>,
     cmd_override: Option<&str>,
     source_dsd: Option<u32>,
+    input: Kind,
 ) -> Result<Box<dyn Device>> {
     if spec == "reference" && cmd_override.is_none() {
         let dev = match klass {
@@ -454,13 +684,19 @@ fn build_device(
         .unwrap_or(spec)
         .to_string();
     Ok(match klass {
-        DeviceClass::A => Box::new(CliDeviceA::new(spec, command, rate, gain_db)),
+        DeviceClass::A => {
+            let mut dev = CliDeviceA::new(spec, command, rate, gain_db);
+            dev.rates = extra_rates;
+            dev.input_kind = input;
+            Box::new(dev)
+        }
         DeviceClass::B => Box::new(CliDevice {
             name: spec.into(),
             command,
             dsd_rate: rate,
             gain_db,
             source_dsd,
+            rates: extra_rates,
         }),
         DeviceClass::C => Box::new(CliDeviceC::new(spec, command, rate, target_rate, gain_db)),
     })
@@ -507,6 +743,33 @@ fn cmd_dr(path: &Path) -> Result<Value> {
     Ok(r)
 }
 
+/// The first line a device's `version` command prints; it goes into the results.
+fn device_version(command: &str) -> Result<String> {
+    let words = dsd_measure::device::split_command(command)?;
+    let (prog, args) = words
+        .split_first()
+        .ok_or_else(|| Error::Invalid("version is an empty command".into()))?;
+    let o = std::process::Command::new(prog)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| Error::Invalid(format!("version command {prog:?}: {e}")))?;
+    if !o.status.success() {
+        return Err(Error::Invalid(format!(
+            "version command {command:?} ended with {}",
+            o.status
+        )));
+    }
+    let text = [o.stdout, o.stderr].concat();
+    let text = String::from_utf8_lossy(&text);
+    match text.lines().map(str::trim).find(|l| !l.is_empty()) {
+        Some(l) => Ok(l.to_string()),
+        None => Err(Error::Invalid(format!(
+            "version command {command:?} printed nothing"
+        ))),
+    }
+}
+
 /// The folder name for a device name: every character but letters, digits, `-` and `_` becomes `-`, so that
 /// the result stays in the output folder. The same rule as `safe_name` in the Python tool (`plan.py`).
 fn safe_name(name: &str) -> String {
@@ -522,12 +785,9 @@ fn safe_name(name: &str) -> String {
 }
 
 /// Two names that become one folder would overwrite each other's results: refused before anything is measured.
-fn check_folder_names(devices: &[toml::Value]) -> Result<()> {
+fn check_folder_names<'a>(names: impl Iterator<Item = &'a str>) -> Result<()> {
     let mut seen: BTreeMap<String, &str> = BTreeMap::new();
-    for name in devices
-        .iter()
-        .filter_map(|d| d.get("name").and_then(|v| v.as_str()))
-    {
+    for name in names {
         let folder = safe_name(name);
         // Windows and macOS take `DAC` and `dac` for one folder
         let key = folder.to_lowercase();
@@ -552,84 +812,47 @@ fn cmd_run(
     let text = std::fs::read_to_string(suite_path)?;
     let doc: toml::Table = toml::from_str(&text)
         .map_err(|e| Error::Format(format!("{}: {e}", suite_path.display())))?;
-    let suite = doc.get("suite").and_then(|v| v.as_table());
+    let suite = read_suite(&doc)?;
     let profile = prof_override
         .map(String::as_str)
-        .or_else(|| {
-            suite
-                .and_then(|s| s.get("profile"))
-                .and_then(|v| v.as_str())
-        })
+        .or(suite.profile)
         .unwrap_or("quick");
     let out_dir = PathBuf::from(
         out_override
             .map(String::as_str)
-            .or_else(|| suite.and_then(|s| s.get("out")).and_then(|v| v.as_str()))
+            .or(suite.out)
             .unwrap_or("report"),
     );
-    let in_rate = suite
-        .and_then(|s| s.get("in_rate"))
-        .and_then(|v| v.as_integer())
-        .unwrap_or(88200) as u32;
-    let devices = doc
-        .get("device")
-        .and_then(|v| v.as_array())
-        .ok_or_else(|| Error::Format("suite has no [[device]] tables".into()))?;
-    check_folder_names(devices)?;
+    check_folder_names(suite.devices.iter().map(|d| d.name))?;
+    // all of them before the first measurement, so that a typing error in the last one does not cost the others
+    let versions = suite
+        .devices
+        .iter()
+        .map(|d| d.version.map(device_version).transpose())
+        .collect::<Result<Vec<_>>>()?;
     std::fs::create_dir_all(&out_dir)?;
     let ctl = progress_flag();
     let mut had_error = false;
-    for d in devices {
-        let t = d
-            .as_table()
-            .ok_or_else(|| Error::Format("invalid [[device]] entry".into()))?;
-        let name = t
-            .get("name")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| Error::Format("[[device]] missing name".into()))?;
-        let adapter = t
-            .get("adapter")
-            .and_then(|v| v.as_str())
-            .unwrap_or("reference");
-        let cmd = t.get("command").and_then(|v| v.as_str());
-        let klass = match t.get("class").and_then(|v| v.as_str()).unwrap_or("A") {
-            "A" => DeviceClass::A,
-            "B" => DeviceClass::B,
-            "C" => DeviceClass::C,
-            other => return Err(Error::Invalid(format!("unknown device class {other:?}"))),
-        };
-        let dsd_rate = t
-            .get("dsd_rate")
-            .and_then(|v| v.as_integer())
-            .unwrap_or(2_822_400) as u32;
-        let out_rate = t
-            .get("out_rate")
-            .and_then(|v| v.as_integer())
-            .unwrap_or(352_800) as u32;
-        let target_rate = t
-            .get("target_rate")
-            .and_then(|v| v.as_integer())
-            .unwrap_or(11_289_600) as u32;
-        let gain_db = t.get("gain_db").and_then(|v| v.as_float()).unwrap_or(0.0);
-        let extra_rates: Vec<u32> = t
-            .get("rates")
-            .and_then(|v| v.as_array())
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|x| x.as_integer().map(|n| n as u32))
-                    .collect()
-            })
-            .unwrap_or_default();
+    if let (Some(name), false) = (suite.name, JSON_PROGRESS.load(Ordering::Relaxed)) {
+        eprintln!("suite {name}");
+    }
+    for (d, version) in suite.devices.iter().zip(versions) {
+        let (name, klass) = (d.name, d.klass);
         let dev = build_device(
-            if adapter == "cli" { name } else { adapter },
+            if d.command.is_some() {
+                name
+            } else {
+                "reference"
+            },
             klass,
-            dsd_rate,
-            out_rate,
-            target_rate,
-            gain_db,
-            extra_rates,
-            cmd,
-            source_dsd(t.get("source").and_then(|v| v.as_str()), klass)?,
+            d.dsd_rate,
+            d.out_rate,
+            d.target_rate,
+            d.gain_db,
+            d.rates.clone(),
+            d.command,
+            d.source,
+            d.input,
         )?;
         if !JSON_PROGRESS.load(Ordering::Relaxed) {
             eprintln!(
@@ -637,10 +860,10 @@ fn cmd_run(
                 klass.as_str()
             );
         }
-        let res = measure::measure_device_jobs(
+        let mut res = measure::measure_device_jobs(
             dev.as_ref(),
             profile,
-            in_rate,
+            suite.in_rate,
             only.as_deref(),
             jobs,
             &ctl,
@@ -648,6 +871,9 @@ fn cmd_run(
         end_progress();
         if res["errors"].as_array().is_some_and(|e| !e.is_empty()) {
             had_error = true;
+        }
+        if let Some(v) = version {
+            res["device_version"] = json!(v);
         }
         let dev_dir = out_dir.join(safe_name(name));
         std::fs::create_dir_all(&dev_dir)?;
@@ -822,7 +1048,9 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 extra,
                 None,
                 source_dsd(s.get_one::<String>("source").map(String::as_str), klass)?,
+                Kind::Dsf,
             )?;
+            check_device_options(s, spec == "reference", klass)?;
             let ctl = progress_flag();
             let v = measure::measure_device_jobs(
                 dev.as_ref(),
@@ -838,7 +1066,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 let written = plots::render_all(&v, Path::new(dir))?;
                 eprintln!("wrote {} plot(s) to {dir}", written.len());
             }
-            Ok(ExitCode::SUCCESS)
+            Ok(run_status(&v))
         }
         Some(("quick", s)) => {
             let conv = s.get_one::<String>("converter").unwrap();
@@ -864,7 +1092,9 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 vec![],
                 cmd,
                 source_dsd(s.get_one::<String>("source").map(String::as_str), klass)?,
+                Kind::Dsf,
             )?;
+            check_device_options(s, conv == "reference" && cmd.is_none(), klass)?;
             let ctl = progress_flag();
             let v =
                 measure::measure_device_jobs(dev.as_ref(), profile, in_rate, None, jobs(s), &ctl)?;
@@ -874,11 +1104,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             std::fs::write(&res_path, serde_json::to_string_pretty(&v).unwrap() + "\n")?;
             let written = plots::render_all(&v, &out_dir.join("plots"))?;
             println!("wrote {} ({} plot(s))", res_path.display(), written.len());
-            Ok(if v["errors"].as_array().is_some_and(|e| !e.is_empty()) {
-                ExitCode::from(1)
-            } else {
-                ExitCode::SUCCESS
-            })
+            Ok(run_status(&v))
         }
         Some(("run", s)) => cmd_run(
             Path::new(s.get_one::<String>("suite").unwrap()),
@@ -888,7 +1114,17 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             jobs(s),
         ),
         Some(("null", s)) => {
+            let strict = nulltest::NullLimits::default();
+            let limit = |id: &str, d: f64| s.get_one::<f64>(id).copied().unwrap_or(d);
+            let limits = s.get_flag("gate").then(|| nulltest::NullLimits {
+                gain_db: limit("max-gain-db", strict.gain_db),
+                delay_us: limit("max-offset-us", strict.delay_us),
+                depth_db: limit("min-depth-db", strict.depth_db),
+                length_ms: limit("max-length-ms", strict.length_ms),
+                inverted: s.get_flag("allow-inverted"),
+            });
             let opts = nulltest::NullOptions {
+                limits,
                 trim_start: *s.get_one::<f64>("trim-start").unwrap(),
                 trim_end: *s.get_one::<f64>("trim-end").unwrap(),
                 start: *s.get_one::<f64>("start").unwrap(),
@@ -918,7 +1154,13 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 if let Err(e) = existing_path(src) {
                     return usage(e);
                 }
+                if given(s, "diff-wav") || given(s, "diff-gain-db") {
+                    return usage("--diff-wav is for two WAV or AIFF files".into());
+                }
                 return cmd_null_dsd(s, Path::new(src), &items, &opts);
+            }
+            if given(s, "suite") {
+                return usage("--suite names decoders for a DSF or DFF file".into());
             }
             let [a, b] = items[..] else {
                 return usage(
@@ -940,7 +1182,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 &[("A", &fa, 0.0), ("B", &fb, g_b)],
             );
             write_json(&res, s.get_one::<String>("out"))?;
-            Ok(ExitCode::SUCCESS)
+            Ok(null_status([("B against A", &res)].into_iter()))
         }
         Some(("signals", s)) => {
             let klass = match s.get_one::<String>("class").unwrap().as_str() {
@@ -1085,8 +1327,12 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             let old_p = Path::new(s.get_one::<String>("old").unwrap());
             let new_p = Path::new(s.get_one::<String>("new").unwrap());
             let scale = *s.get_one::<f64>("scale").unwrap();
-            let mo = gate::load_metrics(old_p)?;
-            let mn = gate::load_metrics(new_p)?;
+            let mo = gate::load_result(old_p)?;
+            let mn = gate::load_result(new_p)?;
+            let accept: Vec<String> = s
+                .get_many::<String>("accept")
+                .map(|v| v.cloned().collect())
+                .unwrap_or_default();
             let bad = gate::check_same_conditions(&mo, &mn);
             if !bad.is_empty() {
                 return Err(Error::Invalid(format!(
@@ -1094,7 +1340,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                     bad.join("; ")
                 )));
             }
-            let rows = gate::compare(&mo, &mn, scale);
+            let rows = gate::compare(&mo, &mn, scale, &accept)?;
             let old_name = old_p.file_name().and_then(|x| x.to_str()).unwrap_or("old");
             let new_name = new_p.file_name().and_then(|x| x.to_str()).unwrap_or("new");
             println!("{}", gate::format_table(&rows, old_name, new_name));

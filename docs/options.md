@@ -39,7 +39,17 @@ Every decoder gets the same file, and each is compared with the first. With only
 - `NAME=COMMAND` with `{input}` and `{output}`. In front of the command, `dsd:` says that it writes DSD, `pcm44100:` (any rate) gives it PCM decoded from the file, and `dff:` gives it a DSDIFF file.
 - The name of a `[[device]]` in the file given with `--suite`.
 
+The comparison finds the delay, gain and polarity between two outputs and takes them away before it looks at the rest. They are in the result (`delay_us`, `gain_db`, `polarity_inverted`) and do not lower the null depth. For a check between two builds use `--gate`: it ends with status 1 when the gain is above 0.000001 dB, the delay above 0.001 microseconds, the polarity inverted, the null depth below 100 dB, the lengths different, or the alignment cannot be trusted. `--max-gain-db`, `--max-offset-us`, `--allow-inverted`, `--min-depth-db` and `--max-length-ms` change these limits. Only the shorter length is compared, and the result has both (`lengths`). With `--gain none` the gain is not looked for: a difference in level then shows in the null depth, and `--max-gain-db` has nothing to check.
+
 All outputs are held in memory: about 1.7 GB for five minutes of stereo at 352.8 kHz per decoder.
+
+## The gate
+
+`dsd-measure gate OLD NEW` compares two results and ends with status 1 when a figure of the new one is worse than its repeatability allows.
+
+**Nothing measured is never a pass.** The gate fails when a figure is missing in the old result, the new one or both. There are two exceptions: a figure that cannot exist for the device (only a class A device has alias images, and only below 352.8 kHz), and a figure you name with `--accept`, for example `--accept alias_tones.worst_image_db`. A test that failed, such as a converter that did not start or a silent output, is no result to compare: the gate refuses it.
+
+Both results have to come from the same conditions: analysis version, device class, DSD rate, output rate, profile, tests, rate and source of the test signals. They are in `results.json` under `run` and `metrics`. `--scale 2` doubles what every figure may move.
 
 ## The suite file
 
@@ -61,6 +71,23 @@ name = "reference decoder"
 adapter = "reference"
 class = "A"
 ```
+
+| Key of `[[device]]` | For | Meaning |
+|---|---|---|
+| `name` | every device | its name and folder |
+| `adapter` | every device | `reference` (the built-in one), `cli` (a command), or a known tool: `ffmpeg`, `dsd2pcm`, `sox-dsd` |
+| `command` | not `reference` | the program with `{input}` and `{output}`, and `{rate}` for class B |
+| `class` | every device | `A` (default), `B` or `C` |
+| `dsd_rate` | every device | DSD rate in Hz, 2822400 by default |
+| `rates` | class A and B | more DSD rates for the rate table; a class B command needs `{rate}` |
+| `out_rate` | built-in class A | PCM rate it writes, 352800 by default |
+| `target_rate` | class C | DSD rate it writes, 11289600 by default |
+| `gain_db` | a command | gain in dB added to what the converter writes, to make up for a level it takes away |
+| `source` | class B command | `dsd64` instead of `pcm` |
+| `input_ext` | class A command | `dff` instead of `dsf` |
+| `version` | a command | a command that prints the converter's version; its first line goes into the result |
+
+`[suite]` takes `name`, `profile`, `out` and `in_rate`. Any other key, a value of the wrong kind, or a key that does nothing for the device is refused before anything is measured.
 
 A converter that takes DSD and writes DSD can be measured as class B with `source = "dsd64"`: `{input}` is then a DSD64 file made by the reference modulator, so its figures include that first stage. To measure it alone, use class C.
 

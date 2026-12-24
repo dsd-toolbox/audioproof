@@ -50,6 +50,8 @@ What follows from it:
 - The spread belongs to the device and the figure. Other filters and other figures need their own; it is measured only for these two.
 - Class B devices are fed PCM, so our modulator adds no chance part to them. A device with a modulator of its own has its own.
 
+**The wide-band THD can jump.** `thd_wide_vs_frequency` counts a harmonic above the audio band only when it stands 10 dB above the noise beside it. At DSD64 the 5th harmonic of a 5, 10 or 15 kHz tone is close to that line. In 24 runs of the built-in modulator whose inputs differ by 1 part in 10^12, the figure for 10 kHz was -91.4 to -90.0 dB 23 times and -60.4 dB once. The harmonic was there every time, 5 to 11 dB above the noise. Use `thd_wide_vs_frequency_bound` to compare devices: it counts every harmonic together with the noise in its place, and does not jump.
+
 Not traced yet: the results stored for dsd2pcm 0.2.0 with version 0.1.2 have a DR(A) 0.1 dB above the highest of the 24 values for the first filter. Its THD and SINAD lie inside.
 
 ## Null test passbands

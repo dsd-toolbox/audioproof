@@ -32,8 +32,8 @@ dsd-measure modcheck --command "MODULATOR {input} {output} --rate {rate}" --rate
 | Status | Meaning |
 |---|---|
 | 0 | Every judged rate meets every limit |
-| 1 | A limit is missed, a signal could not be measured (also when the command cannot be started), or no rate of DSD512 or above was measured |
-| 2 | A bad option. With `--compare`, see [the same bits on two machines](#the-same-bits-on-two-machines) |
+| 1 | A limit is missed, a signal could not be measured (also when the command cannot be started), or no rate of DSD512 or above was measured. Also an unknown rate, a call without `--command`, `--reference` or `--compare`, and a refused file in the `--stimuli` folder |
+| 2 | Any other bad option. With `--compare`, see [the same bits on two machines](#the-same-bits-on-two-machines) |
 
 | Option | Meaning |
 |---|---|
@@ -252,7 +252,7 @@ dsd-measure modcheck --compare x86/modcheck.json arm/modcheck.json
 
 Both results must come from a version that has `--compare`: older ones do not say what the input was.
 
-The first run writes the input files into `stimuli/`; carry that folder to the second machine and give it to the same command there, with `-o arm`. A kept WAV file that is not the signal of the run is refused; of a kept DSD64 file only the size is checked.
+The first run writes the input files into `stimuli/`; carry that folder to the second machine and give it to the same command there, with `-o arm`. A kept WAV file that is not the signal of the run is refused; of a kept DSD64 file only the size and the format (rate, channels, length) are checked. A command that changes its input file is an error.
 
 What is compared is the SHA-256 of the bits of both channels, not of the file, so a header field cannot hide or cause a difference. The exit status of `--compare`:
 
@@ -260,7 +260,7 @@ What is compared is the SHA-256 of the bits of both channels, not of the file, s
 |---|---|
 | 0 | Every output is bit for bit the same |
 | 1 | At least one output differs for the same input |
-| 2 | No difference found, but not everything could be compared: the inputs differ, or a signal or rate is in one result only. Also a file that is not a result |
+| 2 | No difference found, but not everything could be compared: the inputs differ, a signal has no output in one or both results (the converter failed), or a signal or rate is in one result only. Also a file that is not a result, or an option that has no effect with `--compare` |
 
 Every signal that is not the same is named in a line of its own.
 

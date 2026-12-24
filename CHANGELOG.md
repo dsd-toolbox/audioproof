@@ -13,7 +13,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 ### Removed
 
 - **The Python version is gone from the main branch.** dsd-measure is now the Rust library and command line tool in `crates/`. The Python source stays in the history: the tag v0.1.4 has the last release, commit `9bf11baa8789` the last state. It is no longer maintained, and there will be no 0.1.5.
-- With it went what the Rust version does not have yet: report pages and conclusions, FLAC, and the `modcheck` options `--output-ext`, `--floor`, `--timeout` and `--keep`, and the commands `limits`, `stimuli`, `check`, `compare`, `init`, `schema` and `cache`.
+- With it went what the Rust version does not have yet: report pages and conclusions, FLAC, the `modcheck` options `--output-ext`, `--floor`, `--timeout` and `--keep`, and the commands `limits`, `stimuli`, `check`, `compare`, `init`, `schema` and `cache`.
 - Dropped as well: the browser interface (`dsd-measure ui`), the setup programs for Windows and macOS, the prebuilt wheels, the GitHub Action `gate` on the main branch, and the example reports. A workflow that pins the action to a release tag keeps working.
 
 ### Added
@@ -27,10 +27,20 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Fixed
 
+- **Class C, built-in converter:** it cut every sample at the peak level music may have, and with it DSD64's own ultrasonic noise. Its SINAD at 0 dB SACD read 61 dB instead of 147 dB, and a quiet signal could get a click. The stored results of the Python version have the same fault. `rate_null`, which compares a converter with this one, was limited by it as well.
+- `measure` ends with status 1 when a test failed, for example because the converter did not start. It ended with 0.
+- A suite file is read strictly: an unknown key, a value of the wrong kind or a key without an effect on that device is refused with a sentence. They were ignored, and `gain_db = 3` counted as 0 because it is a whole number. The same goes for options of `measure`, `quick` and `null` that do nothing for the device at hand. `gain_db` of a built-in device is refused as well; `null --suite` used it, `run` never did.
 - The device delay is found in the audio band. For a modulator at DSD64 whose shaped noise is louder than the test impulse, it was read from the noise: 0.8 s for one converter whose true delay is under a tenth of a millisecond. The impulse, step, overload and polarity figures of such a device were wrong, also in the Python versions; at DSD128 and DSD256 none is known.
+- For a converter started as a command, `rates` had no effect. Its command now gets each rate as `{rate}`; without `{rate}`, or when it writes another rate, the rate table is an error with the reason.
+- **`null` at 44.1 and 48 kHz** left out about 17.96 to 20 kHz: a fault there did not lower the null depth. The audio band is complete now.
+- **`null` called two outputs identical that differ in level or polarity**, because it takes both away before it compares. `identical` now means the same level and polarity as well, and a gain from 0.0005 dB on is named (it was 0.095 dB). New: `null --gate` ends with status 1 when gain, delay, polarity or null depth is beyond its limit.
+- **A silent output** read as a dynamic range of 2991 dB. Without the -60 dB tone in the output the dynamic range is not measured, the test counts as failed, and the run ends with status 1. `modcheck` no longer passes a figure without a value, except a search for tones that found none.
+- **`gate` passed what was not measured.** A figure that is missing in one result or in both now fails it, unless it cannot exist for the device or is named with `--accept`. A scale that is no number above 0 is refused (`--scale nan` turned the gate off). It compares only results with the same profile, tests, test signal rate, DSD source and output rate, and without failed tests. `results.json` records these in `run`, so results of older versions cannot be compared.
+- The alias rejection of the built-in decoder itself (`reference_floor.decoder_alone.alias_rejection_db`) was 8 to 13 dB too good, also in the Python versions: it is -175.6 dB at DSD64, not -187.7. The alias figures of the devices measured (`alias_tones`) were right.
 - A delay outside the test signal gives "not run" with the reason; the polarity test ended in a crash.
 - The stability test marks each level stable or not (`is_stable`). A loop that clipping keeps bounded but broken has no run of 28 equal bits; it is now caught by its THD+N.
 - The ultrasonic noise has the density at 50, 100 and 200 kHz itself (`density_narrow_dbfs_hz`). `density_dbfs_hz` is the mean of the third octave around it, 5.6 dB higher at 50 kHz in DSD64.
+- `version` of a `[[device]]` is a command; the first line it prints goes into the result as `device_version`.
 - `--only` refuses a test name that does not exist and lists the names. Such a name was ignored: a run could measure nothing and still end with status 0.
 - `modcheck` finds the test impulse, and reads its sign, in the audio band as well. The response rows of a modulator at DSD64 were "not measured", or could show the sign of a noise peak.
 - The rate table of a class B device in the Rust version (`--rates`, suite key `rates`) measured every row at the device's main rate: the DSD128 and DSD256 rows held DSD64 figures. No release had this fault.

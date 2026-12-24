@@ -66,6 +66,92 @@ fn compare_counts_only_what_had_the_same_input() {
     assert!(compare(&a, &json!({"pass": true})).is_err());
 }
 
+/// A converter that fails the same way on both machines gave nothing to compare.
+#[test]
+fn a_signal_without_an_output_is_never_the_same() {
+    let good = json!({"x": {"input": "1", "output": "a"}, "y": {"input": "2", "output": "b"}});
+    let failed = json!({"x": {"input": "1", "output": null}, "y": {"input": "2", "output": null}});
+    let one = json!({"x": {"input": "1", "output": "a"}, "y": {"input": "2", "output": null}});
+    let two_rates = |h: &Value| {
+        json!({"rates": [{"rate": 22_579_200, "hashes": good}, {"rate": 45_158_400, "hashes": h}]})
+    };
+    for (a, b, counts, note) in [
+        (
+            two_rates(&failed),
+            two_rates(&failed),
+            (2, 0, 2),
+            "DSD1024 x: not compared, no output in either result",
+        ),
+        (
+            two_rates(&one),
+            two_rates(&one),
+            (3, 0, 1),
+            "DSD1024 y: not compared, no output in either result",
+        ),
+        (
+            two_rates(&good),
+            two_rates(&one),
+            (3, 0, 1),
+            "DSD1024 y: not compared, no output in one result",
+        ),
+    ] {
+        let c = compare(&a, &b).unwrap();
+        assert_eq!((c.same, c.different, c.not_compared), counts, "{b}");
+        assert_eq!(c.verdict(), None, "{b}");
+        assert!(c.notes.iter().any(|n| n == note), "{:?}", c.notes);
+    }
+    // an entry without the word "output" is not a result
+    let bad = result(22_579_200, json!({"x": {"input": "1"}}));
+    assert!(compare(&bad, &bad).is_err());
+}
+
+/// A command that fails leaves every signal in the result, and two such results are not "all the same".
+#[cfg(unix)]
+#[test]
+fn two_failed_runs_do_not_compare_as_identical() {
+    let tmp = tempfile::tempdir().unwrap();
+    let out = tmp.path().join("out");
+    let (code, text) = modcheck(&[
+        "--command",
+        "false",
+        "--rates",
+        "64",
+        "-o",
+        out.to_str().unwrap(),
+    ]);
+    assert_eq!(code, Some(1), "{text}");
+    let r = out.join("modcheck.json");
+    let r = r.to_str().unwrap();
+    let (code, text) = modcheck(&["--compare", r, r]);
+    assert_eq!(code, Some(2), "{text}");
+    assert!(
+        text.contains("0 outputs identical, 0 different, 10 not compared"),
+        "{text}"
+    );
+}
+
+/// The recorded input hash must be that of the file the command was given at every rate.
+#[cfg(unix)]
+#[test]
+fn a_command_that_changes_its_input_is_an_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let out = tmp.path().join("out");
+    let (code, text) = modcheck(&[
+        "--command",
+        "cp /dev/null {input}",
+        "--rates",
+        "64",
+        "-o",
+        out.to_str().unwrap(),
+    ]);
+    assert_eq!(code, Some(1), "{text}");
+    let text = std::fs::read_to_string(out.join("modcheck.json")).unwrap();
+    assert!(
+        text.contains("the command changed its input file"),
+        "{text}"
+    );
+}
+
 /// The two-machine check of docs/high-rates.md. The command is a copy: with a DSD64 source it gives a DSD64 file back.
 #[cfg(unix)]
 #[test]
@@ -112,6 +198,41 @@ fn two_runs_with_the_same_input_files_compare_as_identical() {
     let (code, text) = modcheck(&["--compare", &a, &b]);
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("DSD64 tone_0: DIFFERENT bits"), "{text}");
+}
+
+/// Of a kept DSD64 file the format is checked, not only the size.
+#[cfg(unix)]
+#[test]
+fn a_kept_dsd64_file_with_another_header_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = |n: &str| tmp.path().join(n).to_string_lossy().into_owned();
+    let (stim, out) = (path("stimuli"), path("out"));
+    let run = || {
+        modcheck(&[
+            "--command",
+            "false",
+            "--source",
+            "dsd64",
+            "--rates",
+            "64",
+            "--stimuli",
+            &stim,
+            "-o",
+            &out,
+        ])
+    };
+    let refusal = "is not the input this run needs";
+    let (_, text) = run();
+    assert!(!text.contains(refusal), "{text}");
+    let file = Path::new(&stim).join("tone_0-88200-dsd64.dsf");
+    let mut bytes = std::fs::read(&file).unwrap();
+    // the sample rate in the fmt chunk of a DSF file: DSD128 instead of DSD64
+    assert_eq!(bytes[56..60], 2_822_400u32.to_le_bytes());
+    bytes[56..60].copy_from_slice(&5_644_800u32.to_le_bytes());
+    std::fs::write(&file, bytes).unwrap();
+    let (code, text) = run();
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains(refusal), "{text}");
 }
 
 /// A kept file that is not the signal of this run is refused, not measured.
