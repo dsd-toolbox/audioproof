@@ -50,7 +50,7 @@ The tool makes its own test signals, feeds them to the converter and analyses wh
 
 It measures THD+N, SINAD, dynamic range, noise, intermodulation, frequency response, impulse and step response, aliases, crosstalk, stability and overload recovery at DSD64, DSD128 and DSD256. `modcheck` judges modulators at DSD512 and DSD1024 against fixed limits. `gate` compares two results and fails when the new one is worse. [Command line options](docs/options.md) lists every command.
 
-**How it is proven.** On the quick profile at DSD64, every figure for the built-in reference devices of class A, B and C is compared with eight recorded runs of the Python version. The full profile, and the other rates and output formats, are not compared yet. Results below the chain's own floor say more about the tool than about the device; [methodology limits](docs/methodology-limits.md) says what the figures can and cannot show.
+**How it is proven.** On the quick profile at DSD64, every figure for the built-in reference devices of class A, B and C is compared with eight recorded runs of the Python version. The full profile of class A and B, with the rate table at DSD128 and DSD256, is compared nightly with the published run of version 0.1.4. The full profile of class C, and the other output formats, are not compared yet. Results below the chain's own floor say more about the tool than about the device; [methodology limits](docs/methodology-limits.md) says what the figures can and cannot show.
 
 **Missing compared with the Python version:** report pages and conclusions, FLAC, a null test that decodes a DSD file by itself, and the commands `signals`, `limits`, `stimuli`, `check`, `compare` and `audio-verify`.
 
