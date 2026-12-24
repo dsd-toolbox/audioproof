@@ -55,7 +55,7 @@ runs:
         log=$(mktemp)
         status=0
         "$GITHUB_ACTION_PATH/../../../target/release/dsd-measure" audio-verify --command="$CMD" ${CORPUS:+"--corpus=$CORPUS"} \
-          --fuzz="$FUZZ" --seed="$SEED" --timeout="$TIMEOUT" --out="$OUT" > "$log" 2>&1 || status=$?
+          --fuzz="$FUZZ" --seed="$SEED" --timeout="$TIMEOUT" --out="$OUT" 2>&1 | tr '\r' '\n' > "$log" || status=${PIPESTATUS[0]}
         case "$status" in
           0) result=pass title="audio-verify: pass" ;;
           1) result=fail title="audio-verify: FAIL" ;;
@@ -71,7 +71,7 @@ runs:
           echo "### $title"
           echo
           echo '```text'
-          { grep -Ev '^ *[0-9.]+ %' "$log" || true; } | tail -n 40 | tr '`' "'"   # without the progress lines
+          { grep -Ev '^ *[0-9.]+ %|^$' "$log" || true; } | tail -n 40 | tr '`' "'"   # without the progress lines
           echo '```'
         } >> "$GITHUB_STEP_SUMMARY"
         rm -f "$log"
