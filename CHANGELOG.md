@@ -10,6 +10,10 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - `resampler`: measures a PCM to PCM rate converter (class D) for each pair of rates: pass band, stop band, images, aliases, impulse response and group delay, each with its measurement floor. Before each pair the measurement has to find the known faults of a linear interpolation.
 - `pcm-stage`: measures a PCM to PCM stage that keeps the sample rate (class E): level and linearity, harmonics, noise and its shape in third octaves, and frequency response, with the floor of each figure. `--target FILE` reports the largest deviation from a response you state. Before a command is measured, a stage with a known fault has to read as its formula.
 
+### Fixed
+
+- A converter that hangs or crashes at the first tone is run once. Before, every test started it again and waited for the time limit.
+
 ## 0.2.1 - 2026-12-24
 
 The first release of the Rust version, and the first one called audioproof. It has programs for Linux (x86-64 and ARM) and Windows.
