@@ -53,7 +53,7 @@ What a PCM to PCM converter (class D) does to the signal, for each pair of rates
 dsd-measure resampler --command "sox {input} -b 32 {output} rate -v {rate}" --pairs 44100:48000 96000:44100 -o result.json
 ```
 
-The command gets a 32-bit WAV file with one channel and writes a WAV or AIFF file at `{rate}`. Without `--pairs` it is measured from 44100 to 48000 and 96000 Hz and back. `--reference` measures the built-in converter instead of a command.
+The command gets a 32-bit WAV file with one channel and writes a WAV file at `{rate}`. Without `--pairs` it is measured from 44100 to 48000 and 96000 Hz and back. `--reference` measures the built-in converter instead of a command.
 
 | Figure | Meaning |
 |---|---|
@@ -67,7 +67,7 @@ The command gets a 32-bit WAV file with one channel and writes a WAV or AIFF fil
 
 **Nothing is judged.** There is no pass or fail, because no published limit for these figures is used here.
 
-**Every figure has a floor or an error.** The floor of a level is the noise in the same output, so it includes the word length the converter writes. A level less than 16 dB above its floor is printed as `below`: it is an upper limit, not a measured image. The impulse response has the peak of the silence before it as its floor.
+**Every figure has a floor or an error.** The floor of a level is the noise in the same output, so it includes the word length the converter writes. An integer output that is nearly silent hides whatever is below half a step, and that is then the floor. A level less than 16 dB above its floor is printed as `below`: it is an upper limit, not a measured image. The floor of the impulse response is the peak of the silence before it, or half a step.
 
 **The measurement proves itself first.** Before each pair, a linear interpolation is measured the same way. Its images are strong, and a formula gives their level and phase. If one line is off by more than -140 dB of the tone, the pair is not measured.
 

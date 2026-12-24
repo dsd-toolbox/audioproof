@@ -23,11 +23,7 @@ fn short_filter(x: &[f64], from: u32, to: u32) -> Vec<f64> {
 fn long_filter(x: &[f64], from: u32, to: u32) -> Vec<f64> {
     let (up, down, _) = default_filter(to as usize, from as usize);
     let widest = up.max(down);
-    let h = firwin_lowpass(
-        256 * widest + 1,
-        0.96 / widest as f64,
-        Window::Kaiser(16.0),
-    );
+    let h = firwin_lowpass(256 * widest + 1, 0.96 / widest as f64, Window::Kaiser(16.0));
     resample_poly(x, up, down, &h)
 }
 
@@ -215,12 +211,21 @@ fn a_16_bit_output_raises_the_floor_and_says_so() {
     // that repeats 2 or 4 times in the window has it in a half or a quarter of the bins, 3 or 6 dB higher
     let per_bin = 10.0 * (2f64.powi(-30) / 12.0 / (0.125 * 4880.0)).log10();
     for s in r["stop_band"]["points"].as_array().unwrap() {
-        let above = num(&s["floor_db"]) - per_bin;
-        assert!((-1.0..7.0).contains(&above), "{above} dB: {s}");
+        let floor = num(&s["floor_db"]);
+        // a tone that the filter takes away leaves less than half a step, which is 90.3 dB below the tone: rounded to silence
+        let silent = (floor + 90.309).abs() < 0.01;
+        assert!(
+            silent || (-1.0..7.0).contains(&(floor - per_bin)),
+            "{per_bin}: {s}"
+        );
         assert_eq!(s["at_floor"], true, "{s}");
     }
     // the filter has no image at this level: the strongest of about 10000 bins of noise is not called one
-    assert_eq!(r["images"]["worst"]["at_floor"], true, "{}", r["images"]["worst"]);
+    for w in ["worst", "worst_in_band"].map(|k| &r["images"][k]) {
+        assert_eq!(w["at_floor"], true, "{w}");
+    }
+    assert!(r["stop_band"]["down_100_db_from_hz"].is_null());
+    near(&r["impulse"]["floor_db"], -90.3, 1.0, "impulse");
     near(&r["noise_and_distortion_db"], -92.0, 1.5, "all noise");
 }
 

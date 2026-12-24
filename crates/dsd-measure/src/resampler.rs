@@ -9,6 +9,9 @@
 //! half the output rate. `k` = 0 is the tone itself, or its alias when `f` is above half the output rate. The others are images.
 //! All other bins hold noise and distortion; their mean without the strongest 1 % (harmonics) is the floor of the lines.
 //!
+//! An integer output has a second floor: without dither, a signal below half a step is rounded to silence. Where the output is
+//! that small, half a step is the floor.
+//!
 //! **Proof.** Before a converter is measured, a linear interpolation goes the same way. Its images are strong and known in closed
 //! form: the lines have to agree with the formula in level and phase, or the pair is not measured.
 
@@ -239,13 +242,13 @@ struct Tone {
     bin: usize,
     /// Gain and phase of the lines, see the top of this file.
     lines: Vec<Complex64>,
-    /// Typical noise in one bin.
+    /// What one bin holds without a line: noise, or half a step of an integer output that is nearly silent.
     noise: f64,
     /// Everything but the lines.
     rest: f64,
 }
 
-fn analyse_tone(p: &Plan, y: &[f64], i: usize, delay: i64) -> Result<Tone> {
+fn analyse_tone(p: &Plan, y: &[f64], i: usize, delay: i64, step: f64) -> Result<Tone> {
     let (n, bin) = (p.bins_out(), p.tones[i]);
     let at = (p.start(i) * p.ticks_out) as i64 + delay;
     let part = usize::try_from(at)
@@ -267,10 +270,10 @@ fn analyse_tone(p: &Plan, y: &[f64], i: usize, delay: i64) -> Result<Tone> {
         .collect();
     let power = |b: usize| (spec[b].norm() * scale).powi(2);
     let rest: f64 = (1..spec.len()).filter(|&b| !is_line[b]).map(power).sum();
-    // the samples repeat `step` times in the window: only these bins can hold rounding errors
-    let step = gcd(bin, n);
-    let mut noise: Vec<f64> = (step..spec.len())
-        .step_by(step)
+    // the samples repeat this many times in the window: only every so many bins can hold rounding errors
+    let repeats = gcd(bin, n);
+    let mut noise: Vec<f64> = (repeats..spec.len())
+        .step_by(repeats)
         .filter(|&b| !is_line[b])
         .map(power)
         .collect();
@@ -278,12 +281,21 @@ fn analyse_tone(p: &Plan, y: &[f64], i: usize, delay: i64) -> Result<Tone> {
     noise.sort_unstable_by(f64::total_cmp);
     noise.truncate((noise.len() * 99).div_ceil(100));
     let mean = noise.iter().sum::<f64>() / noise.len() as f64;
+    let lost = if top(part) < 2.0 * step {
+        step / 2.0 / LEVEL
+    } else {
+        0.0
+    };
     Ok(Tone {
         bin,
         lines,
-        noise: mean.sqrt(),
+        noise: mean.sqrt().max(lost),
         rest: rest.sqrt(),
     })
+}
+
+fn top(x: &[f64]) -> f64 {
+    x.iter().fold(0.0, |m, v| m.max(v.abs()))
 }
 
 struct Analysis {
@@ -293,7 +305,8 @@ struct Analysis {
     tones: Vec<Tone>,
 }
 
-fn analyse(p: &Plan, y: &[f64], ctl: &dyn Control) -> Result<Analysis> {
+/// `step` is the distance between two values of an integer output, 0 for floating point.
+fn analyse(p: &Plan, y: &[f64], step: f64, ctl: &dyn Control) -> Result<Analysis> {
     let fo = p.to as f64;
     let origin = p.impulse * p.ticks_out;
     let ms = |t: f64| (t * fo / 1000.0) as usize;
@@ -301,9 +314,8 @@ fn analyse(p: &Plan, y: &[f64], ctl: &dyn Control) -> Result<Analysis> {
     let part = y
         .get(lo..hi)
         .ok_or_else(|| Error::Format("the output ends before the impulse response".into()))?;
-    let top = |x: &[f64]| x.iter().fold(0.0f64, |m, v| m.max(v.abs()));
     let peak = top(part);
-    let floor = top(&y[ms(50.0)..ms(250.0)]);
+    let floor = top(&y[ms(50.0)..ms(250.0)]).max(step / 2.0);
     if peak < 1e-6 || peak < 4.0 * floor {
         return Err(Error::Format(
             "the impulse is not in the output: it is silent, too noisy, or more than 0.2 s early or 0.4 s late".into(),
@@ -337,7 +349,7 @@ fn analyse(p: &Plan, y: &[f64], ctl: &dyn Control) -> Result<Analysis> {
         if ctl.cancelled() {
             return Err(Error::Cancelled);
         }
-        tones.push(analyse_tone(p, y, i, delay)?);
+        tones.push(analyse_tone(p, y, i, delay, step)?);
     }
     Ok(Analysis {
         delay,
@@ -363,7 +375,7 @@ fn interpolation_gain(p: &Plan, tone: usize, j: usize) -> f64 {
     ((PI * turns).sin() / (l * (PI * turns / l).sin())).powi(2)
 }
 
-/// A converter: reads the WAV file, writes a WAV or AIFF file at the rate given.
+/// A converter: reads the WAV file, writes a WAV file at the rate given.
 pub type Convert<'a> = dyn Fn(&Path, &Path, u32, &mut Work) -> Result<()> + 'a;
 
 fn convert(
@@ -371,7 +383,7 @@ fn convert(
     x: &[f64],
     with: &Convert,
     work: &mut Work,
-) -> Result<(Vec<f64>, Option<outformat::AudioFormat>)> {
+) -> Result<(Vec<f64>, outformat::AudioFormat)> {
     let (i, o) = (work.path("input.wav"), work.path("output.wav"));
     write_wav(&i, &[x.to_vec()], p.from, Subtype::Pcm32)?;
     let done = with(&i, &o, p.to, work);
@@ -380,7 +392,7 @@ fn convert(
     if !o.exists() {
         return Err(Error::Format("the converter wrote no output file".into()));
     }
-    let format = outformat::audio_format(&o).ok();
+    let format = outformat::audio_format(&o)?;
     let read = PcmStream::open(&o).and_then(|s| s.read_all());
     let _ = std::fs::remove_file(&o);
     let (mut y, rate) = read?;
@@ -407,7 +419,7 @@ fn prove(p: &Plan, x: &[f64], work: &mut Work, ctl: &dyn Control) -> Result<f64>
         write_wav(o, &[y], rate, Subtype::Float64)
     };
     let (y, _) = convert(p, x, &linear, work)?;
-    let a = analyse(p, &y, ctl)?;
+    let a = analyse(p, &y, 0.0, ctl)?;
     let error = a
         .tones
         .iter()
@@ -437,7 +449,7 @@ fn with(mut v: Value, more: Value) -> Value {
     v
 }
 
-/// The strongest of some lines, given as (tone, line).
+/// The strongest of some lines, given as (tone, line). A line below its floor counts as strong as the floor.
 fn worst<'a>(
     p: &Plan,
     lines: impl Iterator<Item = (&'a Tone, usize)>,
@@ -445,7 +457,10 @@ fn worst<'a>(
     gain: f64,
 ) -> Value {
     lines
-        .max_by(|a, b| a.0.lines[a.1].norm().total_cmp(&b.0.lines[b.1].norm()))
+        .max_by(|a, b| {
+            let limit = |(t, j): &(&Tone, usize)| t.lines[*j].norm().max(floor(t));
+            limit(a).total_cmp(&limit(b))
+        })
         .map_or(Value::Null, |(t, j)| {
             with(
                 level(t.lines[j].norm(), floor(t), gain),
@@ -496,7 +511,7 @@ fn figures(p: &Plan, a: &Analysis, proof: f64) -> Result<Value> {
     let down_from = |x: f64| {
         stop.iter()
             .rev()
-            .take_while(|s| db(s.1 / gain) <= -x)
+            .take_while(|s| db(s.1.max(s.2) / gain) <= -x)
             .last()
             .map(|s| s.0)
     };
@@ -622,9 +637,13 @@ pub fn measure_pair(
     let proof = prove(&p, &x, &mut work, ctl)?;
     let (y, format) = convert(&p, &x, with_converter, &mut work)?;
     let due = p.total() * p.ticks_out;
-    let mut r = figures(&p, &analyse(&p, &y, ctl)?, proof)?;
+    let step = match format.kind.as_str() {
+        "int" => 2f64.powi(1 - format.bits as i32),
+        _ => 0.0,
+    };
+    let mut r = figures(&p, &analyse(&p, &y, step, ctl)?, proof)?;
     r["samples_too_many"] = json!(y.len() as i64 - due as i64);
-    r["output_format"] = format.map_or(Value::Null, |f| f.to_json());
+    r["output_format"] = format.to_json();
     Ok(r)
 }
 
@@ -654,7 +673,10 @@ pub fn run(command: Option<&str>, pairs: &[(u32, u32)], ctl: &dyn Control) -> Re
         }
     }
     let external = |i: &Path, o: &Path, rate: u32, work: &mut Work| {
-        run_template(command.unwrap_or_default(), i, o, Some(rate), work, ctl)
+        run_template(command.unwrap_or_default(), i, o, Some(rate), work, ctl).map_err(|e| match e {
+            Error::Io(e) => Error::Invalid(format!("the command did not start: {e}")),
+            e => e,
+        })
     };
     let converter: &Convert = if command.is_some() {
         &external
@@ -688,7 +710,13 @@ pub fn table(r: &Value) -> String {
         out.push('\n');
     };
     let num = |v: &Value, digits: usize| match v.as_f64() {
-        Some(x) => format!("{x:.digits$}"),
+        Some(x) => {
+            let text = format!("{x:.digits$}");
+            match text.strip_prefix('-') {
+                Some(t) if t.bytes().all(|b| b"0.".contains(&b)) => t.to_string(), // no -0.000
+                _ => text,
+            }
+        }
         None => "none".into(),
     };
     let hz = |v: &Value| match v.as_f64() {
@@ -699,13 +727,15 @@ pub fn table(r: &Value) -> String {
         Some(_) => format!(
             "{}{} dB (floor {} dB), tone {} lands at {}",
             if v["at_floor"] == true { "below " } else { "" },
-            // at the floor the figure is only a limit
-            num(&v["level_db"], 1),
+            num(
+                &json!(v["level_db"].as_f64().max(v["floor_db"].as_f64())),
+                1
+            ),
             num(&v["floor_db"], 1),
             hz(&v["tone_hz"]),
             hz(&v["lands_at_hz"])
         ),
-        None => "none possible".into(),
+        None => "none can be there".into(),
     };
     for p in r["pairs"].as_array().into_iter().flatten() {
         line(
