@@ -25,7 +25,26 @@ dsd-measure never copies code from these tools. Each tool is built in its own co
 - SoX-DSD scales its DSD output down by half, which leaves headroom for the modulator. Compare its files at -6 dB, or apply `gain 6.02` after decoding.
 - sacd_extract 0.3.9.3 does not compile with GCC 15 under default flags, because newer compilers treat pointer-type mismatches as errors.
 
-The container files that built the pinned versions went with the Python version. They are at commit `9bf11baa8789`, in `containers/`, with the wrapper `tools/reftool.sh`.
+The container files that built these versions went with the Python version. They are at commit `9bf11baa8789`, in `containers/`, with the wrapper `tools/reftool.sh`.
+
+## The FLAC reference image
+
+`containers/audio-verify` is current. It builds an image with what a check of a FLAC decoder needs:
+
+| Part | Version | Licence |
+|---|---|---|
+| `flac` and `metaflac`, the reference programs | [xiph/flac](https://github.com/xiph/flac) 1.5.0 | BSD-3-Clause (library), GPL-2.0-or-later (programs) |
+| FLAC decoder testbench of the IETF CELLAR working group: 67 common, 12 uncommon and 12 faulty files | [flac-test-files](https://github.com/ietf-wg-cellar/flac-test-files), commit `aa7b0c6cf32994c106ae517a08134c28a96ff5b2` | CC0 1.0 |
+
+The build stops when a download or one corpus file differs from its recorded SHA-256, when a file is missing or added, when the licence file is not CC0 1.0, or when `flac` does not decode all 67 common files.
+
+<!-- docs-run: skip="needs a container engine and large downloads" -->
+```sh
+podman build -t audio-verify-flac -f containers/audio-verify/Containerfile containers/audio-verify
+podman run --rm audio-verify-flac --version
+```
+
+Without a container engine, `sh containers/audio-verify/build-reference.sh FOLDER` puts the same programs and files into an empty folder. The image is not published.
 
 ## A check with a tone
 
