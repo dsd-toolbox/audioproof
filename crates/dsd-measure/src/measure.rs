@@ -1983,12 +1983,26 @@ impl Ctx<'_, '_> {
                 "no extra DSD rates requested (suite key rates = [5644800, 11289600])".into(),
             ));
         }
-        let base_rate = self.ch.dsd_rate;
+        if self.dev.klass() == DeviceClass::C {
+            return Err(Skip::NotRun("not for class C".into()));
+        }
         let ir = self.in_rate;
         let f_tone = cfreq(1000.0);
         let mut out = Map::new();
         for r in rates {
-            self.ch.dsd_rate = r;
+            // a class A device gets DSD at the other rate, a class B device has to be told to write it
+            let other = self.dev.at_rate(r);
+            let dev: &dyn Device = match &other {
+                Some(d) => d.as_ref(),
+                None if self.is_a() => self.dev,
+                None => {
+                    return Err(Skip::NotRun(
+                        "the converter works at one DSD rate: its command has no {rate}".into(),
+                    ))
+                }
+            };
+            let mut ch = Chain::new(dev, ir, self.ctl)?;
+            ch.dsd_rate = r;
             let mut x = tone(f_tone, ref_dbfs(), ir, (2.2 * ir as f64) as usize);
             x.extend(tone(
                 f_tone,
@@ -1996,9 +2010,13 @@ impl Ctx<'_, '_> {
                 ir,
                 (2.2 * ir as f64) as usize,
             ));
-            let (y, fs, _) = self
-                .ch
-                .run1(&x, &format!("rate_{r}_tone"), None, REF_FS as u32)?;
+            let (y, fs, dsd) = ch.run1(&x, &format!("rate_{r}_tone"), None, REF_FS as u32)?;
+            if dsd.rate != r {
+                return Err(Skip::NotRun(format!(
+                    "asked for {r} Hz, the converter wrote {} Hz",
+                    dsd.rate
+                )));
+            }
             let n = nfft_for(fs as f64, REF_NFFT);
             let h = y.len() / 2;
             let m = tm(tail(&y[..h], n), fs as f64, f_tone, n);
@@ -2011,11 +2029,11 @@ impl Ctx<'_, '_> {
                 "dr_a_db": dr["dr_a_db"],
             });
             if !self.is_a() {
-                let pk_out = self.dev.pcm_to_dsd(
+                let pk_out = dev.pcm_to_dsd(
                     &[tone(f_tone, peak_dbfs(), ir, 4 * ir as usize)],
                     ir,
                     &format!("rate_{r}_pk"),
-                    &mut self.ch.work,
+                    &mut ch.work,
                     self.ctl,
                 )?;
                 let mut scan = an::StabilityScan::new(28);
@@ -2030,13 +2048,8 @@ impl Ctx<'_, '_> {
                 row["stability_peak"] = json!({"saturated": sr["saturated"]});
                 drop(pk_out);
                 let xs = tpdf(5 * ir as usize, &mut Pcg64::seed(7));
-                let nz_out = self.dev.pcm_to_dsd(
-                    &[xs],
-                    ir,
-                    &format!("rate_{r}_nz"),
-                    &mut self.ch.work,
-                    self.ctl,
-                )?;
+                let nz_out =
+                    dev.pcm_to_dsd(&[xs], ir, &format!("rate_{r}_nz"), &mut ch.work, self.ctl)?;
                 let ur = if nz_out.rate <= 2822400 {
                     705600
                 } else {
@@ -2065,8 +2078,8 @@ impl Ctx<'_, '_> {
             row["reference_floor"] = floor::reference_floor(r, self.ctl)?;
             let rname = format!("DSD{}", r / 44100 / 64 * 64);
             out.insert(rname, row);
+            self.ch.ntf.append(&mut ch.ntf);
         }
-        self.ch.dsd_rate = base_rate;
         self.m.insert("rates".into(), Value::Object(out));
         Ok(())
     }

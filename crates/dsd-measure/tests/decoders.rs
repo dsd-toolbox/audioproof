@@ -117,6 +117,7 @@ fn a_dsd_converter_is_measured_like_a_modulator() {
         dsd_rate: 2_822_400,
         gain_db: 0.0,
         source_dsd: Some(2_822_400),
+        rates: vec![],
     });
     let own = run(&ReferenceDevice::new(2_822_400));
     let near = |what: &str, a: &Value, b: &Value, tol: f64| {

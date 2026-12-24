@@ -309,6 +309,10 @@ pub trait Device: Sync {
     fn extra_rates(&self) -> &[u32] {
         &[]
     }
+    /// The same converter at another DSD rate, for the rate table; `None` when it works at one rate only.
+    fn at_rate(&self, _rate: u32) -> Option<Box<dyn Device>> {
+        None
+    }
     /// Most recently recorded output PCM format (class A).
     fn output_format(&self) -> Option<AudioFormat> {
         None
@@ -462,6 +466,13 @@ impl Device for ReferenceDevice {
     fn extra_rates(&self) -> &[u32] {
         &self.rates
     }
+    fn at_rate(&self, rate: u32) -> Option<Box<dyn Device>> {
+        Some(Box::new(match self.klass {
+            DeviceClass::A => Self::new_class_a(rate, self.out_rate),
+            DeviceClass::B => Self::new(rate),
+            DeviceClass::C => return None,
+        }))
+    }
     fn output_format(&self) -> Option<AudioFormat> {
         (self.klass == DeviceClass::A).then(|| AudioFormat {
             container: "internal".into(),
@@ -553,6 +564,8 @@ pub struct CliDevice {
     /// Feed DSD at this rate instead of PCM: the reference modulator turns every test signal into a DSF file first. For a
     /// converter that takes DSD and writes DSD, measured like a modulator; the figures include that first stage.
     pub source_dsd: Option<u32>,
+    /// Extra DSD rates for the rate table; the command needs `{rate}` for them.
+    pub rates: Vec<u32>,
 }
 
 /// Every channel of `x` through the reference modulator, one mono file each.
@@ -657,6 +670,21 @@ impl Device for CliDevice {
     fn gain_db(&self) -> f64 {
         self.gain_db
     }
+    fn extra_rates(&self) -> &[u32] {
+        &self.rates
+    }
+    fn at_rate(&self, rate: u32) -> Option<Box<dyn Device>> {
+        self.command.contains("{rate}").then(|| {
+            Box::new(CliDevice {
+                name: self.name.clone(),
+                command: self.command.clone(),
+                dsd_rate: rate,
+                gain_db: self.gain_db,
+                source_dsd: self.source_dsd,
+                rates: vec![],
+            }) as Box<dyn Device>
+        })
+    }
     fn pcm_to_dsd(
         &self,
         x: &[Vec<f64>],
@@ -746,6 +774,8 @@ pub struct CliDeviceA {
     pub dsd_rate: u32,
     pub gain_db: f64,
     pub input_kind: Kind,
+    /// Extra DSD rates for the rate table.
+    pub rates: Vec<u32>,
     last_fmt: Mutex<Option<AudioFormat>>,
 }
 
@@ -762,6 +792,7 @@ impl CliDeviceA {
             dsd_rate,
             gain_db,
             input_kind: Kind::Dsf,
+            rates: vec![],
             last_fmt: Mutex::new(None),
         }
     }
@@ -779,6 +810,9 @@ impl Device for CliDeviceA {
     }
     fn gain_db(&self) -> f64 {
         self.gain_db
+    }
+    fn extra_rates(&self) -> &[u32] {
+        &self.rates
     }
     fn output_format(&self) -> Option<AudioFormat> {
         self.last_fmt.lock().unwrap().clone()

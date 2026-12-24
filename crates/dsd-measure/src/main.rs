@@ -449,13 +449,18 @@ fn build_device(
         .unwrap_or(spec)
         .to_string();
     Ok(match klass {
-        DeviceClass::A => Box::new(CliDeviceA::new(spec, command, rate, gain_db)),
+        DeviceClass::A => {
+            let mut dev = CliDeviceA::new(spec, command, rate, gain_db);
+            dev.rates = extra_rates;
+            Box::new(dev)
+        }
         DeviceClass::B => Box::new(CliDevice {
             name: spec.into(),
             command,
             dsd_rate: rate,
             gain_db,
             source_dsd,
+            rates: extra_rates,
         }),
         DeviceClass::C => Box::new(CliDeviceC::new(spec, command, rate, target_rate, gain_db)),
     })

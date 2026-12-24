@@ -1378,6 +1378,7 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
                     dsd_rate: rate,
                     gain_db: 0.0,
                     source_dsd: None,
+                    rates: vec![],
                 };
                 let run = |name: &str, work: &mut Work| match sources.get(si) {
                     Some(p) => {

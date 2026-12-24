@@ -27,6 +27,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 ### Fixed
 
 - The device delay is found in the audio band. For a modulator at DSD64 whose shaped noise is louder than the test impulse, it was read from the noise: 0.8 s for one converter whose true delay is under a tenth of a millisecond. The impulse, step, overload and polarity figures of such a device were wrong, also in the Python versions; at DSD128 and DSD256 none is known.
+- The rate table (`rates`) of a class B device is measured at each rate. The rows for DSD128 and DSD256 repeated the figures of the first rate. For a converter started as a command, `rates` had no effect; its command now gets each rate as `{rate}`. Without `{rate}` the table is "not run", with the reason.
 - A delay outside the test signal gives "not run" with the reason; the polarity test ended in a crash.
 - The stability test marks each level stable or not (`is_stable`). A loop that clipping keeps bounded but broken has no run of 28 equal bits; it is now caught by its THD+N.
 - The ultrasonic noise has the density at 50, 100 and 200 kHz itself (`density_narrow_dbfs_hz`). `density_dbfs_hz` is the mean of the third octave around it, 5.6 dB higher at 50 kHz in DSD64.
