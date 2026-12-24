@@ -4,6 +4,10 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
+## 0.3.0 - 2026-12-24
+
+Measuring PCM: rate converters, stages that keep the rate, and files that have to be identical. No figure of 0.2.1 changes.
+
 ### Added
 
 - `identical`: do two WAV, AIFF or FLAC files hold the same samples? It searches a shift, names the first difference, and counts what is missing or added at the ends.
@@ -13,6 +17,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 ### Fixed
 
 - A converter that hangs or crashes at the first tone is run once. Before, every test started it again and waited for the time limit.
+- `modcheck --reference` could not pass in the Rust version: the two rows on the difference between channels were never measured. The built-in modulator's one stream stands for both channels again.
 
 ## 0.2.1 - 2026-12-24
 
