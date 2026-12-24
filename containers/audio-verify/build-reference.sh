@@ -2,7 +2,7 @@
 # Builds the reference FLAC programs and unpacks the conformance corpus, both pinned by hash:
 #   sh containers/audio-verify/build-reference.sh PREFIX
 # writes PREFIX/flac and PREFIX/corpus/flac-test-files. The Containerfile runs this script with PREFIX=/out;
-# it runs the same way without a container (needs gcc, make, curl, tar, gzip and xz).
+# it runs the same way without a container (needs gcc, make, curl, tar, gzip, xz, find and xargs).
 # The programs are built with the project's own build system and only run, never linked or copied from.
 set -eu
 FLAC_VERSION=1.5.0
@@ -42,17 +42,16 @@ tar xJf "$work/flac.tar.xz" -C "$work/flac" --strip-components=1
 cd "$work/flac"
 ./configure --quiet --prefix="$prefix/flac" --disable-shared --enable-static --disable-ogg \
     --disable-doxygen-docs --disable-examples --disable-cpplibs
-make -s -j"$(nproc)"
+# Only the library and the two programs; the project's test programs are not needed.
+for part in libFLAC share flac metaflac; do make -s -j"$(nproc)" -C "src/$part"; done
 make -s -C src/flac install
 make -s -C src/metaflac install
 install -D -m 0644 COPYING.GPL "$prefix/flac/share/licenses/COPYING.GPL"
 install -D -m 0644 COPYING.Xiph "$prefix/flac/share/licenses/COPYING.Xiph"
 
-# The result has to work: the right version, and every file of the common subset decodes to its own MD5.
+# The result has to work: the right version, and every file of the common subset decodes without an error.
+# A warning is not an error: some files leave out the number of samples on purpose.
 "$prefix/flac/bin/flac" --version | grep -qx "flac $FLAC_VERSION"
-n=0
-for f in "$corpus"/subset/*.flac; do
-    "$prefix/flac/bin/flac" --silent --test --warnings-as-errors "$f"
-    n=$((n + 1))
-done
-echo "flac $FLAC_VERSION built; $n subset files decode"
+find "$corpus/subset" -name '*.flac' -print0 |
+    xargs -0 -n 4 -P "$(nproc)" "$prefix/flac/bin/flac" --silent --test
+echo "flac $FLAC_VERSION built; $(find "$corpus/subset" -name '*.flac' | wc -l) subset files decode"

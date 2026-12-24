@@ -5,7 +5,7 @@ ARG BASE=registry.fedoraproject.org/fedora:43
 ARG MINIMAL=registry.fedoraproject.org/fedora-minimal:43
 
 FROM ${BASE} AS build
-RUN dnf -y install --setopt=install_weak_deps=False gcc make xz curl tar gzip && dnf clean all
+RUN dnf -y install --setopt=install_weak_deps=False gcc make xz curl tar gzip diffutils findutils && dnf clean all
 COPY build-reference.sh check-corpus.sh corpus.sha256 /src/
 RUN sh /src/build-reference.sh /out
 
