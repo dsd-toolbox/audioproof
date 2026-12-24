@@ -673,10 +673,10 @@ pub fn run(command: Option<&str>, pairs: &[(u32, u32)], ctl: &dyn Control) -> Re
         }
     }
     let external = |i: &Path, o: &Path, rate: u32, work: &mut Work| {
-        run_template(command.unwrap_or_default(), i, o, Some(rate), work, ctl).map_err(|e| match e {
-            Error::Io(e) => Error::Invalid(format!("the command did not start: {e}")),
-            e => e,
-        })
+        match run_template(command.unwrap_or_default(), i, o, Some(rate), work, ctl) {
+            Err(Error::Io(e)) => Err(Error::Invalid(format!("the command did not start: {e}"))),
+            r => r,
+        }
     };
     let converter: &Convert = if command.is_some() {
         &external
@@ -723,19 +723,16 @@ pub fn table(r: &Value) -> String {
         Some(x) => format!("{x:.0} Hz"),
         None => "not reached".into(),
     };
-    let worst = |v: &Value| match v["level_db"].as_f64() {
-        Some(_) => format!(
+    let worst = |v: &Value| match (v["level_db"].as_f64(), v["floor_db"].as_f64()) {
+        (Some(l), Some(f)) => format!(
             "{}{} dB (floor {} dB), tone {} lands at {}",
             if v["at_floor"] == true { "below " } else { "" },
-            num(
-                &json!(v["level_db"].as_f64().max(v["floor_db"].as_f64())),
-                1
-            ),
+            num(&json!(l.max(f)), 1),
             num(&v["floor_db"], 1),
             hz(&v["tone_hz"]),
             hz(&v["lands_at_hz"])
         ),
-        None => "none can be there".into(),
+        _ => "none can be there".into(),
     };
     for p in r["pairs"].as_array().into_iter().flatten() {
         line(
