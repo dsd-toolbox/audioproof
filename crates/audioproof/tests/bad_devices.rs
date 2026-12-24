@@ -99,9 +99,20 @@ fn bad_converter() {
         let fs = if kind == "wrongrate" { fs / 2 } else { fs };
         write_wav(output, &x, fs, Subtype::Float64).unwrap();
     } else {
-        // the built-in modulator does not recover from a full-scale burst; a real one has a limiter for that, and so has this one
-        for v in x.iter_mut().flatten().filter(|v| v.abs() > 0.72) {
-            *v = 0.1 * v.signum();
+        // The built-in modulator does not recover from a full-scale burst; a real one has a limiter for that, and so has this one.
+        // It turns everything within 1 ms of a peak down: cutting the peaks alone left edges that kept the modulator overloaded
+        // for some inputs, depending on their last digit.
+        let near = fs as usize / 1000;
+        for c in x.iter_mut() {
+            let peaks: Vec<usize> = (0..c.len()).filter(|&i| c[i].abs() > 0.72).collect();
+            let mut done = 0;
+            for i in peaks {
+                let end = (i + near + 1).min(c.len());
+                for v in &mut c[i.saturating_sub(near).max(done)..end] {
+                    *v *= 0.1;
+                }
+                done = end;
+            }
         }
         let rate = if kind == "wrongrate" { rate / 2 } else { rate };
         let d = ReferenceDevice::new(rate)

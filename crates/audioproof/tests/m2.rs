@@ -177,7 +177,8 @@ fn wav_aiff_roundtrip() {
         let data = v.inp(c, "data");
         let chans: Vec<Vec<f64>> = data.chunks(300).map(|c| c.to_vec()).collect();
         let tmp = std::env::temp_dir().join(format!(
-            "dsdm-{}.wav",
+            "dsdm-{}-{}.wav",
+            std::process::id(),
             c["args"]["subtype"].as_str().unwrap()
         ));
         wav::write_wav(
@@ -231,8 +232,11 @@ fn dsd_files() {
             })
             .collect();
         let bits = vec![all[..nb].to_vec(), all[nb..].to_vec()];
-        let tmp =
-            std::env::temp_dir().join(format!("dsdm-t.{}", c["args"]["kind"].as_str().unwrap()));
+        let tmp = std::env::temp_dir().join(format!(
+            "dsdm-{}-t.{}",
+            std::process::id(),
+            c["args"]["kind"].as_str().unwrap()
+        ));
         dsd::write_file(&tmp, kind, &bits, 2822400).unwrap();
         let written = std::fs::read(&tmp).unwrap();
         let want = v.bytes(&c["file_u8"]);
@@ -262,12 +266,12 @@ fn dsd_files() {
     }
     let conv = v.cases.iter().find(|c| c["fn"] == "convert").unwrap();
     let (a, b) = (
-        std::env::temp_dir().join("dsdm-t.dsf"),
-        std::env::temp_dir().join("dsdm-t.dff"),
+        std::env::temp_dir().join(format!("dsdm-{}-t.dsf", std::process::id())),
+        std::env::temp_dir().join(format!("dsdm-{}-t.dff", std::process::id())),
     );
     let (ca, cb) = (
-        std::env::temp_dir().join("dsdm-c.dff"),
-        std::env::temp_dir().join("dsdm-c.dsf"),
+        std::env::temp_dir().join(format!("dsdm-{}-c.dff", std::process::id())),
+        std::env::temp_dir().join(format!("dsdm-{}-c.dsf", std::process::id())),
     );
     dsd::convert(&a, &ca, Kind::Dff).unwrap();
     dsd::convert(&b, &cb, Kind::Dsf).unwrap();
