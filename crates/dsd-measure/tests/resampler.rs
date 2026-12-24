@@ -234,11 +234,17 @@ fn a_16_bit_output_raises_the_floor_and_says_so() {
 fn an_alias_that_was_rounded_to_silence_is_not_called_absent() {
     let r = filtered(long_filter, 96_000, 44_100, Subtype::Pcm16, |y| y).unwrap();
     let stop = &r["stop_band"];
+    // up to 48 kHz the points are aliases; from 73.9 kHz on they are images of tones in the pass band
     let points = stop["points"].as_array().unwrap();
-    let last = points.last().unwrap();
-    near(&last["floor_db"], -90.309, 0.01, "half a step");
-    assert_eq!(last["at_floor"], true);
-    assert!(stop["down_100_db_from_hz"].is_null(), "{stop}");
+    let aliases = points
+        .iter()
+        .filter(|s| (23_000.0..48_000.0).contains(&num(&s["hz"])));
+    assert!(aliases.clone().count() > 20);
+    for s in aliases {
+        near(&s["floor_db"], -90.309, 0.01, "half a step");
+        assert_eq!(s["at_floor"], true, "{s}");
+    }
+    assert!(num(&stop["down_100_db_from_hz"]) > 73_000.0, "{stop}");
     assert!(num(&stop["down_60_db_from_hz"]) < 23_000.0, "{stop}");
 }
 
