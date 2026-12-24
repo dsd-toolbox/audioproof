@@ -6,8 +6,8 @@
 
 use crate::analyse as an;
 use crate::control::Control;
-use crate::device::{run_template, CliDevice, Device, DsdOut, Work, PEAK_LIMIT};
-use crate::dsd::{DsdFile, DsdWriter, Kind};
+use crate::device::{run_template, DsdOut, Work, PEAK_LIMIT};
+use crate::dsd::{sha256_path, sha256_path_with, DsdFile, DsdWriter, Kind};
 use crate::encodefile::encode_to_file;
 use crate::error::{Error, Result};
 use crate::levels::{peak_dbfs, ref_dbfs};
@@ -18,6 +18,7 @@ use dsd_signal::ndimage::median_filter_nearest;
 use dsd_signal::window::tukey;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::PI;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -1230,6 +1231,152 @@ pub struct ModcheckOptions {
     pub form: String,
     pub in_rate: u32,
     pub out_dir: Option<PathBuf>,
+    /// Keep the input files of the command in this folder and use the ones that are already there, so that two machines can
+    /// be given the same files. Needs a command: the built-in modulator reads no file.
+    pub stimuli: Option<PathBuf>,
+}
+
+/// Is a kept input file the one this run would write? A WAV file may differ by the last bits of the machine's sine; the
+/// bits of a DSD64 file may all differ for that reason, so there only the size and the format count.
+fn same_input(kept: &Path, fresh: &Path, samples: usize, dsd: bool) -> Result<bool> {
+    if std::fs::metadata(kept)?.len() != std::fs::metadata(fresh)?.len() {
+        return Ok(false);
+    }
+    if dsd {
+        let new = DsdFile::open(fresh)?;
+        return Ok(DsdFile::open(kept).is_ok_and(|old| {
+            old.validate().is_ok()
+                && (old.channels, old.rate, old.samples) == (new.channels, new.rate, new.samples)
+        }));
+    }
+    let (a, b) = (std::fs::read(kept)?, std::fs::read(fresh)?);
+    let head = b.len() - samples * 2 * 4; // stereo, 32 bits
+    let value = |c: &[u8]| i64::from(i32::from_le_bytes([c[0], c[1], c[2], c[3]]));
+    Ok(a[..head] == b[..head]
+        && a[head..]
+            .chunks_exact(4)
+            .zip(b[head..].chunks_exact(4))
+            .all(|(x, y)| (value(x) - value(y)).abs() <= 2))
+}
+
+/// The file in the `--stimuli` folder for an input just made: the one that is there, or a copy of the new one.
+fn keep_input(dir: &Path, name: &str, fresh: &Path, samples: usize, dsd: bool) -> Result<PathBuf> {
+    let kept = dir.join(name);
+    if !kept.exists() {
+        // under another name first: an interrupted copy must not be taken for the file
+        let part = dir.join(format!("{name}.part"));
+        if part.symlink_metadata().is_ok() {
+            std::fs::remove_file(&part)?; // left by an interrupted run; a link is not followed
+        }
+        let mut to = std::fs::File::create_new(&part)?;
+        std::io::copy(&mut std::fs::File::open(fresh)?, &mut to)?;
+        drop(to);
+        std::fs::rename(&part, &kept)?;
+    } else if !same_input(&kept, fresh, samples, dsd)? {
+        return Err(Error::Invalid(format!(
+            "{} is not the input this run needs: use an empty --stimuli folder",
+            kept.display()
+        )));
+    }
+    std::fs::remove_file(fresh)?;
+    Ok(kept)
+}
+
+/// SHA-256 of the samples the built-in modulator is given; it reads no file.
+fn samples_sha256(x: &[f64]) -> String {
+    let mut h = Sha256::new();
+    for v in x {
+        h.update(v.to_le_bytes());
+    }
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// What [`compare`] found, in signals over all rates.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Comparison {
+    /// The same input gave the same bits.
+    pub same: usize,
+    /// The same input gave other bits.
+    pub different: usize,
+    /// The inputs differ or are not known, a result has no output, or the signal is in one result only.
+    pub not_compared: usize,
+    /// One line for each signal that is not the same.
+    pub notes: Vec<String>,
+}
+
+impl Comparison {
+    /// `Some(true)`: every output is the same. `Some(false)`: one differs. `None`: none differs, but not all could be compared.
+    pub fn verdict(&self) -> Option<bool> {
+        if self.different > 0 {
+            Some(false)
+        } else if self.same > 0 && self.not_compared == 0 {
+            Some(true)
+        } else {
+            None
+        }
+    }
+}
+
+/// Compare the output bits recorded in two results of [`run`], for example from two machines.
+pub fn compare(a: &Value, b: &Value) -> Result<Comparison> {
+    // the input and the output of a signal; an output of `None` is a signal the converter gave no file for
+    type Hashes = BTreeMap<(u32, String), (Option<String>, Option<String>)>;
+    let read = |res: &Value| -> Result<Hashes> {
+        let bad = || Error::Invalid("not a result of modcheck (modcheck.json)".into());
+        let mut all = Hashes::new();
+        for r in res["rates"].as_array().ok_or_else(bad)? {
+            let rate = r["rate"].as_u64().and_then(|v| u32::try_from(v).ok());
+            let rate = rate.ok_or_else(bad)?;
+            for (tag, h) in r["hashes"].as_object().ok_or_else(bad)? {
+                let output = match h.get("output") {
+                    Some(Value::Null) => None,
+                    Some(Value::String(s)) => Some(s.clone()),
+                    _ => return Err(bad()),
+                };
+                let input = h["input"].as_str().map(str::to_string);
+                all.insert((rate, tag.clone()), (input, output));
+            }
+        }
+        Ok(all)
+    };
+    let (a, b) = (read(a)?, read(b)?);
+    let keys: BTreeSet<_> = a.keys().chain(b.keys()).collect();
+    let mut c = Comparison::default();
+    for k in keys {
+        let why = match (a.get(k), b.get(k)) {
+            (Some((_, None)), Some((_, None))) => {
+                c.not_compared += 1;
+                "not compared, no output in either result"
+            }
+            (Some((_, None)), Some(_)) | (Some(_), Some((_, None))) => {
+                c.not_compared += 1;
+                "not compared, no output in one result"
+            }
+            (Some((Some(ia), oa)), Some((Some(ib), ob))) if ia == ib => {
+                if oa == ob {
+                    c.same += 1;
+                    continue;
+                }
+                c.different += 1;
+                "DIFFERENT bits for the same input"
+            }
+            (Some((Some(_), _)), Some((Some(_), _))) => {
+                c.not_compared += 1;
+                "not compared, the inputs differ"
+            }
+            (Some(_), Some(_)) => {
+                c.not_compared += 1;
+                "not compared, a result does not say what the input was"
+            }
+            _ => {
+                c.not_compared += 1;
+                "not compared, only in one result"
+            }
+        };
+        let tag = k.1.escape_debug();
+        c.notes.push(format!("{} {tag}: {why}", rate_label(k.0)));
+    }
+    Ok(c)
 }
 
 /// A signal as a stereo DSD64 file from the reference modulator. That modulator has no overload protection: the burst would
@@ -1307,6 +1454,18 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
             "the reference modulator takes PCM: a DSD64 source needs --command".into(),
         ));
     }
+    let stimuli = match &opts.stimuli {
+        Some(_) if self_check => {
+            return Err(Error::Invalid(
+                "the reference modulator reads no input files: --stimuli needs --command".into(),
+            ));
+        }
+        Some(d) => {
+            std::fs::create_dir_all(d)?;
+            Some(std::path::absolute(d)?)
+        }
+        None => None,
+    };
     let t_start = Instant::now();
     let sigs = signal_set(&opts.form, opts.in_rate, self_check);
     let mut rates = opts.rates.clone();
@@ -1324,20 +1483,42 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
     };
     let mut work = Work::new(None)?;
     let mut sources: Vec<PathBuf> = vec![];
+    let mut input_hashes: Vec<String> = vec![];
+    for (tag, x) in &sigs {
+        if self_check {
+            input_hashes.push(samples_sha256(x));
+            continue;
+        }
+        if ctl.cancelled() {
+            return Err(Error::Cancelled);
+        }
+        let (fresh, name) = if opts.source_dsd64 {
+            let p = dsd64_source(tag, x, opts.in_rate, &mut work, ctl)?;
+            (p, format!("{tag}-{}-dsd64.dsf", opts.in_rate))
+        } else {
+            let p = work.path(&format!("{tag}.wav"));
+            write_wav(&p, &[x.clone(), x.clone()], opts.in_rate, Subtype::Pcm32)?;
+            (p, format!("{tag}-{}.wav", opts.in_rate))
+        };
+        let p = match &stimuli {
+            Some(d) => keep_input(d, &name, &fresh, x.len(), opts.source_dsd64)?,
+            None => fresh,
+        };
+        input_hashes.push(sha256_path(&p)?);
+        sources.push(p);
+    }
     let mut source_figures: Option<Map<String, Value>> = None;
     let mut source_curves: Option<ImpulseCurves> = None;
     if opts.source_dsd64 {
         let (mut f_map, mut extra) = (Map::new(), Map::new());
-        for (tag, x) in &sigs {
-            let p = dsd64_source(tag, x, opts.in_rate, &mut work, ctl)?;
-            let s = DsdOut::borrow(DsdFile::open(&p)?);
+        for ((tag, _), p) in sigs.iter().zip(&sources) {
+            let s = DsdOut::borrow(DsdFile::open(p)?);
             if tag == "impulse" {
                 source_curves = Some(impulse_curves(&s, opts.in_rate, ctl)?);
             } else {
                 let lat = source_curves.as_ref().map_or(0.0, |c| c.delay_s);
                 analyse_tag(tag, &s, lat, opts.in_rate, &mut f_map, &mut extra, ctl)?;
             }
-            sources.push(p);
         }
         derive(&mut f_map);
         source_figures = Some(f_map);
@@ -1372,28 +1553,20 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
                     DsdFile::open(&p).map(DsdOut::from_one)
                 })
             } else {
-                let cmd = opts
-                    .command
-                    .as_deref()
-                    .unwrap()
-                    .replace("{rate}", &rate.to_string());
-                let dev = CliDevice {
-                    name: "modulator".into(),
-                    command: cmd,
-                    dsd_rate: rate,
-                    gain_db: 0.0,
-                    source_dsd: None,
-                    rates: vec![],
-                };
-                let run = |name: &str, work: &mut Work| match sources.get(si) {
-                    Some(p) => {
-                        let o = work.path(&format!("{name}.dsf"));
-                        run_template(&dev.command, p, &o, Some(rate), work, ctl)?;
-                        let f = DsdFile::open(&o)?;
-                        f.validate()?;
-                        Ok(DsdOut::from_one(f))
+                let cmd = opts.command.as_deref().unwrap();
+                let run = |name: &str, work: &mut Work| -> Result<DsdOut> {
+                    let o = work.path(&format!("{name}.dsf"));
+                    run_template(cmd, &sources[si], &o, Some(rate), work, ctl)?;
+                    // the file serves every rate, and its hash is in the result
+                    if sha256_path_with(&sources[si], ctl)? != input_hashes[si] {
+                        return Err(Error::Invalid(format!(
+                            "the command changed its input file {}",
+                            sources[si].display()
+                        )));
                     }
-                    None => dev.pcm_to_dsd(&[x.clone(), x.clone()], opts.in_rate, name, work, ctl),
+                    let f = DsdFile::open(&o)?;
+                    f.validate()?;
+                    Ok(DsdOut::from_one(f))
                 };
                 let st = run(tag, &mut work);
                 if tag == "tone_0" {
@@ -1410,7 +1583,10 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
             t_dev += (t1 - t0).as_secs_f64();
             match stream_res {
                 Ok(stream) => {
-                    hashes.insert(tag.clone(), json!({"output": bits_sha256(&stream)?}));
+                    hashes.insert(
+                        tag.clone(),
+                        json!({"input": input_hashes[si], "output": bits_sha256(&stream)?}),
+                    );
                     let need_s = x.len() as f64 / opts.in_rate as f64;
                     let got_s = stream.samples() as f64 / stream.rate as f64;
                     let step_res: Result<()> = if got_s < need_s - 0.05 {
@@ -1438,7 +1614,14 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
                     }
                 }
                 Err(Error::Cancelled) => return Err(Error::Cancelled),
-                Err(e) => errors.push(format!("{tag}: {e}")),
+                Err(e) => {
+                    // named here too: `compare` must not take a signal that failed twice for one that is the same
+                    hashes.insert(
+                        tag.clone(),
+                        json!({"input": input_hashes[si], "output": null}),
+                    );
+                    errors.push(format!("{tag}: {e}"));
+                }
             }
             t_an += t1.elapsed().as_secs_f64();
         }
@@ -1504,7 +1687,6 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
         std::fs::write(dir.join("modcheck.md"), table(&res) + "\n")?;
     }
     ctl.progress(1.0, "Finished");
-    let _ = write_wav as fn(&Path, &[Vec<f64>], u32, Subtype) -> Result<()>;
     Ok(res)
 }
 

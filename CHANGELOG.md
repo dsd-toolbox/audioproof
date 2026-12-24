@@ -13,7 +13,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 ### Removed
 
 - **The Python version is gone from the main branch.** dsd-measure is now the Rust library and command line tool in `crates/`. The Python source stays in the history: the tag v0.1.4 has the last release, commit `9bf11baa8789` the last state. It is no longer maintained, and there will be no 0.1.5.
-- With it went what the Rust version does not have yet: report pages and conclusions, FLAC, and the commands `limits`, `stimuli`, `check`, `compare`, `init`, `schema` and `cache`.
+- With it went what the Rust version does not have yet: report pages and conclusions, FLAC, the `modcheck` options `--output-ext`, `--floor`, `--timeout` and `--keep`, and the commands `limits`, `stimuli`, `check`, `compare`, `init`, `schema` and `cache`.
 - Dropped as well: the browser interface (`dsd-measure ui`), the setup programs for Windows and macOS, the prebuilt wheels, the GitHub Action `gate` on the main branch, and the example reports. A workflow that pins the action to a release tag keeps working.
 
 ### Added
@@ -23,6 +23,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - `quick`, `run` and `measure` do up to four tests at a time (`--jobs`). The quick profile of the built-in decoder took 21 s instead of 61 s on a 30-core machine under load, with 0.73 GB of memory instead of 0.25 GB.
 - `audio-verify`: is a FLAC decoder bit-exact, and does it survive damaged files? A built-in set of files, flipped bits, cut ends and random damage are compared with a strict reader in the program, which `flac-decode` also offers alone. `flac` 1.5.0 passes it. A [GitHub Action](docs/audio-verify/action.md) runs it in the CI of a decoder.
 - For release checks: `null` takes one DSD file through two or more decoders, also converters that write DSD; `signals` writes the test signals; `modcheck --source dsd64` and `source = "dsd64"` in a suite judge converters that take DSD and write DSD. `--only` takes names with spaces or commas between them.
+- `modcheck --stimuli DIR` keeps the input files, and `modcheck --compare A.json B.json` says whether two results hold the same output bits for the same input, for example from two machines. Results hold the hash of every input.
 
 ### Fixed
 

@@ -140,6 +140,7 @@ fn modcheck_takes_a_dsd64_source() {
             form: "gate".into(),
             in_rate: 88200,
             out_dir: None,
+            stimuli: None,
         },
         &NoControl,
     )
