@@ -384,9 +384,13 @@ fn ref_encode_dsd(
 /// Below this a noise figure is digital silence: the figures of a chain with a modulator in it stay above -250 dBFS.
 const SILENCE_DBFS: f64 = -250.0;
 
+/// A hold with THD+N at or below this is not called broken for being worse than the hold at 0 dB SACD. It is the limit `modcheck`
+/// has for the peak level. A sound modulator needs it: ours reads -176 dB at 0 dB SACD and -145 dB at the peak level at DSD128.
+const SOUND_THDN_DB: f64 = -125.0;
+
 /// Mark every level of a hold as stable or not (`is_stable`). A loop that clipping keeps bounded can be broken without ever giving
 /// 28 equal bits, so its sound counts as well: THD+N at the start or the end that is above -40 dB, or more than 20 dB worse
-/// than at the level `base`, is not stable. A figure that is missing is not stable either.
+/// than at the level `base` and above [`SOUND_THDN_DB`], is not stable. A figure that is missing is not stable either.
 fn judge_stability(levels: &mut Map<String, Value>, base: &str) {
     let worst = |s: &Value| -> f64 {
         ["thdn_start_db", "thdn_end_db"]
@@ -396,7 +400,7 @@ fn judge_stability(levels: &mut Map<String, Value>, base: &str) {
     };
     let limit = levels
         .get(base)
-        .map_or(-40.0, |s| (worst(s) + 20.0).min(-40.0));
+        .map_or(-40.0, |s| (worst(s) + 20.0).clamp(SOUND_THDN_DB, -40.0));
     for s in levels.values_mut() {
         let stable = s["saturated"].as_bool() == Some(false) && worst(s) <= limit;
         s["is_stable"] = json!(stable);
@@ -2331,6 +2335,14 @@ mod tests {
         assert!(!judge(
             json!({"saturated": false, "thdn_start_db": null, "thdn_end_db": -118.0})
         ));
+        // a sound modulator is up to 31 dB worse at the peak level: ours at DSD64, DSD128 (both measured) and DSD256 (docs/high-rates.md)
+        for (base, peak) in [(-146.9, -129.2), (-175.7, -144.9), (-177.8, -149.1)] {
+            let mut m = Map::new();
+            m.insert("ref".into(), level(false, base, base));
+            m.insert("peak".into(), level(false, peak, peak));
+            judge_stability(&mut m, "ref");
+            assert_eq!(m["peak"]["is_stable"], true, "{base} {peak}");
+        }
         // a device that is broken at every level is not stable by comparison with itself
         let mut m = Map::new();
         m.insert("ref".into(), level(false, -30.0, -30.0));

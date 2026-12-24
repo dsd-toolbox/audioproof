@@ -246,3 +246,15 @@ fn two_names_for_one_folder_are_refused_before_anything_is_written() {
     assert!(err.contains(r#""DAC" and "dac""#), "{err}");
     assert_eq!(entries(tmp.path()), ["suite.toml"]);
 }
+
+#[test]
+fn a_rate_of_zero_is_refused_not_divided_by() {
+    let dsf = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/file.dsf");
+    for decoder in ["reference@0", "x=pcm0:conv {input} {output}"] {
+        let (code, err) = run(&["null", dsf, decoder]);
+        assert!(
+            matches!(code, Some(1) | Some(2)) && err.contains("needs a rate in Hz"),
+            "{decoder}: {code:?} {err}"
+        );
+    }
+}

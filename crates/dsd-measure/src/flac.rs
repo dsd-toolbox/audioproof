@@ -358,10 +358,11 @@ pub fn read_limited(b: &[u8], max_samples: usize) -> Result<Flac> {
         }
         for (d, c) in data.iter_mut().zip(&ch) {
             for &x in c {
-                let Ok(x) = i32::try_from(x) else {
+                // the stated sample size, not only what fits a variable: a prediction can leave it
+                if x >> (bits - 1) != 0 && x >> (bits - 1) != -1 {
                     return bad("a sample is outside the range");
-                };
-                d.push(x);
+                }
+                d.push(x as i32);
             }
         }
         p += n;
