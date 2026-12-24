@@ -72,9 +72,7 @@ fn a_signal_without_an_output_is_never_the_same() {
     let good = json!({"x": {"input": "1", "output": "a"}, "y": {"input": "2", "output": "b"}});
     let failed = json!({"x": {"input": "1", "output": null}, "y": {"input": "2", "output": null}});
     let one = json!({"x": {"input": "1", "output": "a"}, "y": {"input": "2", "output": null}});
-    let two_rates = |h: &Value| {
-        json!({"rates": [{"rate": 22_579_200, "hashes": good}, {"rate": 45_158_400, "hashes": h}]})
-    };
+    let two_rates = |h: &Value| json!({"rates": [{"rate": 22_579_200, "hashes": good}, {"rate": 45_158_400, "hashes": h}]});
     for (a, b, counts, note) in [
         (
             two_rates(&failed),
