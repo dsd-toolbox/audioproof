@@ -67,7 +67,7 @@ The command gets a 32-bit WAV file with one channel and writes a WAV or AIFF fil
 
 **Nothing is judged.** There is no pass or fail, because no published limit for these figures is used here.
 
-**Every figure has a floor or an error.** The floor of a level is the noise in the same output, so it includes the word length the converter writes. A level less than 12 dB above its floor is printed as `below`: it is an upper limit, not a measured image. The impulse response has the peak of the silence before it as its floor.
+**Every figure has a floor or an error.** The floor of a level is the noise in the same output, so it includes the word length the converter writes. A level less than 16 dB above its floor is printed as `below`: it is an upper limit, not a measured image. The impulse response has the peak of the silence before it as its floor.
 
 **The measurement proves itself first.** Before each pair, a linear interpolation is measured the same way. Its images are strong, and a formula gives their level and phase. If one line is off by more than -140 dB of the tone, the pair is not measured.
 

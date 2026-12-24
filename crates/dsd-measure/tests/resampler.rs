@@ -6,7 +6,9 @@ use dsd_measure::error::Result;
 use dsd_measure::pcm::PcmStream;
 use dsd_measure::resampler::{measure_pair, run, table};
 use dsd_measure::wav::{write_wav, Subtype};
+use dsd_signal::fir::firwin_lowpass;
 use dsd_signal::resample::{default_filter, resample_poly};
+use dsd_signal::window::Window;
 use serde_json::Value;
 use std::f64::consts::PI;
 use std::path::Path;
@@ -17,7 +19,19 @@ fn short_filter(x: &[f64], from: u32, to: u32) -> Vec<f64> {
     resample_poly(x, up, down, &h)
 }
 
-/// Its gain at `hz` before folding.
+/// A long filter whose own images are below -140 dB, for faults that are small.
+fn long_filter(x: &[f64], from: u32, to: u32) -> Vec<f64> {
+    let (up, down, _) = default_filter(to as usize, from as usize);
+    let widest = up.max(down);
+    let h = firwin_lowpass(
+        256 * widest + 1,
+        0.96 / widest as f64,
+        Window::Kaiser(16.0),
+    );
+    resample_poly(x, up, down, &h)
+}
+
+/// The gain of [`short_filter`] at `hz` before folding.
 fn formula(from: u32, to: u32, hz: f64) -> f64 {
     let (up, _, h) = default_filter(to as usize, from as usize);
     let (mid, fs) = ((h.len() / 2) as f64, up as f64 * from as f64);
@@ -34,9 +48,19 @@ fn faulty(
     kind: Subtype,
     fault: impl Fn(Vec<f64>) -> Vec<f64>,
 ) -> Result<Value> {
+    filtered(short_filter, from, to, kind, fault)
+}
+
+fn filtered(
+    filter: impl Fn(&[f64], u32, u32) -> Vec<f64>,
+    from: u32,
+    to: u32,
+    kind: Subtype,
+    fault: impl Fn(Vec<f64>) -> Vec<f64>,
+) -> Result<Value> {
     let converter = |i: &Path, o: &Path, rate: u32, _: &mut Work| {
         let (x, _) = PcmStream::open(i)?.read_all()?;
-        write_wav(o, &[fault(short_filter(&x[0], from, to))], rate, kind)
+        write_wav(o, &[fault(filter(&x[0], from, to))], rate, kind)
     };
     measure_pair(&converter, from, to, &NoControl)
 }
@@ -59,7 +83,12 @@ fn agrees_with_formula(from: u32, to: u32) {
     let pass = r["pass_band"]["points"].as_array().unwrap();
     assert!(pass.len() > 60, "{} tones", pass.len());
     for p in pass {
-        near(&p[1], want(num(&p[0])), 1e-5, &format!("pass band at {}", p[0]));
+        near(
+            &p[1],
+            want(num(&p[0])),
+            1e-5,
+            &format!("pass band at {}", p[0]),
+        );
     }
     let stop = r["stop_band"]["points"].as_array().unwrap();
     assert!(stop.len() > 20, "{} points", stop.len());
@@ -75,13 +104,22 @@ fn agrees_with_formula(from: u32, to: u32) {
     for name in ["images", "aliases"] {
         let w = &r[name]["worst"];
         if !w.is_null() {
-            near(&w["level_db"], want(num(&w["before_folding_hz"])), 0.001, name);
+            near(
+                &w["level_db"],
+                want(num(&w["before_folding_hz"])),
+                0.001,
+                name,
+            );
         }
     }
     // a linear-phase filter that is centred: no delay at any frequency
     near(&r["group_delay"]["at_1_khz_us"], 0.0, 0.001, "delay");
     near(&r["group_delay"]["variation_us"], 0.0, 0.001, "delay");
-    assert!(num(&r["group_delay"]["error_us"]) < 0.01, "{}", r["group_delay"]["error_us"]);
+    assert!(
+        num(&r["group_delay"]["error_us"]) < 0.01,
+        "{}",
+        r["group_delay"]["error_us"]
+    );
     near(&r["impulse"]["peak_us"], 0.0, 0.0, "peak");
     assert_eq!(r["polarity_inverted"], false);
     assert_eq!(r["samples_too_many"], 0);
@@ -155,8 +193,8 @@ fn a_group_delay_that_varies_is_found() {
 /// Multiplying the output by `1 + 2 e cos(2 pi 300 t)` puts an image 300 Hz to both sides of each tone, at the level `e`.
 #[test]
 fn a_small_image_is_found_where_it_was_put() {
-    let clean = faulty(44_100, 48_000, Subtype::Float64, |y| y).unwrap();
-    let r = faulty(44_100, 48_000, Subtype::Float64, |mut y| {
+    let clean = filtered(long_filter, 44_100, 48_000, Subtype::Float64, |y| y).unwrap();
+    let r = filtered(long_filter, 44_100, 48_000, Subtype::Float64, |mut y| {
         for (m, v) in y.iter_mut().enumerate() {
             *v *= 1.0 + 2e-6 * (2.0 * PI * (m % 160) as f64 / 160.0).cos();
         }
@@ -166,23 +204,23 @@ fn a_small_image_is_found_where_it_was_put() {
     // the image of the lowest tones: nothing but the planted fault is there
     let sum = |r: &Value| r["images"]["sum_for_each_tone"][2]["level_db"].clone();
     near(&sum(&r), -120.0 + 3.0103, 0.1, "two images at -120 dB");
-    assert!(num(&sum(&clean)) < -125.0, "{}", sum(&clean));
+    assert!(num(&sum(&clean)) < -140.0, "{}", sum(&clean));
 }
 
 #[test]
 fn a_16_bit_output_raises_the_floor_and_says_so() {
-    let r = faulty(44_100, 48_000, Subtype::Pcm16, |y| y).unwrap();
+    let r = filtered(long_filter, 44_100, 48_000, Subtype::Pcm16, |y| y).unwrap();
     assert_eq!(r["output_format"]["bits"], 16);
-    // rounding noise of 1/12 step squared, over the bins of the window (61 x 160 samples), relative to the tone
+    // rounding noise of 1/12 step squared, over the bins of the window (61 x 160 samples), relative to the tone; a tone
+    // that repeats 2 or 4 times in the window has it in a half or a quarter of the bins, 3 or 6 dB higher
     let per_bin = 10.0 * (2f64.powi(-30) / 12.0 / (0.125 * 4880.0)).log10();
-    let floors: Vec<f64> = r["stop_band"]["points"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|s| num(&s["floor_db"]))
-        .collect();
-    let mean = floors.iter().sum::<f64>() / floors.len() as f64;
-    assert!((mean - per_bin).abs() < 1.5, "floor {mean}, not {per_bin}");
+    for s in r["stop_band"]["points"].as_array().unwrap() {
+        let above = num(&s["floor_db"]) - per_bin;
+        assert!((-1.0..7.0).contains(&above), "{above} dB: {s}");
+        assert_eq!(s["at_floor"], true, "{s}");
+    }
+    // the filter has no image at this level: the strongest of about 10000 bins of noise is not called one
+    assert_eq!(r["images"]["worst"]["at_floor"], true, "{}", r["images"]["worst"]);
     near(&r["noise_and_distortion_db"], -92.0, 1.5, "all noise");
 }
 
@@ -218,8 +256,16 @@ fn unusual_rates_work_and_impossible_ones_are_refused() {
     let r = run(None, &[(11_025, 8_000), (8_000, 44_100)], &NoControl).unwrap();
     assert_eq!(r["errors"].as_array().unwrap().len(), 0, "{}", r["errors"]);
     let r = run(None, &[(44_100, 44_101)], &NoControl).unwrap();
-    assert!(r["errors"][0]["error"].as_str().unwrap().contains("common divisor"));
-    let e = run(Some("conv {input} {output}"), &[(44_100, 48_000)], &NoControl).unwrap_err();
+    assert!(r["errors"][0]["error"]
+        .as_str()
+        .unwrap()
+        .contains("common divisor"));
+    let e = run(
+        Some("conv {input} {output}"),
+        &[(44_100, 48_000)],
+        &NoControl,
+    )
+    .unwrap_err();
     assert!(e.to_string().contains("{rate}"), "{e}");
 }
 
@@ -237,7 +283,10 @@ fn the_built_in_converter_is_clean() {
         }
     }
     let text = table(&r);
-    assert!(text.contains("44100 Hz to 48000 Hz") && text.contains("group delay"), "{text}");
+    assert!(
+        text.contains("44100 Hz to 48000 Hz") && text.contains("group delay"),
+        "{text}"
+    );
 }
 
 /// The command line runs a real program with the three placeholders and ends with status 1 when a pair is not measured.
@@ -250,11 +299,25 @@ fn a_command_is_measured() {
     let x = dsd_measure::resampler::stimulus(44_100, 48_000).unwrap();
     let y = short_filter(&x, 44_100, 48_000);
     write_wav(Path::new(&path("48000")), &[y], 48_000, Subtype::Pcm24).unwrap();
-    std::fs::write(path("conv"), "test -s \"$1\" && cp \"$(dirname \"$0\")/$3\" \"$2\"\n").unwrap();
+    std::fs::write(
+        path("conv"),
+        "test -s \"$1\" && cp \"$(dirname \"$0\")/$3\" \"$2\"\n",
+    )
+    .unwrap();
     let go = |pairs: &str| {
         let o = Command::new(env!("CARGO_BIN_EXE_dsd-measure"))
-            .args(["resampler", "--pairs", pairs, "-o", &path("r.json"), "--command"])
-            .arg(format!("sh '{}' {{input}} {{output}} {{rate}}", path("conv")))
+            .args([
+                "resampler",
+                "--pairs",
+                pairs,
+                "-o",
+                &path("r.json"),
+                "--command",
+            ])
+            .arg(format!(
+                "sh '{}' {{input}} {{output}} {{rate}}",
+                path("conv")
+            ))
             .output()
             .unwrap();
         let r: Value = serde_json::from_slice(&std::fs::read(path("r.json")).unwrap()).unwrap();

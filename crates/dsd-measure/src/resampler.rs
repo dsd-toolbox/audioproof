@@ -7,7 +7,7 @@
 //!
 //! **Lines.** A converter by `L / M` (in lowest terms) turns a tone `f` into `f + k * from` for `k` = 0 to `L - 1`, each folded at
 //! half the output rate. `k` = 0 is the tone itself, or its alias when `f` is above half the output rate. The others are images.
-//! All other bins hold noise and distortion; their median gives the floor of the lines.
+//! All other bins hold noise and distortion; their mean without the strongest 1 % (harmonics) is the floor of the lines.
 //!
 //! **Proof.** Before a converter is measured, a linear interpolation goes the same way. Its images are strong and known in closed
 //! form: the lines have to agree with the formula in level and phase, or the pair is not measured.
@@ -39,8 +39,9 @@ pub const DEFAULT_PAIRS: [(u32, u32); 4] = [
 ];
 /// Largest difference from the formula of the linear interpolation, as a part of the tone (-140 dB).
 const PROOF_LIMIT: f64 = 1e-7;
-/// A level less than this above its floor is an upper limit. The strongest of many noise bins stands up to 10 dB above their mean.
-const FLOOR_MARGIN_DB: f64 = 12.0;
+/// A level less than this above its floor is an upper limit. The rounding error of a steady tone has the symmetry of the tone:
+/// it fills only half of the bins, and the strongest of 10000 bins then stands up to 16 dB above the mean.
+const FLOOR_MARGIN_DB: f64 = 16.0;
 
 fn db(a: f64) -> f64 {
     20.0 * a.max(1e-20).log10()
@@ -93,10 +94,7 @@ impl Plan {
         if from == to {
             return bad("the two rates are the same");
         }
-        if [from, to]
-            .iter()
-            .any(|r| !(8_000..=768_000).contains(r))
-        {
+        if [from, to].iter().any(|r| !(8_000..=768_000).contains(r)) {
             return bad("a rate has to be from 8000 to 768000 Hz");
         }
         let g = gcd(from as usize, to as usize);
@@ -139,7 +137,11 @@ impl Plan {
             let near = (0..=20).map(|i| edge * (1.0 + i as f64 / 100.0).max(1.005));
             let far = (1..=20).map(|i| edge * 1.2 + (0.995 * top - edge * 1.2) * i as f64 / 20.0);
             let far = far.filter(|_| 0.995 * top > 1.2 * edge);
-            tones.extend(near.chain(far).filter(|f| *f < 0.996 * top).map(|f| p.bin(f)));
+            tones.extend(
+                near.chain(far)
+                    .filter(|f| *f < 0.996 * top)
+                    .map(|f| p.bin(f)),
+            );
         }
         p.pairs.sort_unstable();
         p.pairs.dedup();
@@ -212,11 +214,7 @@ impl Plan {
     fn line_hz(&self, tone: usize, j: usize) -> f64 {
         let j = j as f64;
         let l = self.lines() as f64;
-        let k = if j > 0.0 && j >= l / 2.0 {
-            j - l
-        } else {
-            j
-        };
+        let k = if j > 0.0 && j >= l / 2.0 { j - l } else { j };
         (self.hz(tone) + k * self.from as f64).abs()
     }
     /// Where line `j` lies in the output, and whether it is folded.
@@ -276,12 +274,14 @@ fn analyse_tone(p: &Plan, y: &[f64], i: usize, delay: i64) -> Result<Tone> {
         .filter(|&b| !is_line[b])
         .map(power)
         .collect();
-    let mid = noise.len() / 2;
-    let median = *noise.select_nth_unstable_by(mid, f64::total_cmp).1;
+    // not the median: how it relates to the mean depends on the symmetry of the rounding error
+    noise.sort_unstable_by(f64::total_cmp);
+    noise.truncate((noise.len() * 99).div_ceil(100));
+    let mean = noise.iter().sum::<f64>() / noise.len() as f64;
     Ok(Tone {
         bin,
         lines,
-        noise: (median / std::f64::consts::LN_2).sqrt(), // the median of noise power is ln 2 of its mean
+        noise: mean.sqrt(),
         rest: rest.sqrt(),
     })
 }
@@ -468,7 +468,11 @@ fn figures(p: &Plan, a: &Analysis, proof: f64) -> Result<Value> {
     // pass band
     let pass: Vec<&Tone> = a.tones.iter().filter(|t| p.hz(t.bin) < edge).collect();
     let response = |t: &Tone| db(t.lines[0].norm() / gain);
-    let audio: Vec<&Tone> = pass.iter().copied().filter(|t| p.hz(t.bin) <= band).collect();
+    let audio: Vec<&Tone> = pass
+        .iter()
+        .copied()
+        .filter(|t| p.hz(t.bin) <= band)
+        .collect();
     let (low, high) = audio
         .iter()
         .map(|t| response(t))
@@ -521,7 +525,13 @@ fn figures(p: &Plan, a: &Analysis, proof: f64) -> Result<Value> {
         above.map(|t| (t, 0))
     };
     let audible = |x: &(&Tone, usize)| p.hz(p.line_bin(x.0.bin, x.1).0) <= band;
-    let total = |t: &Tone| t.lines[1..].iter().map(|v| v.norm_sqr()).sum::<f64>().sqrt();
+    let total = |t: &Tone| {
+        t.lines[1..]
+            .iter()
+            .map(|v| v.norm_sqr())
+            .sum::<f64>()
+            .sqrt()
+    };
     let per_tone: Vec<Value> = a
         .tones
         .iter()
@@ -625,7 +635,12 @@ fn reference(i: &Path, o: &Path, rate: u32, _: &mut Work) -> Result<()> {
     let (up, down) = (rate as usize / g, from as usize / g);
     let widest = up.max(down);
     let h = firwin_lowpass(256 * widest + 1, 0.96 / widest as f64, Window::Kaiser(16.0));
-    write_wav(o, &[resample_poly(&x[0], up, down, &h)], rate, Subtype::Float64)
+    write_wav(
+        o,
+        &[resample_poly(&x[0], up, down, &h)],
+        rate,
+        Subtype::Float64,
+    )
 }
 
 /// Measures the converter for every pair of rates; `None` is the built-in one. A pair that cannot be measured is in `errors`.
@@ -652,9 +667,7 @@ pub fn run(command: Option<&str>, pairs: &[(u32, u32)], ctl: &dyn Control) -> Re
         match measure_pair(converter, from, to, ctl) {
             Ok(r) => results.push(r),
             Err(Error::Cancelled) => return Err(Error::Cancelled),
-            Err(e) => {
-                errors.push(json!({"from_hz": from, "to_hz": to, "error": e.to_string()}))
-            }
+            Err(e) => errors.push(json!({"from_hz": from, "to_hz": to, "error": e.to_string()})),
         }
     }
     ctl.progress(1.0, "done");
@@ -723,7 +736,10 @@ pub fn table(r: &Value) -> String {
         );
         for name in ["images", "aliases"] {
             line(name, worst(&p[name]["worst"]));
-            line("", format!("up to {band}: {}", worst(&p[name]["worst_in_band"])));
+            line(
+                "",
+                format!("up to {band}: {}", worst(&p[name]["worst_in_band"])),
+            );
         }
         let i = &p["impulse"];
         line(
