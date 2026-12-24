@@ -8,7 +8,8 @@ What is planned and what has been done.
 
 - The full profile of class C against a reference. Class A and B are compared nightly; no full-profile run of class C was recorded with the Python version.
 - Limits for binary size, memory, dependencies and run time, held in CI.
-- `audio-verify` for lossy codecs and resamplers within measured limits.
+- PCM to PCM stages after the rate converters (`resampler`): bit depth and dither, then level and equaliser stages.
+- `audio-verify` for lossy codecs within measured limits.
 
 ## Done: real-music difference test
 

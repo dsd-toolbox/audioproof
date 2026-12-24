@@ -121,6 +121,15 @@ fn every_command_rejects_bad_values_with_status_2() {
             ],
         ),
         (
+            "resampler",
+            vec![
+                vec!["resampler", "--reference", "--pairs", "44100:44100"],
+                vec!["resampler"],
+                vec!["resampler", "--bogus"],
+                vec!["resampler", "--command", ""],
+            ],
+        ),
+        (
             "gate",
             vec![
                 vec!["gate", OK, OK, "--scale", "abc"],

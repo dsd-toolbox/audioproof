@@ -10,7 +10,7 @@ use dsd_measure::device::{
 };
 use dsd_measure::dsd::Kind;
 use dsd_measure::error::{Error, Result};
-use dsd_measure::{fileanalysis, gate, measure, modcheck, nulltest, pcm, plots, verify};
+use dsd_measure::{fileanalysis, gate, measure, modcheck, nulltest, pcm, plots, resampler, verify};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -203,6 +203,15 @@ fn cli_base() -> Command {
                 .arg(Arg::new("stimuli").long("stimuli").value_name("DIR").conflicts_with("reference").help("Keep the input files in this folder, and use the ones already there"))
                 .arg(Arg::new("compare").long("compare").num_args(2).value_names(["A.json", "B.json"]).conflicts_with_all(["command", "reference", "stimuli", "source", "rates", "form", "in-rate", "out"]).help("Compare the output bits recorded in two results. Status 0: all the same. 1: one differs. 2: not all could be compared"))
                 .arg(Arg::new("out").short('o').long("out").default_value("modcheck")),
+        )
+        .subcommand(
+            Command::new("resampler")
+                .about("Measure a PCM to PCM rate converter (class D)")
+                .long_about("Pass band, stop band, images, aliases, impulse response and group delay for each pair of rates, each with its measurement floor. Nothing is judged.\nStatus 0: every pair was measured. 1: at least one was not.")
+                .arg(Arg::new("command").long("command").required_unless_present("reference").conflicts_with("reference").help("The converter, with {input}, {output} and {rate}; run without a shell"))
+                .arg(Arg::new("reference").long("reference").action(ArgAction::SetTrue).help("Measure the built-in converter"))
+                .arg(Arg::new("pairs").long("pairs").num_args(1..).value_delimiter(',').value_name("FROM:TO").value_parser(resampler::parse_pair).help("Pairs of rates in Hz [default: 44100:48000 48000:44100 44100:96000 96000:44100]"))
+                .arg(Arg::new("out").short('o').long("out").help("Write every figure and curve to this JSON file")),
         )
         .subcommand(
             Command::new("audio-verify")
@@ -1216,6 +1225,21 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 Path::new(s.get_one::<String>("output").unwrap()),
             )?;
             Ok(ExitCode::SUCCESS)
+        }
+        Some(("resampler", s)) => {
+            let pairs: Vec<(u32, u32)> = match s.get_many("pairs") {
+                Some(p) => p.copied().collect(),
+                None => resampler::DEFAULT_PAIRS.to_vec(),
+            };
+            let command = s.get_one::<String>("command").map(String::as_str);
+            let ctl = progress_flag();
+            let r = resampler::run(command, &pairs, &ctl)?;
+            end_progress();
+            print!("{}", resampler::table(&r));
+            if let Some(out) = s.get_one::<String>("out") {
+                write_json(&r, Some(out))?;
+            }
+            Ok(run_status(&r))
         }
         Some(("audio-verify", s)) => {
             let secs = *s.get_one::<f64>("timeout").unwrap();

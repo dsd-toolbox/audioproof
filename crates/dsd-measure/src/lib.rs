@@ -28,6 +28,7 @@ pub mod outformat;
 pub mod pcm;
 #[cfg(feature = "plots")]
 pub mod plots;
+pub mod resampler;
 pub mod rng;
 pub mod signals;
 pub mod verify;

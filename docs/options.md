@@ -11,6 +11,7 @@ Every command of the program. `dsd-measure COMMAND --help` lists the options of 
 | `measure` | measures a class A, B or C device given by a command, with free choice of rates and tests |
 | `modcheck` | judges a modulator at DSD512 and DSD1024 against fixed limits; with `--source dsd64` a DSD-to-DSD converter |
 | `null` | compares two WAV or AIFF files after aligning them, or one DSD file through two or more [decoders](#the-null-test) |
+| `resampler` | measures a [PCM to PCM rate converter](#rate-converters) |
 | `signals` | writes the test signals a run feeds a converter, with their hashes |
 | `gate` | compares two results and fails when the new one is worse than its repeatability allows |
 | `audio-verify` | checks that a [FLAC decoder is bit-exact](audio-verify/README.md) and survives damaged files |
@@ -42,6 +43,42 @@ Every decoder gets the same file, and each is compared with the first. With only
 The comparison finds the delay, gain and polarity between two outputs and takes them away before it looks at the rest. They are in the result (`delay_us`, `gain_db`, `polarity_inverted`) and do not lower the null depth. For a check between two builds use `--gate`: it ends with status 1 when the gain is above 0.000001 dB, the delay above 0.001 microseconds, the polarity inverted, the null depth below 100 dB, the lengths different, or the alignment cannot be trusted. `--max-gain-db`, `--max-offset-us`, `--allow-inverted`, `--min-depth-db` and `--max-length-ms` change these limits. Only the shorter length is compared, and the result has both (`lengths`). With `--gain none` the gain is not looked for: a difference in level then shows in the null depth, and `--max-gain-db` has nothing to check.
 
 All outputs are held in memory: about 1.7 GB for five minutes of stereo at 352.8 kHz per decoder.
+
+## Rate converters
+
+What a PCM to PCM converter (class D) does to the signal, for each pair of rates:
+
+<!-- docs-run: skip="needs a converter" -->
+```sh
+dsd-measure resampler --command "sox {input} -b 32 {output} rate -v {rate}" --pairs 44100:48000 96000:44100 -o result.json
+```
+
+The command gets a 32-bit WAV file with one channel and writes a WAV or AIFF file at `{rate}`. Without `--pairs` it is measured from 44100 to 48000 and 96000 Hz and back. `--reference` measures the built-in converter instead of a command.
+
+| Figure | Meaning |
+|---|---|
+| pass band | highest and lowest level up to the band edge, relative to 1 kHz, and where the response is 0.1, 1 and 3 dB down. The band edge is 90 % of half the lower rate, at most 20 kHz |
+| stop band | the lowest frequency from which on everything measured is at least 60 or 100 dB down. When the rate goes up, this is read from the nearest image of each tone |
+| images | copies of a tone around multiples of the input rate, folded at half the output rate: the strongest one, and the strongest one that lands inside the band |
+| aliases | tones above half the output rate that come back below it. Only possible when the rate goes down |
+| impulse | how long the response rings before and after its peak, down to -60 dB. The JSON file has the samples |
+| group delay | at 1 kHz, and how much it varies up to the band edge. A converter that does not remove the delay of its filter shows it here |
+| gain | the level at 1 kHz, and whether the polarity is inverted |
+
+**Nothing is judged.** There is no pass or fail, because no published limit for these figures is used here.
+
+**Every figure has a floor or an error.** The floor of a level is the noise in the same output, so it includes the word length the converter writes. A level less than 12 dB above its floor is printed as `below`: it is an upper limit, not a measured image. The impulse response has the peak of the silence before it as its floor.
+
+**The measurement proves itself first.** Before each pair, a linear interpolation is measured the same way. Its images are strong, and a formula gives their level and phase. If one line is off by more than -140 dB of the tone, the pair is not measured.
+
+What it cannot show:
+
+- The response is measured at single tones: between 70 % and 120 % of half the lower rate they are 1 % of it apart, elsewhere wider. A narrow notch or peak between two tones is missed.
+- One impulse shows one position between the samples. A converter by a ratio such as 160/147 has other positions with other samples. The levels come from the tones and include all of them.
+- Harmonics are not listed, but everything that is not a tone, image or alias is summed for the 1 kHz tone (`noise_and_distortion_db`).
+- The rates have to be from 8000 to 768000 Hz with a common divisor of at least 25 Hz.
+
+Status 1 means that a pair could not be measured, for example because the output has another rate, is silent or is too short. The signal of a pair is held in memory.
 
 ## The gate
 

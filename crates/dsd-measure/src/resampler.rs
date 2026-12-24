@@ -1,0 +1,770 @@
+//! The `resampler` command: what a PCM to PCM rate converter does to the signal (class D).
+//!
+//! **Signal.** One file for each pair of rates: silence, one impulse, then steady tones one after the other. The rates have
+//! the greatest common divisor `g`. Every tone is a whole number of steps of `g / K` with a prime `K`, and it is analysed over
+//! `K / g` seconds. In that time the tone, every image and every alias make whole periods at both rates, so no window is needed
+//! and each of them has a bin of its own. As `K` is prime, no harmonic below the 16th falls on an image either.
+//!
+//! **Lines.** A converter by `L / M` (in lowest terms) turns a tone `f` into `f + k * from` for `k` = 0 to `L - 1`, each folded at
+//! half the output rate. `k` = 0 is the tone itself, or its alias when `f` is above half the output rate. The others are images.
+//! All other bins hold noise and distortion; their median gives the floor of the lines.
+//!
+//! **Proof.** Before a converter is measured, a linear interpolation goes the same way. Its images are strong and known in closed
+//! form: the lines have to agree with the formula in level and phase, or the pair is not measured.
+
+use crate::control::Control;
+use crate::device::{run_template, Work};
+use crate::error::{Error, Result};
+use crate::outformat;
+use crate::pcm::PcmStream;
+use crate::wav::{write_wav, Subtype};
+use dsd_signal::fft::rfft;
+use dsd_signal::fir::firwin_lowpass;
+use dsd_signal::resample::resample_poly;
+use dsd_signal::window::Window;
+use dsd_signal::Complex64;
+use serde_json::{json, Value};
+use std::collections::BTreeSet;
+use std::f64::consts::PI;
+use std::path::Path;
+
+/// Peak of the tones and of the impulse: 6 dB below full scale, so that no filter clips.
+const LEVEL: f64 = 0.5;
+/// The pairs that are measured when none is named.
+pub const DEFAULT_PAIRS: [(u32, u32); 4] = [
+    (44_100, 48_000),
+    (48_000, 44_100),
+    (44_100, 96_000),
+    (96_000, 44_100),
+];
+/// Largest difference from the formula of the linear interpolation, as a part of the tone (-140 dB).
+const PROOF_LIMIT: f64 = 1e-7;
+/// A level less than this above its floor is an upper limit. The strongest of many noise bins stands up to 10 dB above their mean.
+const FLOOR_MARGIN_DB: f64 = 12.0;
+
+fn db(a: f64) -> f64 {
+    20.0 * a.max(1e-20).log10()
+}
+
+fn gcd(a: usize, b: usize) -> usize {
+    if b == 0 {
+        a
+    } else {
+        gcd(b, a % b)
+    }
+}
+
+fn is_prime(n: usize) -> bool {
+    n > 1 && (2..).take_while(|d| d * d <= n).all(|d| n % d != 0)
+}
+
+/// `FROM:TO` in Hz.
+pub fn parse_pair(s: &str) -> std::result::Result<(u32, u32), String> {
+    let (a, b) = s.split_once(':').ok_or("a pair is FROM:TO in Hz")?;
+    let rate = |x: &str| x.trim().parse::<u32>().map_err(|e| format!("{x:?}: {e}"));
+    let pair = (rate(a)?, rate(b)?);
+    Plan::new(pair.0, pair.1).map_err(|e| e.to_string())?;
+    Ok(pair)
+}
+
+/// The signal of one pair of rates, and where its parts are. Times are in ticks of `1 / g` seconds: a whole number of samples
+/// at both rates.
+struct Plan {
+    from: u32,
+    to: u32,
+    /// Samples in a tick.
+    ticks_in: usize,
+    ticks_out: usize,
+    /// Ticks analysed for each tone; bins are `1 / (this time)` apart.
+    window: usize,
+    guard: usize,
+    impulse: usize,
+    first: usize,
+    /// Bin of every tone, ascending.
+    tones: Vec<usize>,
+    reference: usize,
+    /// Two tones near each other, for the group delay.
+    pairs: Vec<(usize, usize)>,
+}
+
+impl Plan {
+    fn new(from: u32, to: u32) -> Result<Self> {
+        let bad = |why: &str| Err(Error::Invalid(format!("{from}:{to}: {why}")));
+        if from == to {
+            return bad("the two rates are the same");
+        }
+        if [from, to]
+            .iter()
+            .any(|r| !(8_000..=768_000).contains(r))
+        {
+            return bad("a rate has to be from 8000 to 768000 Hz");
+        }
+        let g = gcd(from as usize, to as usize);
+        if g < 25 {
+            return bad("the rates need a common divisor of at least 25 Hz");
+        }
+        let window = (17.max(g / 5)..).find(|&k| is_prime(k)).unwrap();
+        let mut p = Plan {
+            from,
+            to,
+            ticks_in: from as usize / g,
+            ticks_out: to as usize / g,
+            window,
+            guard: g.div_ceil(10),
+            impulse: g.div_ceil(2),
+            first: g,
+            tones: vec![],
+            reference: 0,
+            pairs: vec![],
+        };
+        let edge = p.edge();
+        let mut pass: Vec<f64> = (0..16)
+            .map(|i| 20.0 * (0.7 * edge / 20.0).powf(i as f64 / 16.0))
+            .collect();
+        pass.extend((70..100).map(|i| edge * i as f64 / 100.0));
+        p.reference = p.bin(1000.0);
+        pass.push(1000.0);
+        let mut tones = BTreeSet::new();
+        for hz in pass {
+            let k = p.bin(hz);
+            tones.insert(k);
+            if hz <= 0.9 * edge {
+                let near = (k + 5..).find(|&k| p.usable(k)).unwrap();
+                tones.insert(near);
+                p.pairs.push((k, near));
+            }
+        }
+        let top = from as f64 / 2.0;
+        if top > edge {
+            let near = (0..=20).map(|i| edge * (1.0 + i as f64 / 100.0).max(1.005));
+            let far = (1..=20).map(|i| edge * 1.2 + (0.995 * top - edge * 1.2) * i as f64 / 20.0);
+            let far = far.filter(|_| 0.995 * top > 1.2 * edge);
+            tones.extend(near.chain(far).filter(|f| *f < 0.996 * top).map(|f| p.bin(f)));
+        }
+        p.pairs.sort_unstable();
+        p.pairs.dedup();
+        p.tones = tones.into_iter().collect();
+        Ok(p)
+    }
+    /// Half of the lower rate: what a converter can keep.
+    fn edge(&self) -> f64 {
+        self.from.min(self.to) as f64 / 2.0
+    }
+    /// The end of the audio band for this pair.
+    fn band(&self) -> f64 {
+        (0.9 * self.edge()).min(20_000.0)
+    }
+    fn hz(&self, bin: usize) -> f64 {
+        bin as f64 * self.to as f64 / self.bins_out() as f64
+    }
+    /// Samples of the analysis window, which is also the number of the bin at the sample rate.
+    fn bins_in(&self) -> usize {
+        self.ticks_in * self.window
+    }
+    fn bins_out(&self) -> usize {
+        self.ticks_out * self.window
+    }
+    /// A multiple of the prime would put images on harmonics. A large common divisor with the window would repeat the same few
+    /// samples, and the rounding error of a converter would sit in a few bins instead of all.
+    fn usable(&self, k: usize) -> bool {
+        k % self.window != 0 && gcd(k, self.bins_out()) <= 4
+    }
+    fn bin(&self, hz: f64) -> usize {
+        let k = ((hz / self.hz(1)).round() as usize).max(1);
+        (0..)
+            .flat_map(|d| [k.saturating_sub(d), k + d])
+            .find(|&k| k > 0 && self.usable(k))
+            .unwrap()
+    }
+    /// The tick at which the analysis of tone `i` starts, without the delay of the converter.
+    fn start(&self, i: usize) -> usize {
+        self.first + i * (self.window + 2 * self.guard) + self.guard
+    }
+    fn total(&self) -> usize {
+        self.start(self.tones.len()) + self.first / 2
+    }
+    fn signal(&self) -> Vec<f64> {
+        let mut x = vec![0.0; self.total() * self.ticks_in];
+        x[self.impulse * self.ticks_in] = LEVEL;
+        let (n, guard) = (self.bins_in(), self.guard * self.ticks_in);
+        let ramp = (self.from / 100) as usize;
+        let len = n + 2 * guard;
+        for (i, &k) in self.tones.iter().enumerate() {
+            let at = self.start(i) * self.ticks_in - guard;
+            for (j, v) in x[at..at + len].iter_mut().enumerate() {
+                let phase = (k as u64 * (at + j) as u64 % n as u64) as f64 / n as f64;
+                let edge = j.min(len - 1 - j);
+                let fade = if edge < ramp {
+                    0.5 - 0.5 * (PI * edge as f64 / ramp as f64).cos()
+                } else {
+                    1.0
+                };
+                *v = LEVEL * fade * (2.0 * PI * phase).cos();
+            }
+        }
+        x
+    }
+    /// The number of images of a tone, plus one for the tone.
+    fn lines(&self) -> usize {
+        self.ticks_out
+    }
+    /// The frequency that line `j` had before it was folded, counted from the nearest image.
+    fn line_hz(&self, tone: usize, j: usize) -> f64 {
+        let j = j as f64;
+        let l = self.lines() as f64;
+        let k = if j > 0.0 && j >= l / 2.0 {
+            j - l
+        } else {
+            j
+        };
+        (self.hz(tone) + k * self.from as f64).abs()
+    }
+    /// Where line `j` lies in the output, and whether it is folded.
+    fn line_bin(&self, tone: usize, j: usize) -> (usize, bool) {
+        let n = self.bins_out();
+        let b = (tone + j * self.bins_in()) % n;
+        if 2 * b > n {
+            (n - b, true)
+        } else {
+            (b, false)
+        }
+    }
+}
+
+/// The test signal for a pair of rates, one channel at `from`.
+pub fn stimulus(from: u32, to: u32) -> Result<Vec<f64>> {
+    Ok(Plan::new(from, to)?.signal())
+}
+
+/// One tone in the output, as parts of its input level.
+struct Tone {
+    bin: usize,
+    /// Gain and phase of the lines, see the top of this file.
+    lines: Vec<Complex64>,
+    /// Typical noise in one bin.
+    noise: f64,
+    /// Everything but the lines.
+    rest: f64,
+}
+
+fn analyse_tone(p: &Plan, y: &[f64], i: usize, delay: i64) -> Result<Tone> {
+    let (n, bin) = (p.bins_out(), p.tones[i]);
+    let at = (p.start(i) * p.ticks_out) as i64 + delay;
+    let part = usize::try_from(at)
+        .ok()
+        .and_then(|a| y.get(a..a + n))
+        .ok_or_else(|| Error::Format("the output ends before the last tone".into()))?;
+    let scale = 2.0 / (n as f64 * LEVEL);
+    let spec = rfft(part, n);
+    let mut is_line = vec![false; spec.len()];
+    let lines = (0..p.lines())
+        .map(|j| {
+            let (b, folded) = p.line_bin(bin, j);
+            is_line[b] = true;
+            let v = if folded { spec[b].conj() } else { spec[b] };
+            // the phase counts from the start of the file, not of the window
+            let turns = ((bin + j * p.bins_in()) % n) as u64 * (at as u64 % n as u64) % n as u64;
+            v * scale * Complex64::from_polar(1.0, -2.0 * PI * turns as f64 / n as f64)
+        })
+        .collect();
+    let power = |b: usize| (spec[b].norm() * scale).powi(2);
+    let rest: f64 = (1..spec.len()).filter(|&b| !is_line[b]).map(power).sum();
+    // the samples repeat `step` times in the window: only these bins can hold rounding errors
+    let step = gcd(bin, n);
+    let mut noise: Vec<f64> = (step..spec.len())
+        .step_by(step)
+        .filter(|&b| !is_line[b])
+        .map(power)
+        .collect();
+    let mid = noise.len() / 2;
+    let median = *noise.select_nth_unstable_by(mid, f64::total_cmp).1;
+    Ok(Tone {
+        bin,
+        lines,
+        noise: (median / std::f64::consts::LN_2).sqrt(), // the median of noise power is ln 2 of its mean
+        rest: rest.sqrt(),
+    })
+}
+
+struct Analysis {
+    /// Samples from the impulse to the highest point of the response.
+    delay: i64,
+    impulse: Value,
+    tones: Vec<Tone>,
+}
+
+fn analyse(p: &Plan, y: &[f64], ctl: &dyn Control) -> Result<Analysis> {
+    let fo = p.to as f64;
+    let origin = p.impulse * p.ticks_out;
+    let ms = |t: f64| (t * fo / 1000.0) as usize;
+    let (lo, hi) = (origin - ms(200.0), origin + ms(400.0));
+    let part = y
+        .get(lo..hi)
+        .ok_or_else(|| Error::Format("the output ends before the impulse response".into()))?;
+    let top = |x: &[f64]| x.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+    let peak = top(part);
+    let floor = top(&y[ms(50.0)..ms(250.0)]);
+    if peak < 1e-6 || peak < 4.0 * floor {
+        return Err(Error::Format(
+            "the impulse is not in the output: it is silent, too noisy, or more than 0.2 s early or 0.4 s late".into(),
+        ));
+    }
+    let at = part.iter().position(|v| v.abs() == peak).unwrap();
+    let delay = (lo + at) as i64 - origin as i64;
+    let us = |samples: f64| samples * 1e6 / fo;
+    // the ringing: from the first to the last sample above -60 dB of the peak
+    let loud = |v: &f64| v.abs() > peak * 1e-3;
+    let ringing = (floor < peak * 1e-3).then(|| {
+        let first = part.iter().position(loud).unwrap();
+        let last = part.iter().rposition(loud).unwrap();
+        (us((at - first) as f64), us((last - at) as f64))
+    });
+    let energy = |x: &[f64]| x.iter().map(|v| v * v).sum::<f64>();
+    let keep = ms(2.5).min(at);
+    let impulse = json!({
+        "peak": part[at] / LEVEL,
+        "peak_us": us(delay as f64),
+        "floor_db": db(floor / peak),
+        "ringing_before_us": ringing.map(|r| r.0),
+        "ringing_after_us": ringing.map(|r| r.1),
+        "energy_before_peak": energy(&part[..at]) / energy(part),
+        "sample_us": us(1.0),
+        "first_us": us(delay as f64 - keep as f64),
+        "samples": part[at - keep..(at + keep + 1).min(part.len())].iter().map(|v| v / LEVEL).collect::<Vec<_>>(),
+    });
+    let mut tones = Vec::with_capacity(p.tones.len());
+    for i in 0..p.tones.len() {
+        if ctl.cancelled() {
+            return Err(Error::Cancelled);
+        }
+        tones.push(analyse_tone(p, y, i, delay)?);
+    }
+    Ok(Analysis {
+        delay,
+        impulse,
+        tones,
+    })
+}
+
+/// Linear interpolation between the samples: the converter with a known fault.
+fn interpolate(x: &[f64], up: usize, down: usize) -> Vec<f64> {
+    (0..(x.len() * up).div_ceil(down))
+        .map(|m| {
+            let (i, r) = (m * down / up, (m * down % up) as f64 / up as f64);
+            x[i] * (1.0 - r) + x.get(i + 1).unwrap_or(&0.0) * r
+        })
+        .collect()
+}
+
+/// The response of [`interpolate`] at line `j`: a triangle of `2 L - 1` taps at `L` times the input rate.
+fn interpolation_gain(p: &Plan, tone: usize, j: usize) -> f64 {
+    let l = p.lines() as f64;
+    let turns = p.line_hz(tone, j) / p.from as f64;
+    ((PI * turns).sin() / (l * (PI * turns / l).sin())).powi(2)
+}
+
+/// A converter: reads the WAV file, writes a WAV or AIFF file at the rate given.
+pub type Convert<'a> = dyn Fn(&Path, &Path, u32, &mut Work) -> Result<()> + 'a;
+
+fn convert(
+    p: &Plan,
+    x: &[f64],
+    with: &Convert,
+    work: &mut Work,
+) -> Result<(Vec<f64>, Option<outformat::AudioFormat>)> {
+    let (i, o) = (work.path("input.wav"), work.path("output.wav"));
+    write_wav(&i, &[x.to_vec()], p.from, Subtype::Pcm32)?;
+    let done = with(&i, &o, p.to, work);
+    let _ = std::fs::remove_file(&i);
+    done?;
+    if !o.exists() {
+        return Err(Error::Format("the converter wrote no output file".into()));
+    }
+    let format = outformat::audio_format(&o).ok();
+    let read = PcmStream::open(&o).and_then(|s| s.read_all());
+    let _ = std::fs::remove_file(&o);
+    let (mut y, rate) = read?;
+    if rate != p.to {
+        return Err(Error::Format(format!(
+            "the converter was asked for {} Hz and wrote {rate} Hz",
+            p.to
+        )));
+    }
+    if y.len() != 1 {
+        return Err(Error::Format(format!(
+            "the converter was given one channel and wrote {}",
+            y.len()
+        )));
+    }
+    Ok((y.remove(0), format))
+}
+
+/// Measures the linear interpolation and returns the largest difference from its formula.
+fn prove(p: &Plan, x: &[f64], work: &mut Work, ctl: &dyn Control) -> Result<f64> {
+    let linear = |i: &Path, o: &Path, rate: u32, _: &mut Work| {
+        let (x, _) = PcmStream::open(i)?.read_all()?;
+        let y = interpolate(&x[0], p.ticks_out, p.ticks_in);
+        write_wav(o, &[y], rate, Subtype::Float64)
+    };
+    let (y, _) = convert(p, x, &linear, work)?;
+    let a = analyse(p, &y, ctl)?;
+    let error = a
+        .tones
+        .iter()
+        .flat_map(|t| t.lines.iter().enumerate().map(move |(j, v)| (t, j, v)))
+        .map(|(t, j, v)| (v - interpolation_gain(p, t.bin, j)).norm())
+        .fold(0.0, f64::max);
+    if a.delay != 0 || error > PROOF_LIMIT {
+        return Err(Error::Invalid(format!(
+            "the measurement does not find the known faults of a linear interpolation (delay {} samples, error {:.1} dB): nothing was measured",
+            a.delay,
+            db(error)
+        )));
+    }
+    Ok(error)
+}
+
+/// A level with the floor under it, both relative to the reference tone.
+fn level(amplitude: f64, floor: f64, gain: f64) -> Value {
+    let (l, f) = (db(amplitude / gain), db(floor / gain));
+    json!({"level_db": l, "floor_db": f, "at_floor": l < f + FLOOR_MARGIN_DB})
+}
+
+fn with(mut v: Value, more: Value) -> Value {
+    for (k, x) in more.as_object().unwrap() {
+        v[k] = x.clone();
+    }
+    v
+}
+
+/// The strongest of some lines, given as (tone, line).
+fn worst<'a>(
+    p: &Plan,
+    lines: impl Iterator<Item = (&'a Tone, usize)>,
+    floor: &dyn Fn(&Tone) -> f64,
+    gain: f64,
+) -> Value {
+    lines
+        .max_by(|a, b| a.0.lines[a.1].norm().total_cmp(&b.0.lines[b.1].norm()))
+        .map_or(Value::Null, |(t, j)| {
+            with(
+                level(t.lines[j].norm(), floor(t), gain),
+                json!({"tone_hz": p.hz(t.bin), "before_folding_hz": p.line_hz(t.bin, j), "lands_at_hz": p.hz(p.line_bin(t.bin, j).0)}),
+            )
+        })
+}
+
+fn figures(p: &Plan, a: &Analysis, proof: f64) -> Result<Value> {
+    let (edge, band, half_out) = (p.edge(), p.band(), p.to as f64 / 2.0);
+    let find = |bin: usize| a.tones.iter().find(|t| t.bin == bin).unwrap();
+    let reference = find(p.reference);
+    let gain = reference.lines[0].norm();
+    if gain < 1e-6 {
+        return Err(Error::Format("the 1 kHz tone is not in the output".into()));
+    }
+    let floor = |t: &Tone| t.noise.max(proof);
+    let error_db = |t: &Tone| 20.0 * (1.0 + floor(t) / t.lines[0].norm().max(floor(t))).log10();
+
+    // pass band
+    let pass: Vec<&Tone> = a.tones.iter().filter(|t| p.hz(t.bin) < edge).collect();
+    let response = |t: &Tone| db(t.lines[0].norm() / gain);
+    let audio: Vec<&Tone> = pass.iter().copied().filter(|t| p.hz(t.bin) <= band).collect();
+    let (low, high) = audio
+        .iter()
+        .map(|t| response(t))
+        .fold((f64::MAX, f64::MIN), |(l, h), r| (l.min(r), h.max(r)));
+
+    // stop band: tones above half the output rate, and the nearest image of the tones below it
+    let mut stop: Vec<(f64, f64, f64, f64)> = vec![];
+    for t in &a.tones {
+        let f = p.hz(t.bin);
+        if f > half_out {
+            stop.push((f, t.lines[0].norm(), floor(t), p.hz(p.line_bin(t.bin, 0).0)));
+        }
+        if p.lines() > 1 {
+            let j = p.lines() - 1;
+            let lands = p.hz(p.line_bin(t.bin, j).0);
+            stop.push((p.line_hz(t.bin, j), t.lines[j].norm(), floor(t), lands));
+        }
+    }
+    stop.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // the lowest measured frequency from which on everything is at least this much down
+    let down_from = |x: f64| {
+        stop.iter()
+            .rev()
+            .take_while(|s| db(s.1 / gain) <= -x)
+            .last()
+            .map(|s| s.0)
+    };
+    // where the response first falls this much, between two measured points
+    let curve: Vec<(f64, f64)> = pass
+        .iter()
+        .filter(|t| t.bin >= p.reference)
+        .map(|t| (p.hz(t.bin), response(t)))
+        .chain(stop.iter().map(|s| (s.0, db(s.1 / gain))))
+        .collect();
+    let falls = |x: f64| {
+        curve.windows(2).find(|w| w[1].1 < -x).map(|w| {
+            let ((f0, r0), (f1, r1)) = (w[0], w[1]);
+            f0 + (f1 - f0) * ((r0 + x) / (r0 - r1)).clamp(0.0, 1.0)
+        })
+    };
+
+    // images and aliases
+    let every_image = || {
+        a.tones
+            .iter()
+            .flat_map(|t| (1..p.lines()).map(move |j| (t, j)))
+    };
+    let every_alias = || {
+        let above = a.tones.iter().filter(|t| p.hz(t.bin) > half_out);
+        above.map(|t| (t, 0))
+    };
+    let audible = |x: &(&Tone, usize)| p.hz(p.line_bin(x.0.bin, x.1).0) <= band;
+    let total = |t: &Tone| t.lines[1..].iter().map(|v| v.norm_sqr()).sum::<f64>().sqrt();
+    let per_tone: Vec<Value> = a
+        .tones
+        .iter()
+        .filter(|_| p.lines() > 1)
+        .map(|t| {
+            let f = floor(t) * ((p.lines() - 1) as f64).sqrt();
+            with(level(total(t), f, gain), json!({"tone_hz": p.hz(t.bin)}))
+        })
+        .collect();
+
+    // group delay: the phase between two neighbouring tones, counted from the peak of the impulse response
+    let coarse = a.delay as f64 / p.to as f64;
+    let delays: Vec<(f64, f64, f64)> = p
+        .pairs
+        .iter()
+        .map(|&(k1, k2)| {
+            let (t1, t2) = (find(k1), find(k2));
+            let (h1, h2) = (t1.lines[0], t2.lines[0]);
+            let w = 2.0 * PI * (p.hz(k2) - p.hz(k1));
+            let turn = h2 * h1.conj() * Complex64::from_polar(1.0, w * coarse);
+            let part = |t: &Tone, h: Complex64| floor(t) / h.norm().max(1e-20);
+            let error = part(t1, h1).hypot(part(t2, h2)) / w;
+            let f = (p.hz(k1) + p.hz(k2)) / 2.0;
+            (f, (coarse - turn.arg() / w) * 1e6, error * 1e6)
+        })
+        .collect();
+    let heard: Vec<_> = delays.iter().filter(|d| d.0 <= band).collect();
+    let (short, long) = heard
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(l, h), d| (l.min(d.1), h.max(d.1)));
+    let at_1k = &delays[p.pairs.iter().position(|x| x.0 == p.reference).unwrap()];
+
+    Ok(json!({
+        "from_hz": p.from,
+        "to_hz": p.to,
+        "band_hz": band,
+        "gain_db": db(gain),
+        "gain_error_db": error_db(reference),
+        "polarity_inverted": (reference.lines[0]
+            * Complex64::from_polar(1.0, 2.0 * PI * p.hz(p.reference) * at_1k.1 * 1e-6)).re < 0.0,
+        "noise_and_distortion_db": db(reference.rest / gain),
+        "pass_band": {
+            "highest_db": high,
+            "lowest_db": low,
+            "error_db": audio.iter().map(|t| error_db(t)).fold(0.0, f64::max),
+            "down_0_1_db_hz": falls(0.1),
+            "down_1_db_hz": falls(1.0),
+            "down_3_db_hz": falls(3.0),
+            "points": pass.iter().map(|t| json!([p.hz(t.bin), response(t)])).collect::<Vec<_>>(),
+        },
+        "stop_band": {
+            "to_hz": stop.last().map(|s| s.0),
+            "down_60_db_from_hz": down_from(60.0),
+            "down_100_db_from_hz": down_from(100.0),
+            "points": stop.iter().map(|s| with(level(s.1, s.2, gain), json!({"hz": s.0, "lands_at_hz": s.3}))).collect::<Vec<_>>(),
+        },
+        "images": {
+            "per_tone": p.lines() - 1,
+            "worst": worst(p, every_image(), &floor, gain),
+            "worst_in_band": worst(p, every_image().filter(audible), &floor, gain),
+            "sum_for_each_tone": per_tone,
+        },
+        "aliases": {
+            "worst": worst(p, every_alias(), &floor, gain),
+            "worst_in_band": worst(p, every_alias().filter(audible), &floor, gain),
+        },
+        "impulse": a.impulse,
+        "group_delay": {
+            "at_1_khz_us": at_1k.1,
+            "variation_us": long - short,
+            "error_us": heard.iter().map(|d| d.2).fold(0.0, f64::max),
+            "points": delays.iter().map(|d| json!([d.0, d.1])).collect::<Vec<_>>(),
+        },
+        "proof": {"converter": "linear interpolation", "largest_error_db": db(proof), "limit_db": db(PROOF_LIMIT)},
+    }))
+}
+
+/// Everything about one pair of rates.
+pub fn measure_pair(
+    with_converter: &Convert,
+    from: u32,
+    to: u32,
+    ctl: &dyn Control,
+) -> Result<Value> {
+    let p = Plan::new(from, to)?;
+    let mut work = Work::new(None)?;
+    let x = p.signal();
+    let proof = prove(&p, &x, &mut work, ctl)?;
+    let (y, format) = convert(&p, &x, with_converter, &mut work)?;
+    let due = p.total() * p.ticks_out;
+    let mut r = figures(&p, &analyse(&p, &y, ctl)?, proof)?;
+    r["samples_too_many"] = json!(y.len() as i64 - due as i64);
+    r["output_format"] = format.map_or(Value::Null, |f| f.to_json());
+    Ok(r)
+}
+
+/// The built-in converter: a linear-phase filter of 256 periods of the lower rate, Kaiser window.
+fn reference(i: &Path, o: &Path, rate: u32, _: &mut Work) -> Result<()> {
+    let (x, from) = PcmStream::open(i)?.read_all()?;
+    let g = gcd(from as usize, rate as usize);
+    let (up, down) = (rate as usize / g, from as usize / g);
+    let widest = up.max(down);
+    let h = firwin_lowpass(256 * widest + 1, 0.96 / widest as f64, Window::Kaiser(16.0));
+    write_wav(o, &[resample_poly(&x[0], up, down, &h)], rate, Subtype::Float64)
+}
+
+/// Measures the converter for every pair of rates; `None` is the built-in one. A pair that cannot be measured is in `errors`.
+pub fn run(command: Option<&str>, pairs: &[(u32, u32)], ctl: &dyn Control) -> Result<Value> {
+    if let Some(c) = command {
+        if let Some(word) = ["{input}", "{output}", "{rate}"]
+            .iter()
+            .find(|w| !c.contains(**w))
+        {
+            return Err(Error::Invalid(format!("the command has no {word}")));
+        }
+    }
+    let external = |i: &Path, o: &Path, rate: u32, work: &mut Work| {
+        run_template(command.unwrap_or_default(), i, o, Some(rate), work, ctl)
+    };
+    let converter: &Convert = if command.is_some() {
+        &external
+    } else {
+        &reference
+    };
+    let (mut results, mut errors) = (vec![], vec![]);
+    for (i, &(from, to)) in pairs.iter().enumerate() {
+        ctl.progress(i as f64 / pairs.len() as f64, &format!("{from} to {to} Hz"));
+        match measure_pair(converter, from, to, ctl) {
+            Ok(r) => results.push(r),
+            Err(Error::Cancelled) => return Err(Error::Cancelled),
+            Err(e) => {
+                errors.push(json!({"from_hz": from, "to_hz": to, "error": e.to_string()}))
+            }
+        }
+    }
+    ctl.progress(1.0, "done");
+    Ok(json!({
+        "class": "D",
+        "converter": command.unwrap_or("reference"),
+        "version": env!("CARGO_PKG_VERSION"),
+        "pairs": results,
+        "errors": errors,
+    }))
+}
+
+/// The main figures as text, one block for each pair.
+pub fn table(r: &Value) -> String {
+    let mut out = String::new();
+    let mut line = |name: &str, text: String| {
+        out.push_str(format!("  {name:<14}{text}").trim_end());
+        out.push('\n');
+    };
+    let num = |v: &Value, digits: usize| match v.as_f64() {
+        Some(x) => format!("{x:.digits$}"),
+        None => "none".into(),
+    };
+    let hz = |v: &Value| match v.as_f64() {
+        Some(x) => format!("{x:.0} Hz"),
+        None => "not reached".into(),
+    };
+    let worst = |v: &Value| match v["level_db"].as_f64() {
+        Some(_) => format!(
+            "{}{} dB (floor {} dB), tone {} lands at {}",
+            if v["at_floor"] == true { "below " } else { "" },
+            // at the floor the figure is only a limit
+            num(&v["level_db"], 1),
+            num(&v["floor_db"], 1),
+            hz(&v["tone_hz"]),
+            hz(&v["lands_at_hz"])
+        ),
+        None => "none possible".into(),
+    };
+    for p in r["pairs"].as_array().into_iter().flatten() {
+        line(
+            &format!("{} to {}", hz(&p["from_hz"]), hz(&p["to_hz"])),
+            String::new(),
+        );
+        let band = hz(&p["band_hz"]);
+        let b = &p["pass_band"];
+        line(
+            "pass band",
+            format!(
+                "{} to {} dB up to {band} (+- {:.1e} dB); -0.1 dB at {}, -3 dB at {}",
+                num(&b["lowest_db"], 4),
+                num(&b["highest_db"], 4),
+                b["error_db"].as_f64().unwrap_or(f64::NAN),
+                hz(&b["down_0_1_db_hz"]),
+                hz(&b["down_3_db_hz"])
+            ),
+        );
+        let s = &p["stop_band"];
+        line(
+            "stop band",
+            format!(
+                "-60 dB from {}, -100 dB from {}",
+                hz(&s["down_60_db_from_hz"]),
+                hz(&s["down_100_db_from_hz"])
+            ),
+        );
+        for name in ["images", "aliases"] {
+            line(name, worst(&p[name]["worst"]));
+            line("", format!("up to {band}: {}", worst(&p[name]["worst_in_band"])));
+        }
+        let i = &p["impulse"];
+        line(
+            "impulse",
+            format!(
+                "rings {} us before and {} us after the peak (to -60 dB; floor {} dB)",
+                num(&i["ringing_before_us"], 0),
+                num(&i["ringing_after_us"], 0),
+                num(&i["floor_db"], 1)
+            ),
+        );
+        let g = &p["group_delay"];
+        line(
+            "group delay",
+            format!(
+                "{} us at 1 kHz, varies by {} us up to {band} (+- {:.1e} us)",
+                num(&g["at_1_khz_us"], 3),
+                num(&g["variation_us"], 3),
+                g["error_us"].as_f64().unwrap_or(f64::NAN)
+            ),
+        );
+        line(
+            "gain",
+            format!(
+                "{} dB (+- {:.1e} dB){}",
+                num(&p["gain_db"], 4),
+                p["gain_error_db"].as_f64().unwrap_or(f64::NAN),
+                if p["polarity_inverted"] == true {
+                    ", polarity inverted"
+                } else {
+                    ""
+                }
+            ),
+        );
+    }
+    for e in r["errors"].as_array().into_iter().flatten() {
+        let text = e["error"].as_str().unwrap_or("").to_string();
+        line(
+            "NOT MEASURED",
+            format!("{} to {}: {text}", hz(&e["from_hz"]), hz(&e["to_hz"])),
+        );
+    }
+    out
+}

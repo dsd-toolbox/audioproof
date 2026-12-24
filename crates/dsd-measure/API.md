@@ -115,10 +115,13 @@ All return `serde_json::Value` (or plain values) and take a `&dyn Control` where
   verdict when the output word length is the limit. With `NullOptions::limits = Some(NullLimits::default())` the result has a part `limits` with `pass` and the
   list `exceeded`; without it the result is described, not judged. A gain, a delay or an inverted polarity does not lower the depth, so a check between two
   builds needs the limits.
+* `resampler`: what a PCM to PCM rate converter does (class D). `resampler::run(command, &[(from, to)], ctl) -> Result<Value>` takes a command with `{input}`, `{output}`
+  and `{rate}`, or `None` for the built-in converter; `measure_pair(&converter, from, to, ctl)` takes a function; `table(&result) -> String`. Every level has a `floor_db`,
+  and `at_floor` marks a level that is only an upper limit. A pair that could not be measured is in `errors`.
 * `gate`: release gate over two whole results (`results.json`, or the return value of `measure_device`). `gate::load_result(path) -> Result<Value>`,
   `check_same_conditions(&old, &new) -> Vec<String>` (empty means comparable), `compare(&old, &new, scale, &accept) -> Result<Vec<Value>>` (one row per figure in
   `GATE_METRICS`; `accept` names figures that may be missing), `passed(&rows) -> bool`, `format_table(&rows, old_name, new_name)`. Nothing measured is never a pass.
-* Command line (binary only, behind the default `cli` feature using `clap` 4.6): `file`, `stimulus`, `measure`, `quick`, `run`, `null`, `modcheck`, `gate`, `dr`, `modulate`, `versions`.
+* Command line (binary only, behind the default `cli` feature using `clap` 4.6): `file`, `stimulus`, `measure`, `quick`, `run`, `null`, `modcheck`, `resampler`, `gate`, `dr`, `modulate`, `versions`.
   Library consumers can pass `--no-default-features` to avoid pulling in `clap` or `toml`.
 
 ## Example for an app shell
