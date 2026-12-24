@@ -1,0 +1,86 @@
+# audio-verify: is a FLAC decoder bit-exact, and does it survive damaged files? See docs/audio-verify/action.md.
+#
+# The caller builds its decoder earlier in the same job and passes the command. This action builds dsd-measure
+# from its own checkout, so the one pinned commit names both the action and the tool. Needs cargo, Rust 1.85 or
+# later, and bash. Uses no secrets; the network only for the crates in Cargo.lock.
+name: audio-verify
+description: Check that a FLAC decoder is bit-exact and that damaged files do not crash it.
+inputs:
+  command:
+    description: The decoder, with {input} (FLAC) and {output} (WAV). Runs in the workspace, without a shell.
+    required: true
+  corpus:
+    description: Folder with more .flac files, all of them valid. Empty for the built-in files only.
+    default: ""
+  fuzz:
+    description: Number of files with random damage.
+    default: "200"
+  seed:
+    description: Seed of the random damage.
+    default: "1"
+  timeout:
+    description: Longest time for one file, in seconds.
+    default: "30"
+  out:
+    description: Report folder, relative to the workspace.
+    default: audio-verify
+  artifact-name:
+    description: Name of the uploaded report; give each job of a workflow run its own. Empty uploads nothing.
+    default: audio-verify
+outputs:
+  result:
+    description: pass, fail (a mismatch, a crash or a hang) or error (the check could not run).
+    value: ${{ steps.verify.outputs.result || 'error' }}
+runs:
+  using: composite
+  steps:
+    - name: Build dsd-measure
+      shell: bash
+      # In the action's own folder, and without the caller's settings: its toolchain file and flags are for its own code.
+      run: |
+        cd "$GITHUB_ACTION_PATH/../../.."
+        env -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u CARGO_BUILD_TARGET \
+          cargo build --release --locked -p dsd-measure --target-dir target
+    - name: Verify
+      id: verify
+      shell: bash
+      env:
+        CMD: ${{ inputs.command }}
+        CORPUS: ${{ inputs.corpus }}
+        FUZZ: ${{ inputs.fuzz }}
+        SEED: ${{ inputs.seed }}
+        TIMEOUT: ${{ inputs.timeout }}
+        OUT: ${{ inputs.out }}
+      run: |
+        log=$(mktemp)
+        status=0
+        "$GITHUB_ACTION_PATH/../../../target/release/dsd-measure" audio-verify --command="$CMD" ${CORPUS:+"--corpus=$CORPUS"} \
+          --fuzz="$FUZZ" --seed="$SEED" --timeout="$TIMEOUT" --out="$OUT" 2>&1 | tr '\r' '\n' > "$log" || status=${PIPESTATUS[0]}
+        case "$status" in
+          0) result=pass title="audio-verify: pass" ;;
+          1) result=fail title="audio-verify: FAIL" ;;
+          *) result=error title="audio-verify: could not run" ;;
+        esac
+        echo "result=$result" >> "$GITHUB_OUTPUT"
+        # File names of the corpus are in the output: print it with workflow commands switched off.
+        token=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+        echo "::stop-commands::$token"
+        cat "$log"
+        echo "::$token::"
+        {
+          echo "### $title"
+          echo
+          echo '```text'
+          { grep -Ev '^ *[0-9.]+ %|^$' "$log" || true; } | tail -n 40 | tr '`' "'"   # without the progress lines
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+        rm -f "$log"
+        if [ "$status" -ne 0 ]; then echo "::error title=$title::exit status $status, see the log"; fi
+        exit "$status"
+    - name: Keep the report
+      if: ${{ !cancelled() && inputs.artifact-name != '' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ inputs.out }}
+        if-no-files-found: ignore

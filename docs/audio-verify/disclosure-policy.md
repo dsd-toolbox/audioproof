@@ -18,7 +18,7 @@ Do not open a public issue. Use the repository's **Security** tab, **Report a vu
 
 ## If results are published
 
-There is no results page yet. One would list a project's name and outcome only after the project has had the chance to respond to a private report, and would never show an unfixed security finding.
+The [results page](results.md) lists a project's name and outcome. A failure is listed only after the project has had the chance to respond to a private report, and an unfixed security finding is never listed.
 
 ## Conformance files
 
