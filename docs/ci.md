@@ -30,9 +30,9 @@ The board has 6 cores and 7 GiB of memory. No step comes near that limit. Measur
 
 | Step | Time | Peak memory of the largest process |
 |---|---:|---:|
-| Build | 3 min 10 s | 473 MiB |
-| Tests | 28 min 33 s | 477 MiB |
-| `modcheck`, five rates | 4 min 54 s | 246 MiB |
+| Build | 3 min 18 s | 473 MiB |
+| Tests | 35 min 31 s | 794 MiB |
+| `modcheck`, five rates | 5 min 7 s | 248 MiB |
 
 The run keeps its `modcheck.json`, to [compare the bits with x86-64](high-rates.md#the-same-bits-on-two-machines).
 
