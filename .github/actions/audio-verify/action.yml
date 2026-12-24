@@ -71,7 +71,7 @@ runs:
           echo "### $title"
           echo
           echo '```text'
-          tail -n 40 "$log" | tr '`' "'"
+          { grep -Ev '^ *[0-9.]+ %' "$log" || true; } | tail -n 40 | tr '`' "'"   # without the progress lines
           echo '```'
         } >> "$GITHUB_STEP_SUMMARY"
         rm -f "$log"

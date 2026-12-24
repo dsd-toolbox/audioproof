@@ -20,7 +20,7 @@ fn decode() -> Result<(), Box<dyn Error>> {
     let (Some(input), Some(output)) = (args.next(), args.next()) else {
         return Err("usage: flac-decoder INPUT OUTPUT".into());
     };
-    let (info, pcm) = rusty_flac::decode_verified(&std::fs::read(input)?)?;
+    let (info, pcm) = rusty_flac::decode(&std::fs::read(input)?)?;
     let bytes = info.bits_per_sample.div_ceil(8);
     // WAV holds whole bytes: a 12 or 20-bit sample sits at the top of them, and 8-bit samples have an offset
     let up = bytes * 8 - info.bits_per_sample;
