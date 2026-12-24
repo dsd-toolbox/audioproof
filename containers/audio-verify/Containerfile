@@ -1,19 +1,16 @@
 # Reference FLAC programs (xiph/flac) and the FLAC decoder testbench (CC0), for audio-verify.
 # build-reference.sh holds the versions and hashes and does the work; the build stops when a hash differs.
 # FLAC only: another codec gets an image of its own.
-ARG BASE=registry.fedoraproject.org/fedora:43
-ARG MINIMAL=registry.fedoraproject.org/fedora-minimal:43
-
-FROM ${BASE} AS build
+FROM registry.fedoraproject.org/fedora:43@sha256:540a478fc25d266a6c63f13050b6dfd6232e9937c8af9025e7eb3c4e6e7d8a51 AS build
 RUN dnf -y install --setopt=install_weak_deps=False gcc make xz curl tar gzip diffutils findutils && dnf clean all
 COPY build-reference.sh check-corpus.sh corpus.sha256 /src/
 RUN sh /src/build-reference.sh /out
 
-FROM ${MINIMAL}
+FROM registry.fedoraproject.org/fedora-minimal:43@sha256:f7e60e35e2156297f38da14e5a1129a0ccfc45df8b887b722314d50eb843de86
 LABEL org.opencontainers.image.title="audio-verify-flac" \
       org.opencontainers.image.description="Reference FLAC programs and the CC0 FLAC decoder testbench, pinned" \
       org.opencontainers.image.licenses="BSD-3-Clause AND GPL-2.0-or-later AND CC0-1.0" \
-      org.opencontainers.image.source="https://github.com/xiph/flac"
+      org.opencontainers.image.source="https://github.com/dsd-toolbox/audioproof"
 COPY --from=build /out/flac /opt/flac
 COPY --from=build /out/corpus /opt/corpus
 ENV PATH=/opt/flac/bin:/usr/bin:/bin AUDIO_VERIFY_CORPUS=/opt/corpus/flac-test-files

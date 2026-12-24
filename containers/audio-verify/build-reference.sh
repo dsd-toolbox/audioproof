@@ -48,6 +48,8 @@ make -s -C src/flac install
 make -s -C src/metaflac install
 install -D -m 0644 COPYING.GPL "$prefix/flac/share/licenses/COPYING.GPL"
 install -D -m 0644 COPYING.Xiph "$prefix/flac/share/licenses/COPYING.Xiph"
+# The programs are GPL: who gets them gets their source with them.
+install -D -m 0644 "$work/flac.tar.xz" "$prefix/flac/share/source/flac-$FLAC_VERSION.tar.xz"
 
 # The result has to work: the right version, and every file of the common subset decodes without an error.
 # A warning is not an error: some files leave out the number of samples on purpose.

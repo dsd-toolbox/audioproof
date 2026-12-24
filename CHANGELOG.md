@@ -4,6 +4,10 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
+### Added
+
+- The [FLAC reference image](docs/reference-tools.md#the-flac-reference-image), with `flac` 1.5.0 and the IETF decoder testbench, is published with each release as `ghcr.io/dsd-toolbox/audio-verify-flac`, for Linux on x86-64.
+
 ## 0.3.0 - 2026-12-24
 
 Measuring PCM: rate converters, stages that keep the rate, and files that have to be identical. No figure of 0.2.1 changes.

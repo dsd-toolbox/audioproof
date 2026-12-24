@@ -27,9 +27,11 @@ The final tag starts `release.yml` on GitHub. It runs the whole test suite on ea
 - `SHA256SUMS` for all of them, and build provenance: `gh attestation verify FILE --repo dsd-toolbox/audioproof`
 - the section of this version from the changelog, and below it "Tested before release": what was run on this commit, counted from the job records
 
+The same run pushes the [FLAC reference image](reference-tools.md#the-flac-reference-image) to `ghcr.io/dsd-toolbox/audio-verify-flac`, with build provenance. It does so before anybody looks at the draft, and the release does not wait for it. GitHub makes a new package private: after the first push, an owner of the organisation sets it to public once, in the settings of the package.
+
 Look at the draft, download one file and check its sum, then publish it. macOS builds from source. Nothing is uploaded to crates.io.
 
-A manual run of `release.yml` is a dry run: the same tests and files, and no release.
+A manual run of `release.yml` is a dry run: the same tests, files and image, and no release; nothing is pushed.
 
 <!-- docs-audit:begin -->
 ## After the release: run the docs audit
