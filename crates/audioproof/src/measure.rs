@@ -36,6 +36,8 @@ pub const REF_FS: f64 = 352800.0;
 pub const REF_NFFT: usize = 1 << 18;
 /// Version of the metric definitions in results.json (as in Python).
 /// 3: tone levels (fundamental, multitone, J-Test carrier, linearity) in dBFS re the rms of a full-scale sine, as noise is.
+/// 4: every figure refers to the level of the input.
+/// 5: ringing, filter corners and group delay of class A without the noise of the stream; null where they cannot be read.
 pub const ANALYSIS_VERSION: u32 = 5;
 pub const DITHER_LSB: f64 = 4.656612873077393e-10; // 2^-31
 pub const THIRD_OCTAVE: [f64; 31] = [
@@ -1192,10 +1194,12 @@ impl Ctx<'_, '_> {
                 |b, (i, v)| if v.abs() > b.1 { (i, v.abs()) } else { b },
             )
             .0;
-        self.plots.insert(
-            "impulse".into(),
-            json!({"fs": r.fs, "h": h, "center": center, "output_rate": fs}),
-        );
+        if ok {
+            self.plots.insert(
+                "impulse".into(),
+                json!({"fs": r.fs, "h": h, "center": center, "output_rate": fs}),
+            );
+        }
         self.m.insert("impulse".into(), im);
         self.filter_figures(&h, r.fs, fs, true, ok, r.response_floor_db());
         Ok(())

@@ -177,3 +177,136 @@ fn a_converter_that_cannot_be_measured_is_refused() {
     assert!(e.contains("ends before"), "{e}");
     assert!(Plan::new(2_822_400, 0).is_err() && Plan::new(2_822_400, 44_101).is_err());
 }
+
+mod measured {
+    use audioproof::control::{Control, NoControl};
+    use audioproof::decode::to_rate;
+    use audioproof::device::{Device, DeviceClass, DsdOut, ReferenceDevice, Work};
+    use audioproof::error::Result;
+    use audioproof::measure::measure_device;
+    use audioproof::rng::Pcg64;
+    use serde_json::Value;
+
+    /// The built-in decoder with something done to its output; the second argument counts the runs.
+    struct Spoilt(
+        ReferenceDevice,
+        fn(&mut Vec<f64>, u64),
+        std::sync::atomic::AtomicU64,
+        u32,
+    );
+    impl Device for Spoilt {
+        fn name(&self) -> &str {
+            "spoilt"
+        }
+        fn dsd_rate(&self) -> u32 {
+            self.0.dsd_rate()
+        }
+        fn klass(&self) -> DeviceClass {
+            DeviceClass::A
+        }
+        fn dsd_to_pcm(
+            &self,
+            d: &DsdOut,
+            tag: &str,
+            w: &mut Work,
+            c: &dyn Control,
+        ) -> Result<(Vec<Vec<f64>>, u32)> {
+            let (mut y, mut fs) = self.0.dsd_to_pcm(d, tag, w, c)?;
+            if self.3 != fs {
+                // the built-in decoder has no output in the 48 kHz family
+                for y in y.iter_mut() {
+                    *y = to_rate(y, fs, self.3, 20_000.0)?;
+                }
+                fs = self.3;
+            }
+            let n = self.2.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            y.iter_mut().for_each(|y| (self.1)(y, n));
+            Ok((y, fs))
+        }
+    }
+
+    fn impulse(dev: &dyn Device, in_rate: u32) -> Value {
+        let only = ["impulse".to_string()];
+        measure_device(dev, "tiny", in_rate, Some(&only), &NoControl).unwrap()
+    }
+    fn spoilt(out: u32, f: fn(&mut Vec<f64>, u64)) -> Value {
+        let own = if out % 11_025 == 0 { out } else { 176_400 };
+        let inner = ReferenceDevice::new_class_a(2_822_400, own);
+        impulse(&Spoilt(inner, f, Default::default(), out), 88_200)
+    }
+    fn no_figure(m: &Value) {
+        for k in [
+            "pre_ringing_samples",
+            "post_ringing_samples",
+            "pre_ringing_ms",
+            "post_ringing_ms",
+            "filter_type",
+        ] {
+            assert!(m["impulse"][k].is_null(), "{k}: {m}");
+        }
+        for k in ["minus_0p1_db_hz", "minus_3_db_hz", "minus_60_db_hz"] {
+            assert!(m["filter_summary"][k].is_null(), "{k}: {m}");
+        }
+        for k in ["at_1k", "at_10k", "at_20k"] {
+            assert!(m["group_delay_us"][k].is_null(), "{k}: {m}");
+        }
+        for k in ["impulse", "filter_summary", "group_delay_us"] {
+            assert_eq!(m[k]["measurable"], false, "{k}: {m}");
+        }
+        assert!(m["impulse"]["not_measurable_reason"].is_string());
+    }
+
+    /// The same filter at every output rate gives its corner; at 88.2 kHz and more the old method read noise.
+    #[test]
+    fn a_decoder_is_read_at_rates_of_both_families() {
+        for out in [44_100, 88_200, 176_400, 48_000, 96_000] {
+            let r = spoilt(out, |_, _| {});
+            let m = &r["metrics"];
+            assert_eq!(m["impulse"]["measurable"], true, "{out}: {m}");
+            assert_eq!(m["impulse"]["filter_type"], "linear phase", "{out}");
+            let corner = m["filter_summary"]["minus_3_db_hz"].as_f64().unwrap();
+            assert!(
+                corner > 20_000.0 && corner < 0.7 * out as f64,
+                "{out}: {corner}"
+            );
+            let ringing = m["impulse"]["ringing"].as_array().unwrap();
+            assert_eq!(ringing.len(), 3, "{out}: {m}");
+            for p in ["impulse", "filter", "group_delay"] {
+                assert!(r["plots"][p].is_object(), "{out}: {p}");
+            }
+        }
+    }
+
+    /// Noise of its own that is another in every run: no figure and no plot, and the reason.
+    #[test]
+    fn a_noisy_decoder_gives_no_figure_and_no_plot() {
+        let r = spoilt(88_200, |y, n| {
+            let mut g = Pcg64::seed(900 + n);
+            y.iter_mut().for_each(|v| *v += 2e-4 * (g.random() - 0.5));
+        });
+        no_figure(&r["metrics"]);
+        for p in ["impulse", "filter", "group_delay"] {
+            assert!(r["plots"].get(p).is_none(), "{p}");
+        }
+    }
+
+    /// A converter that switches its output off in silence is measured like any other.
+    #[test]
+    fn a_mute_on_silence_does_not_hide_the_filter() {
+        let mute = |y: &mut Vec<f64>, _: u64| {
+            if y.iter().all(|v| v.abs() < 1e-4) {
+                y.fill(0.0);
+            }
+        };
+        let (a, b) = (spoilt(88_200, mute), spoilt(88_200, |_, _| {}));
+        assert_eq!(a["metrics"]["impulse"], b["metrics"]["impulse"]);
+    }
+
+    /// A modulator fed at 176.4 kHz is read at that rate, where the noise of its stream hides the impulse.
+    #[test]
+    fn a_modulator_whose_noise_hides_the_impulse_gives_no_figure() {
+        let r = impulse(&ReferenceDevice::new(2_822_400), 176_400);
+        no_figure(&r["metrics"]["reference_decoder_only"]);
+        assert!(r["plots"].get("filter").is_none());
+    }
+}
