@@ -45,7 +45,7 @@ audioproof compare old new
 |---|---|
 | `worse`, `better` | the intervals do not overlap |
 | `not told apart` | the intervals overlap or touch |
-| `at the floor` | both figures are within 6 dB of the floor of the reference chain, or beyond it |
+| `at the floor` | both figures are within 6 dB of the floor of the reference chain or beyond it, and if the intervals are apart, the less good one with every run |
 | `floor not known` | the intervals do not overlap, but no floor was measured for this figure |
 | `too uneven` | the intervals overlap only because they are wider than 20 dB together, for example when a converter was mute in one run |
 | `not in both` | one result does not have the figure |

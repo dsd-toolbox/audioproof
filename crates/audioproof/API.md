@@ -115,10 +115,11 @@ All return `serde_json::Value` (or plain values) and take a `&dyn Control` where
   verdict when the output word length is the limit. With `NullOptions::limits = Some(NullLimits::default())` the result has a part `limits` with `pass` and the
   list `exceeded`; without it the result is described, not judged. A gain, a delay or an inverted polarity does not lower the depth, so a check between two
   builds needs the limits.
-* `repeat`: repeatability. `repeat::measure_repeated(dev, profile, in_rate, only, runs, ctl) -> Result<Value>` is `measure_device` over `runs` realisations
+* `repeat`: repeatability. `repeat::measure_repeated(dev, profile, in_rate, only, runs, jobs, ctl) -> Result<Value>` is `measure_device` over `runs` realisations
   of the test signals (1, or at least `MIN_RUNS` = 8) and adds `metrics.repeatability`: `runs`, `varied`, `interval`, `profile`, `in_rate` and `figures`, per figure
   `mid_db`, `half_db`, `values`, `floor_db` and `at_floor` (null: floor not known). Only `REPEATED_STEPS` run more than once. `table(&metrics) -> Option<String>` prints it.
-  `check_comparable(&old, &new) -> Vec<String>` (empty means comparable), `compare(&old, &new) -> Vec<Value>` and `format_comparison(&rows, old_name, new_name)` compare two results.
+  `check_comparable(&old, &new) -> Vec<String>` takes two whole results (empty means comparable), `compare(&old, &new) -> Vec<Value>` their `metrics`.
+  `verdict(&rows) -> Option<bool>` gives the pass: `Some(false)` a figure is worse, `None` one could not be compared. `format_comparison(&rows, old_name, new_name)` prints it.
 * `gate`: release gate over two whole results (`results.json`, or the return value of `measure_device`). `gate::load_result(path) -> Result<Value>`,
   `check_same_conditions(&old, &new) -> Vec<String>` (empty means comparable), `compare(&old, &new, scale, &accept) -> Result<Vec<Value>>` (one row per figure in
   `GATE_METRICS`; `accept` names figures that may be missing), `passed(&rows) -> bool`, `format_table(&rows, old_name, new_name)`. Nothing measured is never a pass.

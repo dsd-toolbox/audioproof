@@ -264,7 +264,7 @@ The multitone range of the 0.1.1 reference chain was published as 150.7 dB. With
 
 The interval is the median and the distance to the farthest run, rounded up to 0.01 dB. For two equal converters whose runs are independent, all eight figures of one lie above or below all eight of the other in 1 of 6435 cases, so a figure is marked by chance at most that often. The interval covers these four causes only: not the last bits of the design below, another modulator, or another machine.
 
-A figure is at the floor when any run is within 6 dB of the less good end of the chain's range below, or beyond it. At a DSD rate without a measured range the chain's own figure counts, and for a modulator (class B) that of the decoder alone. SINAD at the peak level is held against the design the modulator used there. The J-Test noise floor and the image figures have no measured floor, so they get an interval and are never marked.
+A figure is at the floor when any run is within 6 dB of the less good end of the chain's range below, or beyond it. At a DSD rate without a measured range the chain's own figure counts, and for a modulator (class B) that of the decoder alone. SINAD at the peak level is held against the design the modulator used there. The J-Test noise floor and the image figures have no measured floor, so for them `compare` says `floor not known` when the intervals are apart. Two figures at the floor are not told apart as long as every run of the less good one is within these 6 dB; one good run does not excuse seven that are far below.
 
 ### The last bits of the design
 

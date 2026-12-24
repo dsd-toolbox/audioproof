@@ -336,7 +336,7 @@ pub fn measure_repeated(
         .collect();
     if again.is_empty() {
         return Err(Error::Invalid(format!(
-            "none of these tests is run again for an interval; the ones that are: {}",
+            "none of these tests is run again for an interval (use --repeat 1 for them); the ones that are: {}",
             REPEATED_STEPS.join(", ")
         )));
     }
@@ -425,6 +425,15 @@ pub fn measure_repeated(
     Ok(first)
 }
 
+/// Is every run of this figure within [`MARGIN_DB`] of its floor or beyond it? `at_floor` says that of any one run.
+fn wholly_at_floor(better: Better, f: &Value) -> bool {
+    match (cell(f), f["floor_db"].as_f64(), better) {
+        (Some((mid, half)), Some(floor), Better::Higher) => mid - half >= floor - MARGIN_DB,
+        (Some((mid, half)), Some(floor), Better::Lower) => mid + half <= floor + MARGIN_DB,
+        _ => false,
+    }
+}
+
 fn cell(v: &Value) -> Option<(f64, f64)> {
     Some((v["mid_db"].as_f64()?, v["half_db"].as_f64()?))
 }
@@ -475,7 +484,7 @@ pub fn check_comparable(old: &Value, new: &Value) -> Vec<String> {
 
 /// Two results (their `metrics`) figure by figure. `better` or `worse`: the intervals do not overlap. With one of the two at the
 /// floor the true difference is at least that large (`at_least`), because the floor hides how good that one is. Otherwise the
-/// verdict says why nothing is marked: `not told apart`, `at the floor` (both are),
+/// verdict says why nothing is marked: `not told apart`, `at the floor` (both are, the less good one with every run),
 /// `floor not known`, `too uneven` (the intervals are wider than [`MAX_WIDTH_DB`]) or `not in both`.
 pub fn compare(old: &Value, new: &Value) -> Vec<Value> {
     let mut rows = vec![];
@@ -501,14 +510,19 @@ pub fn compare(old: &Value, new: &Value) -> Vec<Value> {
                     Better::Zero => mb.abs() > ma.abs(),
                 };
                 let floors = (a["at_floor"].as_bool(), b["at_floor"].as_bool());
+                // the less good one of the two, when their intervals are apart
+                let lesser = if worse { b } else { a };
                 match floors {
                     // before the floor: silence in one run looks like a figure far beyond it
                     _ if !apart && ha + hb > MAX_WIDTH_DB => "too uneven",
-                    (Some(true), Some(true)) => "at the floor",
+                    // one good run is not enough: the whole interval of the less good one has to be there
+                    (Some(true), Some(true)) if !apart || wholly_at_floor(fig.better, lesser) => {
+                        "at the floor"
+                    }
                     _ if !apart => "not told apart",
                     (None, _) | (_, None) => "floor not known",
                     _ => {
-                        at_least = floors.0 != floors.1;
+                        at_least = if worse { floors.0 } else { floors.1 } == Some(true);
                         if worse {
                             "worse"
                         } else {
@@ -678,7 +692,7 @@ mod tests {
             .map(|(k, m, h, at)| {
                 (
                     k.to_string(),
-                    json!({"mid_db": m, "half_db": h, "at_floor": at}),
+                    json!({"mid_db": m, "half_db": h, "at_floor": at, "floor_db": 144.6}),
                 )
             })
             .collect();
@@ -741,6 +755,29 @@ mod tests {
         ] {
             let (text, at_least, all) = judged(k, a.clone(), b.clone());
             assert_eq!((text.as_str(), at_least, all), want, "{k} {a:?} {b:?}");
+        }
+    }
+
+    /// One run at the floor does not excuse seven that are far below it. The mark `at_floor` is set for both here.
+    #[test]
+    fn one_good_run_does_not_hide_a_loss() {
+        let of = |mid: f64, half: f64| {
+            result(&[("tone_0dbsacd.sinad_db", mid, half, json!(true))])["metrics"].clone()
+        };
+        // the floor is 144.6 dB, so the mark begins at 138.6 dB
+        let (good, uneven, near) = (of(146.0, 1.0), of(125.0, 14.0), of(140.0, 1.0));
+        for (old, new, want, all) in [
+            (&good, &uneven, "worse", Some(false)),
+            (&uneven, &good, "better", Some(true)),
+            (&good, &near, "at the floor", Some(true)),
+            (&near, &good, "at the floor", Some(true)),
+        ] {
+            let rows = compare(old, new);
+            assert_eq!(
+                (rows[0]["verdict"].as_str(), verdict(&rows)),
+                (Some(want), all)
+            );
+            assert_eq!(rows[0]["at_least"], want != "at the floor");
         }
     }
 
