@@ -11,7 +11,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --release --workspace --locked
 ```
 
-Use the release build: the tests analyse minutes of DSD, and the memory tests measure what a user gets. [docs/ci.md](docs/ci.md) lists the checks.
+Use the release build: the tests analyse minutes of DSD, and the memory tests measure what a user gets. [CONTRIBUTING.md](CONTRIBUTING.md#checks) lists the checks.
 
 ## The recorded reference
 
