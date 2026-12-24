@@ -1183,10 +1183,6 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             )?;
             end_progress();
             write_json(&v, s.get_one::<String>("out"))?;
-            if let Some(dir) = s.get_one::<String>("plots") {
-                let written = plots::render_all(&v, Path::new(dir))?;
-                eprintln!("wrote {} plot(s) to {dir}", written.len());
-            }
             Ok(ExitCode::SUCCESS)
         }
         Some(("stimulus", s)) => {
@@ -1751,10 +1747,6 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
         Some(("dr", s)) => {
             let v = cmd_dr(Path::new(s.get_one::<String>("path").unwrap()))?;
             write_json(&v, s.get_one::<String>("out"))?;
-            if let Some(dir) = s.get_one::<String>("plots") {
-                let written = plots::render_all(&v, Path::new(dir))?;
-                eprintln!("wrote {} plot(s) to {dir}", written.len());
-            }
             Ok(ExitCode::SUCCESS)
         }
         _ => unreachable!(),

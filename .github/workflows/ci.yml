@@ -38,6 +38,14 @@ jobs:
         run: sh scripts/audit-public.sh
       - name: Test
         run: cargo test --release --workspace --locked --no-fail-fast
+      - name: The quick start of the README
+        if: ${{ matrix.os == 'ubuntu-24.04' }}
+        run: |
+          sed -n '/^## Quick start/,/^## How/p' README.md | grep -E '^(cargo build|target/release/audioproof quick reference)' > quick-start.sh
+          cat quick-start.sh
+          [ "$(wc -l < quick-start.sh)" = 2 ]
+          sh -e quick-start.sh
+          test -s report/results.json
       - name: Every crate in the program has a licence text for the release files
         if: ${{ matrix.os == 'ubuntu-24.04' }}
         run: python3 -I scripts/third_party_licenses.py > /dev/null
