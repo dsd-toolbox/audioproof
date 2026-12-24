@@ -16,13 +16,13 @@ The first release of the Rust version, and the first one called audioproof. It h
 
 ### Changed
 
-- **dsd-measure is called audioproof now**: the program, the crate and the repository. There is no alias under the old name. In `results.json` the key `versions.dsd_measure` is `versions.audioproof`, and environment variables start with `AUDIOPROOF_`. Old links to the repository are forwarded.
+- **dsd-measure is called audioproof now**: the program, the crate and the repository. There is no alias under the old name. In `results.json` the key `versions.dsd_measure` is `versions.audioproof`, and environment variables start with `AUDIOPROOF_`. Links to the old address and `git clone` are forwarded. **GitHub Actions are not:** a workflow with `uses: dsd-toolbox/dsd-measure/.github/actions/...` stops with `repository not found`, also when it is pinned. Change the address to `dsd-toolbox/audioproof/...`; the commit or tag stays the same.
 
 ### Removed
 
 - **The Python version is gone from the main branch.** The project is now the Rust library and command line tool in `crates/`. The Python source stays in the history: the tag v0.1.4 has the last release, commit `9bf11baa8789` the last state. It is no longer maintained, and there will be no 0.1.5.
 - With it went what the Rust version does not have yet: report pages and conclusions, FLAC, the `modcheck` options `--output-ext`, `--floor` and `--keep`, and the commands `limits`, `stimuli`, `check`, `compare`, `init`, `schema` and `cache`.
-- Dropped as well: the browser interface (`dsd-measure ui`), the setup programs for Windows and macOS, the prebuilt wheels, the GitHub Action `gate` on the main branch, and the example reports. A workflow that pins the action to a release tag keeps working.
+- Dropped as well: the browser interface (`dsd-measure ui`), the setup programs for Windows and macOS, the prebuilt wheels, the GitHub Action `gate` on the main branch, and the example reports. The releases 0.1.x still have the action; a workflow that pins it to their tag needs the new address (see above).
 
 ### Added
 
