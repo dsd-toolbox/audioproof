@@ -4,6 +4,11 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
+### Added
+
+- Repeatability intervals: `quick`, `measure` and `run` take `--repeat N` (8 or more; `repeat = 8` in a suite file). The dither seed, tone phase, sub-sample offset and record start change from run to run, and the table gives each figure as `x +- y dB`. Without the option nothing changes.
+- `compare OLD NEW` compares two such results. It marks a difference only when the intervals do not overlap. It ends with status 1 when a figure is worse, and 2 when one could not be compared.
+
 ## 0.2.0 - 2026-12-24
 
 The first release of the Rust version, and the first one called audioproof. It has programs for Linux (x86-64 and ARM) and Windows.
@@ -16,19 +21,17 @@ The first release of the Rust version, and the first one called audioproof. It h
 
 ### Changed
 
-- **dsd-measure is called audioproof now**: the program, the crate and the repository. There is no alias under the old name. In `results.json` the key `versions.dsd_measure` is `versions.audioproof`, and environment variables start with `AUDIOPROOF_`. Old links to the repository are forwarded.
+- **dsd-measure is called audioproof now**: the program, the crate and the repository. There is no alias under the old name. In `results.json` the key `versions.dsd_measure` is `versions.audioproof`, and environment variables start with `AUDIOPROOF_`. Links to the old address and `git clone` are forwarded. **GitHub Actions are not:** a workflow with `uses: dsd-toolbox/dsd-measure/.github/actions/...` stops with `repository not found`, also when it is pinned. Change the address to `dsd-toolbox/audioproof/...`; the commit or tag stays the same.
 
 ### Removed
 
 - **The Python version is gone from the main branch.** The project is now the Rust library and command line tool in `crates/`. The Python source stays in the history: the tag v0.1.4 has the last release, commit `9bf11baa8789` the last state. It is no longer maintained, and there will be no 0.1.5.
-- With it went what the Rust version does not have yet: report pages and conclusions, FLAC, the `modcheck` options `--output-ext`, `--floor` and `--keep`, and the commands `limits`, `stimuli`, `check`, `init`, `schema` and `cache`.
-- Dropped as well: the browser interface (`dsd-measure ui`), the setup programs for Windows and macOS, the prebuilt wheels, the GitHub Action `gate` on the main branch, and the example reports. A workflow that pins the action to a release tag keeps working.
+- With it went what the Rust version does not have yet: report pages and conclusions, FLAC, the `modcheck` options `--output-ext`, `--floor` and `--keep`, and the commands `limits`, `stimuli`, `check`, `compare`, `init`, `schema` and `cache`.
+- Dropped as well: the browser interface (`dsd-measure ui`), the setup programs for Windows and macOS, the prebuilt wheels, the GitHub Action `gate` on the main branch, and the example reports. The releases 0.1.x still have the action; a workflow that pins it to their tag needs the new address (see above).
 
 ### Added
 
 - The Rust version: a library crate and one command line program. It measures class A, B and C converters, compares two files (`null`), judges modulators at DSD512 and DSD1024 (`modcheck`), compares two results (`gate`) and reads dynamic range and loudness (`dr`). [Command line options](docs/options.md) has the list.
-- Repeatability intervals: `quick`, `measure` and `run` take `--repeat N` (8 or more; `repeat = 8` in a suite file). The dither seed, tone phase, sub-sample offset and record start change from run to run, and the table gives each figure as `x +- y dB`. Without the option nothing changes.
-- `compare OLD NEW` compares two such results. It marks a difference only when the intervals do not overlap, and ends with status 1 when a figure is worse and 2 when one could not be compared.
 - The coefficients of the reference modulator are stored in the program, so every machine modulates with the same numbers. Results carry the range the chain itself has at DSD64, DSD128 and DSD256 (`reference_floor.chain_range`) when only the last bits of these coefficients change; at DSD64 its THD moves between -165.7 and -157.8 dB.
 - `quick`, `run` and `measure` do up to four tests at a time (`--jobs`). The quick profile of the built-in decoder took 21 s instead of 61 s on a 30-core machine under load, with 0.73 GB of memory instead of 0.25 GB.
 - `audio-verify`: is a FLAC decoder bit-exact, and does it survive damaged files? A built-in set of files, flipped bits, cut ends and random damage are compared with a strict reader in the program, which `flac-decode` also offers alone. `flac` 1.5.0 passes it. A [GitHub Action](docs/audio-verify/action.md) runs it in the CI of a decoder.
