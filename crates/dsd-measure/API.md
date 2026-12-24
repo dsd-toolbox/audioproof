@@ -115,7 +115,11 @@ All return `serde_json::Value` (or plain values) and take a `&dyn Control` where
   verdict when the output word length is the limit.
 * `gate`: release gate. `gate::load_metrics(path)`, `check_same_conditions(&old, &new) -> Vec<String>` (empty means comparable),
   `compare(&old, &new, scale) -> Vec<Value>` (one row per figure in `GATE_METRICS`), `passed(&rows) -> bool`, `format_table(&rows, old_name, new_name)`.
-* Command line (binary only, behind the default `cli` feature using `clap` 4.6): `file`, `stimulus`, `measure`, `quick`, `run`, `null`, `modcheck`, `gate`, `dr`, `modulate`, `versions`.
+* `stimuli`: the published hashes of the test signals. `stimuli::collect(class, jobs, ctl) -> Result<Table>` makes and hashes the files of a class,
+  `parse(PUBLISHED)` reads the list, `judge(&want, &got, strict_dsd) -> (bool, Vec<String>)` compares.
+* `matrix`: `matrix::run(&devices, &Tools::default(), ctl) -> Result<Value>` measures class A devices with signals from three modulators and class B
+  devices through three decoders (`rows`, `skipped`, `errors`); `matrix::table(&result) -> String`.
+* Command line (binary only, behind the default `cli` feature using `clap` 4.6): `file`, `stimulus`, `measure`, `quick`, `run`, `null`, `stimuli`, `matrix`, `modcheck`, `gate`, `dr`, `modulate`, `versions`.
   Library consumers can pass `--no-default-features` to avoid pulling in `clap` or `toml`.
 
 ## Example for an app shell

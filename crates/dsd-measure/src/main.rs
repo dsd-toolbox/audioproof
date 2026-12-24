@@ -2,7 +2,7 @@
 
 use clap::{Arg, ArgAction, Command};
 use dsd_measure::content;
-use dsd_measure::control::{Control, Flag, NoControl};
+use dsd_measure::control::{CancelOnly, Control, Flag, NoControl};
 use dsd_measure::decoders::{self, Decoder};
 use dsd_measure::device::{
     preset_command, CliDevice, CliDeviceA, CliDeviceC, Device, DeviceClass, ReferenceDevice,
@@ -759,15 +759,6 @@ fn cmd_stimuli(s: &clap::ArgMatches) -> Result<ExitCode> {
     let (ok, lines) = stimuli::judge(&want, &got, s.get_flag("strict-dsd"));
     println!("{}", lines.join("\n"));
     Ok(ExitCode::from(!ok as u8))
-}
-
-/// For a part of a run that would count its own progress from 0 to 1.
-struct CancelOnly<'a>(&'a dyn Control);
-
-impl Control for CancelOnly<'_> {
-    fn cancelled(&self) -> bool {
-        self.0.cancelled()
-    }
 }
 
 fn cmd_matrix(s: &clap::ArgMatches) -> Result<ExitCode> {

@@ -12,6 +12,8 @@ Every command of the program. `dsd-measure COMMAND --help` lists the options of 
 | `modcheck` | judges a modulator at DSD512 and DSD1024 against fixed limits; with `--source dsd64` a DSD-to-DSD converter |
 | `null` | compares two WAV or AIFF files after aligning them, or one DSD file through two or more [decoders](#the-null-test) |
 | `signals` | writes the test signals a run feeds a converter, with their hashes |
+| `stimuli` | makes the test signals again and compares them with the [published list](#the-published-test-signals) |
+| `matrix` | measures with [other modulators and decoders](#the-matrix) than the built-in ones beside the device |
 | `gate` | compares two results and fails when the new one is worse than its repeatability allows |
 | `audio-verify` | checks that a [FLAC decoder is bit-exact](audio-verify/README.md) and survives damaged files |
 | `flac-decode` | decodes a FLAC file with the strict reference reader into a WAV file |
@@ -40,6 +42,53 @@ Every decoder gets the same file, and each is compared with the first. With only
 - The name of a `[[device]]` in the file given with `--suite`.
 
 All outputs are held in memory: about 1.7 GB for five minutes of stereo at 352.8 kHz per decoder.
+
+## The published test signals
+
+The program carries the SHA-256 of every file the quick profile feeds a class A and a class B device at DSD64 ([the list](../crates/dsd-measure/data/stimuli.sha256): 40 WAV and 40 DSF files).
+
+<!-- docs-run: skip="needs a built dsd-measure" -->
+```sh
+dsd-measure stimuli
+dsd-measure signals A --class A
+dsd-measure signals B --class B
+```
+
+The first command makes the files, compares them with the list and deletes them. The other two write them into the folders `A` and `B`, about 70 MB each; `sha256sum -c` reads the list from the folder above.
+
+- **PCM files** have to be the same. They are byte for byte those of the Python version 0.1.4.
+- **DSD files** are the bits of the reference modulator, which is chaotic: one part in 10^14 at its input writes another stream with the same statistics. Another processor or system may write other bits. A difference is reported, and fails only with `--strict-dsd`.
+
+`--check FILE` compares with another list, and `--write FILE` writes the list of this machine. Status 1 means a difference that counts. The list was made on Linux x86-64; nothing is claimed for a system that was not checked.
+
+## The matrix
+
+<!-- docs-run: skip="needs a built dsd-measure and a converter" -->
+```sh
+dsd-measure matrix --decoder "old=mydecoder {input} {output}" --modulator "new=mymodulator {input} {output}" -o matrix.json
+```
+
+`quick` measures a decoder with DSD from one modulator, ours, and a modulator through one decoder, ours. The matrix changes that part:
+
+| Device | Is measured with |
+|---|---|
+| Class A (`--decoder`) | test signals from the built-in modulator, a plain 5th-order loop, and SoX-DSD (`sdm-8`) |
+| Class B (`--modulator`) | its DSD read back by the built-in decoder, SoX-DSD, and ffmpeg |
+
+The built-in decoder and modulator are always in the table, as the figure to compare with. A tool that is not installed is skipped, the output says so, and the status stays 0. A row that fails gives status 1. `--sox` and `--ffmpeg` name the programs when they are not on the search path; the usual SoX has no DSD and is skipped as well. `--decoder` takes a decoder as the [null test](#the-null-test) does, without `dsd:` and `pcm44100:`. `--rate` sets the DSD rate.
+
+Each row has the gain, SINAD, THD and dynamic range of a 1 kHz tone, and the intermodulation of 19 and 20 kHz, from two seconds of each signal. Compare within the table: it is a shorter measurement than `quick`. One run with ffmpeg 8.1.4 and SoX-DSD on Linux x86-64, 2026-12-24, DSD64:
+
+| Device | With | SINAD (dB) | THD (dB) | DR(A) (dB) | IMD (dB) |
+|---|---|---:|---:|---:|---:|
+| reference decoder | signals from the built-in modulator | 146.8 | -163.0 | 151.6 | -135.7 |
+| reference decoder | signals from the 5th-order loop | 120.9 | -131.5 | 124.9 | -118.4 |
+| reference decoder | signals from SoX-DSD | 140.9 | -155.1 | 145.3 | -145.4 |
+| reference modulator | read back by the built-in decoder | 146.8 | -163.0 | 151.6 | -135.7 |
+| reference modulator | read back by SoX-DSD | 146.2 | -162.6 | 150.6 | -135.7 |
+| reference modulator | read back by ffmpeg | 146.6 | -163.1 | 151.4 | -135.7 |
+
+The first three rows show the modulators, not the decoder: a decoder cannot read better than the signal it gets.
 
 ## The suite file
 

@@ -6,7 +6,7 @@
 //! installed is skipped, and the answer names it.
 
 use crate::analyse as an;
-use crate::control::Control;
+use crate::control::{CancelOnly, Control};
 use crate::decoders::versions;
 use crate::device::{run_template, Device, DeviceClass, DsdOut, Work};
 use crate::dsd::{DsdFile, Kind};
@@ -255,15 +255,6 @@ fn first_channel(ys: Vec<Vec<f64>>, fs: u32) -> Result<Pcm> {
     }
 }
 
-/// Hands on a cancel but not the progress of the parts, which each count from 0 to 1.
-struct Quiet<'a>(&'a dyn Control);
-
-impl Control for Quiet<'_> {
-    fn cancelled(&self) -> bool {
-        self.0.cancelled()
-    }
-}
-
 /// An error of one cell stays in that cell; a cancel ends the run.
 fn cell<T>(r: Result<T>) -> Result<std::result::Result<T, String>> {
     match r {
@@ -306,7 +297,7 @@ pub fn run(devices: &[Box<dyn Device>], tools: &Tools, ctl: &dyn Control) -> Res
             Err(why) => skipped.push(format!("class B read back by {FFMPEG}: {why}")),
         }
     }
-    let quiet = Quiet(ctl);
+    let quiet = CancelOnly(ctl);
     let mut work = Work::new(None)?;
     let sig = signals();
     let cells = |d: &dyn Device| match d.klass() {
@@ -414,6 +405,10 @@ pub fn table(r: &Value) -> String {
             s += &format!("  error: {e}");
         } else {
             let fig = |k: &str, digits: usize| match r[k].as_f64() {
+                // a tiny negative number would print as -0.000
+                Some(v) if v.abs() < 0.5 * 10f64.powi(-(digits as i32)) => {
+                    format!("  {:>8.digits$}", 0.0)
+                }
                 Some(v) => format!("  {v:>8.digits$}"),
                 None => format!("  {:>8}", "-"),
             };
