@@ -10,7 +10,7 @@ use audioproof::device::{
 use audioproof::dsd::Kind;
 use audioproof::error::{Error, Result};
 use audioproof::{
-    fileanalysis, gate, matrix, measure, modcheck, nulltest, pcm, plots, stimuli, verify,
+    fileanalysis, gate, matrix, measure, modcheck, nulltest, pcm, plots, repeat, stimuli, verify,
 };
 use clap::{Arg, ArgAction, Command};
 use serde_json::{json, Value};
@@ -150,6 +150,7 @@ fn cli_base() -> Command {
                 .arg(Arg::new("rates").long("rates").help("Comma-separated extra DSD rates for the rate table"))
                 .arg(Arg::new("plots").long("plots").help("Directory to write SVG plots into"))
                 .arg(jobs_arg())
+                .arg(repeat_arg())
                 .arg(Arg::new("out").short('o').long("out")),
         )
         .subcommand(
@@ -165,6 +166,7 @@ fn cli_base() -> Command {
                 .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]).default_value("quick"))
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
                 .arg(jobs_arg())
+                .arg(repeat_arg())
                 .arg(Arg::new("out").short('o').long("out").default_value("report")),
         )
         .subcommand(
@@ -172,6 +174,7 @@ fn cli_base() -> Command {
                 .about("Run a TOML suite file and write results.json per device")
                 .arg(Arg::new("suite").required(true))
                 .arg(jobs_arg())
+                .arg(repeat_arg())
                 .arg(Arg::new("out").short('o').long("out"))
                 .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]))
                 .arg(only_arg()),
@@ -274,6 +277,14 @@ fn cli_base() -> Command {
                 .arg(Arg::new("json").long("json")),
         )
         .subcommand(
+            Command::new("compare")
+                .about("Compare two results measured with --repeat: a difference is marked only outside their intervals")
+                .long_about("Compares two results measured with --repeat. A difference is marked only when the intervals do not overlap.\nStatus 0: no figure is worse. 1: a figure is worse. 2: a figure could not be compared.")
+                .arg(Arg::new("old").required(true))
+                .arg(Arg::new("new").required(true))
+                .arg(Arg::new("json").long("json").help("Write the rows as JSON to this file")),
+        )
+        .subcommand(
             Command::new("dr")
                 .about("Dynamic range, loudness, peaks and clipping of a track or folder (WAV, AIFF, DSF, DFF)")
                 .arg(Arg::new("path").required(true))
@@ -291,6 +302,27 @@ fn only_arg() -> Arg {
         .num_args(1..)
         .value_name("TEST")
         .help("Run only these tests (names with spaces or commas between them)")
+}
+
+/// 1 is a single run; an interval needs at least [`repeat::MIN_RUNS`].
+fn repeat_count(s: &str) -> std::result::Result<usize, String> {
+    match s.parse::<usize>() {
+        Ok(n) if n == 1 || n >= repeat::MIN_RUNS => Ok(n),
+        _ => Err(format!("use 1, or at least {}", repeat::MIN_RUNS)),
+    }
+}
+
+/// `--repeat N`: the table figures as intervals over several draws of the test signals.
+fn repeat_arg() -> Arg {
+    Arg::new("repeat")
+        .long("repeat")
+        .value_name("N")
+        .value_parser(repeat_count)
+        .help("Measure over N realisations of the test signals (8 or more) and report every table figure as x +- y dB")
+}
+
+fn repeats(m: &clap::ArgMatches) -> Option<usize> {
+    m.get_one::<usize>("repeat").copied()
 }
 
 /// `--jobs N`: tests that run side by side.
@@ -622,6 +654,7 @@ struct Suite<'a> {
     profile: Option<&'a str>,
     out: Option<&'a str>,
     in_rate: u32,
+    repeat: usize,
     devices: Vec<SuiteDevice<'a>>,
 }
 
@@ -635,10 +668,14 @@ fn read_suite(doc: &toml::Table) -> Result<Suite<'_>> {
         .ok_or_else(|| Error::Format("suite has no [[device]] tables".into()))?;
     top.finish()?;
     let (mut name, mut profile, mut out, mut in_rate) = (None, None, None, None);
+    let mut repeat = None;
     if let Some(t) = settings {
         let mut k = Keys::new("[suite]", t);
         (name, profile) = (k.text("name")?, k.text("profile")?);
         (out, in_rate) = (k.text("out")?, k.rate("in_rate")?);
+        repeat = k.get("repeat", "1, or a whole number of at least 8", |v| {
+            repeat_count(&v.as_integer()?.to_string()).ok()
+        })?;
         k.finish()?;
     }
     Ok(Suite {
@@ -646,6 +683,7 @@ fn read_suite(doc: &toml::Table) -> Result<Suite<'_>> {
         profile,
         out,
         in_rate: in_rate.unwrap_or(88_200),
+        repeat: repeat.unwrap_or(1),
         devices: tables
             .into_iter()
             .map(suite_device)
@@ -979,6 +1017,7 @@ fn cmd_run(
     out_override: Option<&String>,
     prof_override: Option<&String>,
     only: Option<Vec<String>>,
+    repeat: Option<usize>,
     jobs: usize,
 ) -> Result<ExitCode> {
     let text = std::fs::read_to_string(suite_path)?;
@@ -1037,15 +1076,19 @@ fn cmd_run(
                 klass.as_str()
             );
         }
-        let mut res = measure::measure_device_jobs(
+        let mut res = repeat::measure_repeated(
             dev.as_ref(),
             profile,
             suite.in_rate,
             only.as_deref(),
+            repeat.unwrap_or(suite.repeat),
             jobs,
             &ctl,
         )?;
         end_progress();
+        if let Some(t) = repeat::table(&res["metrics"]) {
+            println!("{name}\n{t}\n");
+        }
         if run_status(name, &res, only.is_some()) != ExitCode::SUCCESS {
             had_error = true;
         }
@@ -1235,15 +1278,20 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             )?;
             check_device_options(s, spec == "reference", klass)?;
             let ctl = progress_flag();
-            let v = measure::measure_device_jobs(
+            let v = repeat::measure_repeated(
                 dev.as_ref(),
                 profile,
                 in_rate,
                 only.as_deref(),
+                repeats(s).unwrap_or(1),
                 jobs(s),
                 &ctl,
             )?;
             end_progress();
+            // the result itself may go to stdout
+            if let Some(t) = repeat::table(&v["metrics"]) {
+                eprintln!("{t}");
+            }
             write_json(&v, s.get_one::<String>("out"))?;
             if let Some(dir) = s.get_one::<String>("plots") {
                 let written = plots::render_all(&v, Path::new(dir))?;
@@ -1279,9 +1327,20 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             )?;
             check_device_options(s, conv == "reference" && cmd.is_none(), klass)?;
             let ctl = progress_flag();
-            let v =
-                measure::measure_device_jobs(dev.as_ref(), profile, in_rate, None, jobs(s), &ctl)?;
+            let runs = repeats(s).unwrap_or(1);
+            let v = repeat::measure_repeated(
+                dev.as_ref(),
+                profile,
+                in_rate,
+                None,
+                runs,
+                jobs(s),
+                &ctl,
+            )?;
             end_progress();
+            if let Some(t) = repeat::table(&v["metrics"]) {
+                println!("{t}\n");
+            }
             std::fs::create_dir_all(&out_dir)?;
             let res_path = out_dir.join("results.json");
             std::fs::write(&res_path, serde_json::to_string_pretty(&v).unwrap() + "\n")?;
@@ -1294,6 +1353,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             s.get_one::<String>("out"),
             s.get_one::<String>("profile"),
             only_list(s),
+            repeats(s),
             jobs(s),
         ),
         Some(("null", s)) => {
@@ -1538,6 +1598,29 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 ExitCode::SUCCESS
             } else {
                 ExitCode::from(1)
+            })
+        }
+        Some(("compare", s)) => {
+            let [old_p, new_p] = ["old", "new"].map(|k| Path::new(s.get_one::<String>(k).unwrap()));
+            let (old, new) = (gate::load_result(old_p)?, gate::load_result(new_p)?);
+            let bad = repeat::check_comparable(&old, &new);
+            if !bad.is_empty() {
+                return Err(Error::Invalid(format!(
+                    "these two results cannot be compared: {}",
+                    bad.join("; ")
+                )));
+            }
+            let rows = repeat::compare(&old["metrics"], &new["metrics"]);
+            println!("{}", repeat::format_comparison(&rows, "old", "new"));
+            let verdict = repeat::verdict(&rows);
+            if let Some(jp) = s.get_one::<String>("json") {
+                let v = json!({"pass": verdict == Some(true), "old": old_p.display().to_string(), "new": new_p.display().to_string(), "rows": rows});
+                write_json(&v, Some(jp))?;
+            }
+            Ok(match verdict {
+                Some(true) => ExitCode::SUCCESS,
+                Some(false) => ExitCode::from(1),
+                None => ExitCode::from(2),
             })
         }
         Some(("dr", s)) => {

@@ -371,6 +371,53 @@ fn null_gate() {
     });
 }
 
+/// `compare` over eight runs of every converter against the good one.
+#[test]
+fn compare_judges_what_measure_repeats() {
+    let dir = tempfile::tempdir().unwrap();
+    let result = |kind: &str, name: &str| {
+        let out = dir.path().join(format!("{name}.json"));
+        let cmd = converter(kind, "0");
+        let limit = if kind == "hanging" { "2" } else { "600" };
+        let args = [
+            "measure",
+            "--device",
+            &cmd,
+            "--class",
+            "A",
+            "--profile",
+            "tiny",
+            "--only",
+            "levels",
+            "--repeat",
+            "8",
+            "--timeout",
+            limit,
+            "--out",
+            out.to_str().unwrap(),
+        ];
+        run(&words(&args));
+        out.to_str().unwrap().to_string()
+    };
+    let old = result("good", "old");
+    for some in KINDS.chunks(3) {
+        std::thread::scope(|s| {
+            for kind in some {
+                let (old, result) = (&old, &result);
+                s.spawn(move || {
+                    let (code, err) = run(&words(&["compare", old, &result(kind, kind)]));
+                    let want = if ["good", "delayed"].contains(kind) {
+                        0
+                    } else {
+                        1
+                    };
+                    assert_eq!(code, Some(want), "{kind}: {err}");
+                });
+            }
+        });
+    }
+}
+
 /// What `measure` only describes, `gate` judges: the result of every bad converter against the good one.
 #[test]
 fn gate_judges_what_measure_describes() {

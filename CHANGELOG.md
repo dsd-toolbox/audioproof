@@ -6,8 +6,14 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Added
 
+- Repeatability intervals: `quick`, `measure` and `run` take `--repeat N` (8 or more; `repeat = 8` in a suite file). The dither seed, tone phase, sub-sample offset and record start change from run to run, and the table gives each figure as `x +- y dB`. Without the option nothing changes.
+- `compare OLD NEW` compares two such results. It marks a difference only when the intervals do not overlap. It ends with status 1 when a figure is worse, and 2 when one could not be compared.
 - `stimuli` makes the test signals of the quick profile again and compares their SHA-256 with the published list. The 40 PCM files are byte for byte those of 0.1.4; the 40 DSD files have a new list, because the Rust version's modulator writes other bits.
 - `matrix` measures a decoder with test signals from SoX-DSD and a plain 5th-order loop as well as the built-in modulator, and a modulator through SoX-DSD and ffmpeg as well as the built-in decoder. A tool that is not installed is named, and the run is incomplete, with status 1; `--without` leaves its rows out.
+
+### Changed
+
+- The error for a tone at a wrong level says what `gain_db` is for: a converter that lowers the level on purpose needs it in the suite file.
 
 ## 0.2.0 - 2026-12-24
 

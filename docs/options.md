@@ -15,6 +15,7 @@ Every command of the program. `audioproof COMMAND --help` lists the options of o
 | `stimuli` | makes the test signals again and compares them with the [published list](#the-published-test-signals) |
 | `matrix` | measures with [other modulators and decoders](#the-matrix) than the built-in ones beside the device |
 | `gate` | compares two results and fails when the new one is worse than its repeatability allows |
+| `compare` | compares two results measured with `--repeat` and marks the figures that differ |
 | `audio-verify` | checks that a [FLAC decoder is bit-exact](audio-verify/README.md) and survives damaged files |
 | `flac-decode` | decodes a FLAC file with the strict reference reader into a WAV file |
 | `dr` | dynamic range, loudness, peaks and clipping of a file or a folder (WAV, AIFF, DSF, DSDIFF) |
@@ -26,6 +27,32 @@ Every command of the program. `audioproof COMMAND --help` lists the options of o
 `quick`, `run` and `measure` do several tests at a time: one for each processor core, at most four, or as many as `--jobs` says. The figures do not depend on it. Each one takes memory: the quick profile at DSD64 needs about 0.25 GB with one job and 0.75 GB with four.
 
 A wrong option or value ends with status 2 and a message that starts with `error:`. A file that cannot be read ends with status 1.
+
+## Repeatability intervals
+
+<!-- docs-run: skip="needs a converter, and takes several times as long as one run" -->
+```sh
+audioproof quick mydecoder --command "mydecoder {input} {output}" --repeat 8 --out old
+audioproof quick mydecoder --command "mydecoder-new {input} {output}" --repeat 8 --out new
+audioproof compare old new
+```
+
+`--repeat N` (`quick`, `measure`, `run`) measures over N realisations of the test signals, 8 or more. Each has another dither seed, tone phase, sub-sample offset and record start. The table then gives each figure as `x +- y dB`: the median, and the distance to the farthest run. Only the tests behind the table run again. `results.json` holds the intervals in `metrics.repeatability`; its other figures are those of the first run, the same as without the option.
+
+`compare OLD NEW` takes two result files or folders. The verdict of a figure is one of these:
+
+| Verdict | Meaning |
+|---|---|
+| `worse`, `better` | the intervals do not overlap |
+| `not told apart` | the intervals overlap or touch |
+| `at the floor` | both figures are within 6 dB of the floor of the reference chain or beyond it, and if the intervals are apart, the less good one with every run |
+| `floor not known` | the intervals do not overlap, but no floor was measured for this figure |
+| `too uneven` | the intervals overlap only because they are wider than 20 dB together, for example when a converter was mute in one run |
+| `not in both` | one result does not have the figure |
+
+When only one of the two is at the floor, the change reads `or more`: the floor hides how good that one is, so the true difference is at least as large.
+
+The status is 0 when no figure is worse, 1 when one is, and 2 when none is worse but one could not be compared. Results that do not belong together are refused with status 1: another DSD rate, class, profile, input rate, output rate or analysis version, a failed test, or no intervals. `compare` finds small differences; `gate` is the check for a release, with fixed tolerances. `--json FILE` writes the rows.
 
 `measure`, `quick` and `run` end with status 1 when a test failed, when a test you named with `--only` could not be measured, and when nothing was measured at all. A test that does not exist for the device, such as alias images of a modulator, is named and does no harm. A converter has failed when it does not start, ends with an error, writes another DSD rate than it was asked for, another number of channels, or far too little or too much sound. After an hour it is stopped; `--timeout SECONDS` changes that.
 
@@ -109,6 +136,7 @@ Both results have to come from the same conditions: analysis version, device cla
 [suite]
 name = "two devices"
 profile = "quick"
+repeat = 8      # optional: intervals over 8 realisations
 out = "report"
 
 [[device]]

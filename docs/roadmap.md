@@ -26,7 +26,7 @@ Class A devices are fed by SoX-DSD and a plain 5th-order loop as well as the bui
 
 A hostile methodology review of 0.1.2 found the claims in the reports too strong; those were fixed before the release (see the changelog and [methodology limits](methodology-limits.md)). What it asks for next, in order, for 0.2:
 
-- **Repeatability intervals** over at least eight realisations (dither seed, tone phase, sub-sample offset, record start), so a table can say "differs by x +- y dB" and mark a difference only when intervals do not overlap and neither figure is at the floor.
+- **Repeatability intervals** over at least eight realisations (dither seed, tone phase, sub-sample offset, record start): done in the Rust version, with `--repeat 8` and `compare` ([options](options.md#repeatability-intervals)). Missing: the tables of `modcheck` and of the extra DSD rates.
 - **Every decoder at every common output rate**, an equalised table at one common format, and detection of dither and truncation from the output's low bits.
 - **A pinned container with the competitor builds**, kept device outputs and a checked table of stimulus hashes across platforms.
 - **Outside validation**: a cross-language analyser written from the footprint alone, readings from REW, Multitone Analyzer and DeltaWave, an Audio Precision owner's APx run, and an outside reader of the method.

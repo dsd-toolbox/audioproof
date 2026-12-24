@@ -148,6 +148,24 @@ fn every_command_rejects_bad_values_with_status_2() {
             ],
         ),
         (
+            "compare",
+            vec![
+                vec!["compare", OK],
+                vec!["compare", MISSING, OK],
+                vec!["compare", OK, OK, "--bogus"],
+                vec!["compare", "", OK],
+            ],
+        ),
+        (
+            "--repeat",
+            vec![
+                vec!["quick", "reference", "--repeat", "0"],
+                vec!["quick", "reference", "--repeat", "7"],
+                vec!["measure", "--device", "reference", "--repeat", "abc"],
+                vec!["run", OK, "--repeat", "-8"],
+            ],
+        ),
+        (
             "dr",
             vec![
                 vec!["dr", OK, "--stats=abc"],
@@ -190,6 +208,7 @@ fn unreadable_input_is_an_error_not_a_panic() {
         vec!["null", j, e],
         vec!["run", j],
         vec!["gate", j, e],
+        vec!["compare", j, e],
     ];
     for args in cases {
         let (code, err) = run(&args);

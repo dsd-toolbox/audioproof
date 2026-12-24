@@ -14,6 +14,7 @@ use crate::fileanalysis::round2;
 use crate::floor::{self, slice};
 use crate::levels::{peak_dbfs, ref_dbfs};
 use crate::outformat;
+use crate::repeat::Realisation;
 use crate::rng::Pcg64;
 use crate::signals as sg;
 use dsd_signal::conv::{fftconvolve, Mode};
@@ -23,6 +24,7 @@ use dsd_signal::linalg::lstsq;
 use dsd_signal::window::Window;
 use dsd_signal::Complex64;
 use serde_json::{json, Map, Value};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::f64::consts::PI;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -469,6 +471,8 @@ pub struct Chain<'a> {
     dsd_rate: u32,
     work: Work,
     ctl: &'a dyn Control,
+    /// Which draw of the test signals goes through the device.
+    pub(crate) real: Realisation,
     /// The device delay, measured once for all tests of a run.
     lat: Arc<Mutex<Option<f64>>>,
     pub ntf: Map<String, Value>,
@@ -484,6 +488,7 @@ impl<'a> Chain<'a> {
             dsd_rate: dev.dsd_rate(),
             work: Work::new(None)?,
             ctl,
+            real: Realisation(0),
             lat: Arc::default(),
             ntf: Map::new(),
             out_rate: None,
@@ -496,6 +501,17 @@ impl<'a> Chain<'a> {
 
     fn is_dsd_in(&self) -> bool {
         self.dev.klass().is_dsd_in()
+    }
+
+    /// `x` with the record start of this realisation: dithered silence in front, which [`Self::run`] and
+    /// [`Self::run_segments`] cut from the answer again.
+    fn led<'x>(&self, x: &'x [Vec<f64>], rate: u32) -> Cow<'x, [Vec<f64>]> {
+        let lead = self.real.lead(rate);
+        if lead == 0 {
+            return Cow::Borrowed(x);
+        }
+        let quiet = tpdf(lead, &mut Pcg64::seed(self.real.seed(13)));
+        Cow::Owned(x.iter().map(|c| [&quiet[..], &c[..]].concat()).collect())
     }
 
     /// DSD through a class A or C device. The DSD a class C device wrote is decoded by the reference decoder at
@@ -523,7 +539,8 @@ impl<'a> Chain<'a> {
     }
 
     /// PCM `x[channel]` at `in_rate` through the device (and reference modulator for A/C, or reference decoder for B).
-    /// The DSD in the answer is what the device got for class A and C, and what it wrote for class B.
+    /// The DSD in the answer is what the device got for class A and C, and what it wrote for class B; the lead of a later
+    /// record start is still in it.
     pub fn run(
         &mut self,
         x: &[Vec<f64>],
@@ -533,25 +550,31 @@ impl<'a> Chain<'a> {
         passband: f64,
     ) -> Result<(Vec<Vec<f64>>, u32, DsdOut)> {
         let r = in_rate.unwrap_or(self.in_rate);
-        match self.dev.klass() {
+        let x = self.led(x, r);
+        let (mut ys, fs, dsd) = match self.dev.klass() {
             DeviceClass::A | DeviceClass::C => {
                 let (dsd, info) =
-                    ref_encode_dsd(x, r, self.dsd_rate, tag, &mut self.work, self.ctl)?;
+                    ref_encode_dsd(&x, r, self.dsd_rate, tag, &mut self.work, self.ctl)?;
                 self.ntf.insert(tag.to_string(), info);
                 let (y, fs) = self.play_dsd(&dsd, tag, decode_rate, passband)?;
-                Ok((y, fs, dsd))
+                (y, fs, dsd)
             }
             DeviceClass::B => {
                 let out =
                     self.dev
-                        .pcm_to_dsd_at(self.dsd_rate, x, r, tag, &mut self.work, self.ctl)?;
+                        .pcm_to_dsd_at(self.dsd_rate, &x, r, tag, &mut self.work, self.ctl)?;
                 let mut ys = vec![];
                 for c in 0..out.channels() {
                     ys.push(out.decode(c, decode_rate, passband, self.ctl)?);
                 }
-                Ok((ys, decode_rate, out))
+                (ys, decode_rate, out)
             }
+        };
+        let lead = self.real.lead(fs);
+        for y in &mut ys {
+            y.drain(..lead.min(y.len()));
         }
+        Ok((ys, fs, dsd))
     }
 
     /// Mono PCM through the device, keeping only the given output ranges `(from, to, keep_last)` of the decoded record.
@@ -584,10 +607,17 @@ impl<'a> Chain<'a> {
                 .collect();
             return Ok((out, fs));
         }
-        let out =
-            self.dev
-                .pcm_to_dsd(&[x.to_vec()], self.in_rate, tag, &mut self.work, self.ctl)?;
-        let v = out.decode_segments(0, decode_rate, 20000.0, segs, self.ctl)?;
+        let x = [x.to_vec()];
+        let x = self.led(&x, self.in_rate);
+        let out = self
+            .dev
+            .pcm_to_dsd(&x, self.in_rate, tag, &mut self.work, self.ctl)?;
+        let lead = self.real.lead(decode_rate);
+        let segs: Vec<(usize, usize, usize)> = segs
+            .iter()
+            .map(|&(a, b, k)| (a + lead, b + lead, k))
+            .collect();
+        let v = out.decode_segments(0, decode_rate, 20000.0, &segs, self.ctl)?;
         Ok((v, decode_rate))
     }
 
@@ -611,7 +641,7 @@ impl<'a> Chain<'a> {
         }
         let ir = self.in_rate;
         let (n, at) = ((1.2 * ir as f64) as usize, (0.3 * ir as f64) as usize);
-        let mut x = tpdf(n, &mut Pcg64::seed(5));
+        let mut x = tpdf(n, &mut Pcg64::seed(self.real.seed(5)));
         x[at] += 10f64.powf(ref_dbfs() / 20.0);
         let (y, fs, _) = self.run1(&x, "latency", None, REF_FS as u32)?;
         let k0 = (0.1 * fs as f64) as usize;
@@ -633,7 +663,8 @@ impl<'a> Chain<'a> {
 }
 
 /// The floor of each modulator design (DSD rate, order, gain, input rate), made once for all tests of a run.
-type DesignFloors = Arc<Mutex<HashMap<(u32, usize, u64, u32), Arc<Mutex<Option<Value>>>>>>;
+pub(crate) type DesignFloors =
+    Arc<Mutex<HashMap<(u32, usize, u64, u32), Arc<Mutex<Option<Value>>>>>>;
 
 struct Ctx<'a, 'b> {
     ch: &'b mut Chain<'a>,
@@ -689,6 +720,7 @@ impl Ctx<'_, '_> {
     fn levels(&mut self) -> T {
         let (ir, prof) = (self.in_rate, self.prof.clone());
         let f_tone = cfreq(1000.0);
+        let real = self.ch.real;
         let (start, stop, step) = (ref_dbfs(), -126.0 - 0.2, -prof.step_db);
         let delta = (start + step) - start;
         let len = ((stop - start) / step).ceil().max(0.0) as usize;
@@ -696,7 +728,7 @@ impl Ctx<'_, '_> {
         let (mut x, mut marks) = (vec![], vec![]);
         for i in 0..len {
             let l = start + i as f64 * delta;
-            x.extend(tone(f_tone, l, ir, seg));
+            x.extend(real.tone(f_tone, l, ir, seg));
             marks.push((l, i * seg, (i + 1) * seg));
         }
         let fs = REF_FS as u32;
@@ -733,7 +765,7 @@ impl Ctx<'_, '_> {
             rows.push(m);
         }
         let (ypk, fspk, _) = self.ch.run1(
-            &tone(f_tone, peak_dbfs(), ir, seg),
+            &real.tone(f_tone, peak_dbfs(), ir, seg),
             "levels_peak",
             None,
             REF_FS as u32,
@@ -800,7 +832,7 @@ impl Ctx<'_, '_> {
             self.notes.push(format!("The -60 dB step gave dynamic-range figures that differ by {:.1} dB between windows of one run (A-weighted). The device's low-level noise may depend on its recent history, so a single figure can differ between runs; the headline is the last window.", f(&dr, "dr_spread_db")));
             let lead = (0.5 * ir as f64) as usize;
             let r = (0.05 * ir as f64) as usize;
-            let mut t = tone(f_tone, ref_dbfs() - 60.0, ir, seg);
+            let mut t = real.tone(f_tone, ref_dbfs() - 60.0, ir, seg);
             for (k, v) in t.iter_mut().take(r).enumerate() {
                 *v *= 0.5 - 0.5 * (PI * k as f64 / r as f64).cos();
             }
@@ -1161,7 +1193,7 @@ impl Ctx<'_, '_> {
         let a_mode = self.is_a();
         let ir = self.in_rate;
         let n_in = (self.prof.noise_s * ir as f64) as usize;
-        let x = tpdf(n_in, &mut Pcg64::seed(7));
+        let x = tpdf(n_in, &mut Pcg64::seed(self.ch.real.seed(7)));
         let (y, fs, out) = self.ch.run1(&x, "noise", None, REF_FS as u32)?;
         let fsf = fs as f64;
         self.m.insert("noise_input".into(), json!(if a_mode {
@@ -1288,10 +1320,15 @@ impl Ctx<'_, '_> {
         let n_in = (self.prof.imd_s * ir as f64) as usize;
         let (f1, f2) = (cfreq(60.0), cfreq(7000.0));
         let t: Vec<f64> = (0..n_in).map(|k| k as f64 / ir as f64).collect();
+        let real = self.ch.real;
+        let ph = |f0: f64| real.phase(f0, ir as f64);
         let a = 10f64.powf(ref_dbfs() / 20.0);
+        let (p1, p2) = (ph(f1), ph(f2));
         let x: Vec<f64> = t
             .iter()
-            .map(|&t| (4.0 * (2.0 * PI * f1 * t).sin() + (2.0 * PI * f2 * t).sin()) / 5.0 * a)
+            .map(|&t| {
+                (4.0 * (2.0 * PI * f1 * t + p1).sin() + (2.0 * PI * f2 * t + p2).sin()) / 5.0 * a
+            })
             .collect();
         let (y, fs, _) = self.ch.run1(&x, "imd_smpte", None, REF_FS as u32)?;
         let n = nfft_for(fs as f64, REF_NFFT);
@@ -1304,9 +1341,10 @@ impl Ctx<'_, '_> {
             spectrum_for_plot(tail(&y, n), fs as f64, n, 10.0, Some(20000.0)),
         );
         let (g1, g2) = (cfreq(19000.0), cfreq(20000.0));
+        let (p1, p2) = (ph(g1), ph(g2));
         let x: Vec<f64> = t
             .iter()
-            .map(|&t| ((2.0 * PI * g1 * t).sin() + (2.0 * PI * g2 * t).sin()) / 2.0 * a)
+            .map(|&t| ((2.0 * PI * g1 * t + p1).sin() + (2.0 * PI * g2 * t + p2).sin()) / 2.0 * a)
             .collect();
         let (y, fs, _) = self.ch.run1(&x, "imd_ccif", None, REF_FS as u32)?;
         self.m.insert(
@@ -1328,7 +1366,8 @@ impl Ctx<'_, '_> {
     fn multitone(&mut self) -> T {
         let ir = self.in_rate;
         let periods = self.prof.mt_periods;
-        let (x1, _, bins) = sg::multitone_standard(ref_dbfs(), None, Some(ir as f64));
+        let delay = self.ch.real.multitone_delay(ir as f64);
+        let (x1, _, bins) = sg::multitone_delayed(ref_dbfs(), None, Some(ir as f64), delay);
         let mut x = vec![0.0; ir as usize];
         for _ in 0..periods + 2 {
             x.extend_from_slice(&x1);
@@ -1671,12 +1710,13 @@ impl Ctx<'_, '_> {
             );
             return Err(Skip::NotFor(why));
         }
+        let real = self.ch.real;
         let ref_rms = ref_dbfs() - 3.0103;
         let mut rows = Vec::new();
         for ft in tones {
             let fc = cfreq(ft);
             let (y, fs, _) = self.ch.run1(
-                &tone(fc, ref_dbfs(), fin, (2.2 * fin as f64) as usize),
+                &real.tone(fc, ref_dbfs(), fin, (2.2 * fin as f64) as usize),
                 &format!("alias_{}", ft as i64),
                 Some(fin),
                 REF_FS as u32,
@@ -1744,11 +1784,12 @@ impl Ctx<'_, '_> {
                 tones.push(fc);
             }
         }
+        let real = self.ch.real;
         let ref_rms = ref_dbfs() - 3.0103;
         let mut rows = vec![];
         for &ft in &tones {
             let (y, fs, _) = self.ch.run1(
-                &tone(ft, ref_dbfs(), self.in_rate, (2.2 * ir) as usize),
+                &real.tone(ft, ref_dbfs(), self.in_rate, (2.2 * ir) as usize),
                 &format!("image_{}", ft as i64),
                 None,
                 REF_FS as u32,
@@ -2158,6 +2199,7 @@ fn run_step(
     prof: &Profile,
     in_rate: u32,
     name: &str,
+    real: Realisation,
     lat: &Arc<Mutex<Option<f64>>>,
     floors: &DesignFloors,
     ctl: &dyn Control,
@@ -2165,6 +2207,7 @@ fn run_step(
     let t0 = Instant::now();
     let mut ch = Chain::new(dev, in_rate, ctl)?;
     ch.lat = lat.clone();
+    ch.real = real;
     let mut ctx = Ctx {
         ch: &mut ch,
         dev,
@@ -2276,6 +2319,31 @@ pub fn measure_device_jobs(
     jobs: usize,
     ctl: &dyn Control,
 ) -> Result<Value> {
+    let floors = DesignFloors::default();
+    measure_once(
+        dev,
+        profile,
+        in_rate,
+        only,
+        jobs,
+        Realisation(0),
+        &floors,
+        ctl,
+    )
+}
+
+/// One run with the test signals of the realisation `real`.
+#[allow(clippy::too_many_arguments)] // the settings of the run, and what several runs share
+pub(crate) fn measure_once(
+    dev: &dyn Device,
+    profile: &str,
+    in_rate: u32,
+    only: Option<&[String]>,
+    jobs: usize,
+    real: Realisation,
+    floors: &DesignFloors,
+    ctl: &dyn Control,
+) -> Result<Value> {
     let prof = Profile::named(profile)
         .ok_or_else(|| Error::Invalid(format!("unknown profile {profile}")))?;
     // a name with a typing error would run nothing and still look like a pass
@@ -2304,14 +2372,15 @@ pub fn measure_device_jobs(
     order.sort_by_key(|&i| LONGEST.iter().position(|n| *n == list[i]).unwrap_or(99));
     let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let lat: Arc<Mutex<Option<f64>>> = Arc::default();
-    let floors = DesignFloors::default();
     let results: Mutex<Vec<Option<Result<Step>>>> = Mutex::new(list.iter().map(|_| None).collect());
     let work = || {
         while let Some(&i) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
             let r = if ctl.cancelled() {
                 Err(Error::Cancelled)
             } else {
-                run_step(dev, profile, &prof, in_rate, list[i], &lat, &floors, ctl)
+                run_step(
+                    dev, profile, &prof, in_rate, list[i], real, &lat, floors, ctl,
+                )
             };
             results.lock().unwrap()[i] = Some(r);
             let n = done.fetch_add(1, Ordering::Relaxed) + 1;

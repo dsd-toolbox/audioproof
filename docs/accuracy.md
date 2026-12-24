@@ -258,6 +258,14 @@ These figures are for one set of coefficients. The range over other last bits is
 
 The multitone range of the 0.1.1 reference chain was published as 150.7 dB. With 12 seeds the same 0.1.1 chain reads 151.0 to 153.7 dB (mean 152.4 dB): 150.7 dB was one draw from the low end, and a tolerance of 1 dB around it was narrower than the figure repeats.
 
+### Intervals in a result
+
+`--repeat 8` measures the spread for the converter under test instead of taking it from the table above ([how to use it](options.md#repeatability-intervals)). Run 0 has the usual signals. In every later run the dither has another seed, the tones start at another phase and between two samples of the usual ones, and the record starts 10 ms later than in the run before, after dithered silence. The J-Test is a fixed pattern of samples, so only its record start changes; the multitone is moved in time as a whole, which keeps its crest factor.
+
+The interval is the median and the distance to the farthest run, rounded up to 0.01 dB. For two equal converters whose runs are independent, all eight figures of one lie above or below all eight of the other in 1 of 6435 cases, so a figure is marked by chance at most that often. The interval covers these four causes only: not the last bits of the design below, another modulator, or another machine.
+
+A figure is at the floor when any run is within 6 dB of the less good end of the chain's range below, or beyond it. At a DSD rate without a measured range the chain's own figure counts, and for a modulator (class B) that of the decoder alone. SINAD at the peak level is held against the design the modulator used there. The J-Test noise floor and the image figures have no measured floor, so for them `compare` says `floor not known` when the intervals are apart. Two figures at the floor are not told apart as long as every run of the less good one is within these 6 dB; one good run does not excuse seven that are far below.
+
 ### The last bits of the design
 
 The ensemble above changes only the input. There is a second cause of spread, and it is larger: the last bits of the modulator's coefficients. The noise transfer function of the reference modulator is a ratio of two polynomials. The zeros of its numerator lie close together, so a rounding error in one coefficient moves them noticeably, and the distortion of the chain with them.
