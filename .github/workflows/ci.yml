@@ -37,7 +37,7 @@ jobs:
           PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
         run: sh scripts/audit-public.sh
       - name: Test
-        run: cargo test --release --workspace --locked
+        run: cargo test --release --workspace --locked --no-fail-fast
 
   msrv:
     # Cargo.toml promises this version (rust-version).

@@ -24,4 +24,4 @@ jobs:
         with:
           persist-credentials: false
       - name: Test
-        run: cargo test --release --workspace --locked
+        run: cargo test --release --workspace --locked --no-fail-fast

@@ -28,16 +28,25 @@ fn variants(prefix: &str) -> Vec<Value> {
 
 /// The modulator is chaotic: the bit stream of Rust (interpolation differs from scipy's in the last bits) is another realisation
 /// of the same noise, so the noise-limited figures are compared with the spread of four Python realisations, widened by 3 times
-/// that spread and one printed unit. The decoder-alone figures sit at -280 dB (the arithmetic's own noise): 3 dB.
+/// that spread and one printed unit. Four runs can lie close together by chance (0.3 dB for a figure that moves over 2.2 dB), and
+/// another system computes the test signals with other last digits. So the widening is at least 1.5 times the range of 24 runs
+/// whose inputs differ by 1e-12 each (`floor_inputs.json`): about as rare a miss as the rule of `parity_quick.rs` allows. The decoder-alone figures sit at -280 dB (the arithmetic's own noise): 3 dB.
 #[test]
 fn reference_floor_matches_python() {
+    let p = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/floor_inputs.json");
+    let inputs: Value = serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap();
+    let num = |v: &Value| v.as_f64().unwrap();
     for rate in [2822400u32, 5644800] {
         let got = floor::reference_floor(rate, &NoControl).unwrap();
         let vs = variants(&format!("ref_{rate}"));
         let (mut g, mut vs2) = (got.clone(), vs.clone());
         let ga = g["decoder_alone"].take();
         let alone: Vec<Value> = vs2.iter_mut().map(|v| v["decoder_alone"].take()).collect();
-        in_envelope(&format!("ref_{rate}"), &g, &vs2, 3.0, 0.0100001);
+        in_envelope_min(&format!("ref_{rate}"), &g, &vs2, 3.0, 0.0100001, &|k, _| {
+            inputs[k]
+                .as_array()
+                .map_or(0.15, |r| 1.5 * (num(&r[1]) - num(&r[0])))
+        });
         let mut worst = (0.0, String::new());
         same_json("decoder_alone", &ga, &alone[0], 3.0, 0.0, &mut worst);
         println!(
