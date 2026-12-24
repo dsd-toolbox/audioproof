@@ -13,6 +13,7 @@ Every command of the program. `audioproof COMMAND --help` lists the options of o
 | `null` | compares two WAV or AIFF files after aligning them, or one DSD file through two or more [decoders](#the-null-test) |
 | `identical` | checks that two WAV, AIFF or FLAC files [hold the same samples](#the-same-samples) |
 | `resampler` | measures a [PCM to PCM rate converter](#rate-converters) |
+| `pcm-stage` | measures a [PCM to PCM stage that keeps the rate](#pcm-stages): bit depth, volume, equaliser, limiter |
 | `signals` | writes the test signals a run feeds a converter, with their hashes |
 | `stimuli` | makes the test signals again and compares them with the [published list](#the-published-test-signals) |
 | `matrix` | measures with [other modulators and decoders](#the-matrix) than the built-in ones beside the device |
@@ -179,6 +180,49 @@ What it cannot show:
 - The rates have to be from 8000 to 768000 Hz with a common divisor of at least 25 Hz.
 
 Status 1 means that a pair could not be measured, for example because the output has another rate, is silent or is too short. The signal of a pair is held in memory.
+
+## PCM stages
+
+What a PCM to PCM stage that keeps the sample rate (class E) does to the signal, for each rate: a reduction of the bit depth with or without dither, a volume control, an equaliser, a limiter.
+
+<!-- docs-run: skip="needs a stage" -->
+```sh
+audioproof pcm-stage --command "sox {input} -b 16 {output}" --rates 44100 96000 --target curve.txt -o result.json
+```
+
+The command gets a 32-bit WAV file with one channel and writes a WAV file at the same rate, also with one channel. Without `--rates` it is measured at 44100 and 96000 Hz; a rate has to be from 32000 to 768000 Hz. `--reference` measures a built-in stage that changes nothing, which shows what the measurement itself leaves at each rate.
+
+| Figure | Meaning |
+|---|---|
+| gain | the level at 1 kHz and -20 dBFS, whether the polarity is inverted, and the phase at 1 kHz once the delay is taken out |
+| delay | in samples, from an impulse. Up to 0.2 s early and 0.4 s late |
+| levels | for 1 kHz tones at -1, -3, -6, -10, -20, -30, -40, -50, -60, -70, -80, -90, -95 and -100 dBFS: the output level and its error against the gain |
+| linearity | the lowest input level above -20 dBFS and the highest one below it at which the output is more than 0.1 dB behind the gain. A clipper or limiter shows above, a level step of a plain rounding below |
+| harmonics | the 2nd to the 9th harmonic of the tones at -1, -60, -80, -90 and -100 dBFS, each and as the root of the sum of squares. Missing dither shows at the low levels, clipping at -1 dBFS |
+| noise | from 20 Hz to 20 kHz (0.45 of the rate when that is lower), unweighted and A-weighted, next to a 1 kHz tone at -60 dBFS with the tone left out, and for a silent input; and for both the density in each third octave, in which noise shaping shows |
+| response | at 31 tones from 20 Hz to 20 kHz or 0.45 of the rate, relative to 1 kHz, at -20 dBFS |
+
+Noise, harmonics and their floors are referred to the input: the gain at 1 kHz is taken out, and stated beside them (`referred_to_input_gain_db`). A stage that turns the level down does not look better for it, and the floor of an integer output rises with the attenuation. The `levels` rows are output levels, and their error is against the gain.
+
+Levels are in dBFS of the peak, as a sine at full scale is 0 dB; a noise level is in dBFS of the root of the mean square, with a full-scale sine at 0 dB.
+
+**A silent input** is stated plainly: the output is exactly zero, so no dither or noise is added, or it is not zero and noise is present, or it is no more than the rounding of the output file.
+
+**Target.** `--target FILE` holds lines `HZ,DB`: a frequency and a response relative to 1 kHz. A `#` starts a comment. The frequencies have to rise, and the target is a straight line over log frequency between its points. The result is the largest deviation of the measured response from it, and where. A measured frequency outside the points of the target is not compared. The target is your own statement, so the deviation is reported and not judged. A file that cannot be read is a usage error with status 2; one that holds nothing usable is status 1.
+
+**Nothing is judged.** There is no pass or fail, because no published limit for these figures is used. Status 0 means that everything asked for was measured. Status 1 means that a rate could not be measured, and the reason is in `errors` and on the standard error. A silent output, the wrong rate or channel count, an output that is more than half a second shorter or longer than the input, a value that is not a number, and a stage that crashes, hangs or writes nothing are such errors and never a figure.
+
+**Every figure has a floor.** `floor_db` is the noise in the same bin, or the rounding of the output file when that is larger. A level less than 12 dB above its floor, and a noise level less than 3 dB above the rounding of the output file, has `at_floor` set: it is an upper limit and not a measured line. The table prints it with a less-than sign. The 32-bit input file has its own rounding at -186 dBFS, and every floor includes it.
+
+**The measurement proves itself first.** Before a command is measured, a built-in stage with a known fault goes the same way: it is delayed by 7 samples, inverted, and then y = x + 0.1 x² + 0.1 x³. For a tone of amplitude A a formula gives the tone, the second and the third harmonic and nothing above, and the noise next to a tone with its A-weighting and one third octave follows from them. If one differs by more than -180 dBFS, or 0.1 % of the noise, the rate is not measured. A rounding to 16 bits has no such formula; it is measured against a simulation in the tests.
+
+What it cannot show:
+
+- The tones are steady. A limiter or compressor with an attack or release time is measured in its steady state; its time behaviour is not shown.
+- A stage that lowers the level so far that the impulse (-6 dBFS) is less than four times the noise before it is not measured: about 78 dB for a 16-bit output, 114 dB for a float one.
+- The lowest third octaves hold only a few bins (3 at 20 Hz), so their density is uncertain by several dB.
+- The response is measured at single tones at -20 dBFS. A stage whose response depends on the level is shown at that level only; the levels table shows the gain at the others at 1 kHz.
+- The delay is found in whole samples. A stage that delays by a part of a sample shows the rest as a phase.
 
 ## The gate
 

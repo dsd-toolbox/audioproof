@@ -28,6 +28,7 @@ pub mod modulator;
 pub mod nulltest;
 pub mod outformat;
 pub mod pcm;
+pub mod pcm_stage;
 #[cfg(feature = "plots")]
 pub mod plots;
 pub mod repeat;

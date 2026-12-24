@@ -157,6 +157,15 @@ fn every_command_rejects_bad_values_with_status_2() {
             ],
         ),
         (
+            "pcm-stage",
+            vec![
+                vec!["pcm-stage", "--reference", "--rates", "1000"],
+                vec!["pcm-stage"],
+                vec!["pcm-stage", "--reference", "--target", MISSING],
+                vec!["pcm-stage", "--command", ""],
+            ],
+        ),
+        (
             "gate",
             vec![
                 vec!["gate", OK, OK, "--scale", "abc"],

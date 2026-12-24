@@ -476,3 +476,12 @@ fn gate_judges_what_measure_describes() {
         assert_eq!(code, Some(want), "{kind}: {err}");
     }
 }
+
+/// A PCM to PCM stage that keeps the rate is described as well: half the level is its gain, a delay is its delay. The
+/// converter is told no rate, so it does not resample.
+#[test]
+fn pcm_stage() {
+    table("pcm-stage", "0", &DESCRIBED, &|cmd, _| {
+        words(&["pcm-stage", "--command", cmd, "--rates", "44100"])
+    });
+}

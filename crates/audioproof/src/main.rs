@@ -10,8 +10,8 @@ use audioproof::device::{
 use audioproof::dsd::Kind;
 use audioproof::error::{Error, Result};
 use audioproof::{
-    fileanalysis, gate, identical, matrix, measure, modcheck, nulltest, pcm, plots, repeat,
-    resampler, stimuli, verify,
+    fileanalysis, gate, identical, matrix, measure, modcheck, nulltest, pcm, pcm_stage, plots,
+    repeat, resampler, stimuli, verify,
 };
 use clap::{Arg, ArgAction, Command};
 use serde_json::{json, Value};
@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Argument ids that name an input file or folder: must be non-empty and exist (a usage error otherwise).
 const PATH_ARGS: &[&str] = &[
-    "path", "input", "suite", "track_a", "track_b", "old", "new", "compare", "check",
+    "path", "input", "suite", "track_a", "track_b", "old", "new", "compare", "check", "target",
 ];
 /// Other free-text arguments: must not be empty.
 const TEXT_ARGS: &[&str] = &[
@@ -99,6 +99,7 @@ fn cli() -> Command {
         "matrix",
         "modcheck",
         "resampler",
+        "pcm-stage",
     ] {
         c = c.mut_subcommand(name, |s| {
             s.arg(
@@ -264,6 +265,16 @@ fn cli_base() -> Command {
                 .arg(Arg::new("command").long("command").required_unless_present("reference").conflicts_with("reference").help("The converter, with {input}, {output} and {rate}; run without a shell"))
                 .arg(Arg::new("reference").long("reference").action(ArgAction::SetTrue).help("Measure the built-in converter"))
                 .arg(Arg::new("pairs").long("pairs").num_args(1..).value_delimiter(',').value_name("FROM:TO").value_parser(resampler::parse_pair).help("Pairs of rates in Hz [default: 44100:48000 48000:44100 44100:96000 96000:44100]"))
+                .arg(Arg::new("out").short('o').long("out").help("Write every figure and curve to this JSON file")),
+        )
+        .subcommand(
+            Command::new("pcm-stage")
+                .about("Measure a PCM to PCM stage that keeps the sample rate: bit depth, volume, equaliser, limiter (class E)")
+                .long_about("Level and linearity, harmonics, noise and frequency response at each rate, each with its measurement floor. Nothing is judged: there is no pass or fail.\nStatus 0: every rate was measured. 1: at least one was not, or the target file is broken.")
+                .arg(Arg::new("command").long("command").required_unless_present("reference").conflicts_with("reference").help("The stage, with {input} and {output}; run without a shell"))
+                .arg(Arg::new("reference").long("reference").action(ArgAction::SetTrue).help("Measure the built-in stage that changes nothing"))
+                .arg(Arg::new("rate-list").long("rates").num_args(1..).value_delimiter(',').value_name("HZ").value_parser(pcm_stage::parse_rate).help("Sample rates in Hz, from 32000 to 768000 [default: 44100 96000]"))
+                .arg(Arg::new("target").long("target").value_name("FILE").help("Lines HZ,DB (# starts a comment): report the largest deviation of the response from this curve"))
                 .arg(Arg::new("out").short('o').long("out").help("Write every figure and curve to this JSON file")),
         )
         .subcommand(
@@ -1512,6 +1523,31 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             }
             Ok(ExitCode::from(
                 (list("errors") > 0 || list("pairs") == 0) as u8,
+            ))
+        }
+        Some(("pcm-stage", s)) => {
+            let rates: Vec<u32> = match s.get_many::<u32>("rate-list") {
+                Some(p) => p.copied().collect(),
+                None => pcm_stage::DEFAULT_RATES.to_vec(),
+            };
+            let command = s.get_one::<String>("command").map(String::as_str);
+            let target = s
+                .get_one::<String>("target")
+                .map(|t| pcm_stage::Target::load(Path::new(t)))
+                .transpose()?;
+            let ctl = progress_flag();
+            let r = pcm_stage::run(command, &rates, target.as_ref(), &ctl)?;
+            end_progress();
+            print!("{}", pcm_stage::table(&r));
+            if let Some(out) = s.get_one::<String>("out") {
+                write_json(&r, Some(out))?;
+            }
+            let list = |k: &str| r[k].as_array().map_or(0, Vec::len);
+            for e in r["errors"].as_array().into_iter().flatten() {
+                eprintln!("{} Hz: {}", e["rate_hz"], e["error"].as_str().unwrap_or(""));
+            }
+            Ok(ExitCode::from(
+                (list("errors") > 0 || list("rates") == 0) as u8,
             ))
         }
         Some(("audio-verify", s)) => {

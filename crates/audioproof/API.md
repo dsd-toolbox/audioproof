@@ -125,6 +125,7 @@ All return `serde_json::Value` (or plain values) and take a `&dyn Control` where
 * `resampler`: what a PCM to PCM rate converter does (class D). `resampler::run(command, &[(from, to)], ctl) -> Result<Value>` takes a command with `{input}`, `{output}`
   and `{rate}`, or `None` for the built-in converter; `measure_pair(&converter, from, to, ctl)` takes a function; `table(&result) -> String`. Every level has a `floor_db`,
   and `at_floor` marks a level that is only an upper limit. A pair that could not be measured is in `errors`.
+* `pcm_stage`: what a PCM to PCM stage that keeps the rate does (class E). `pcm_stage::run(command, &[rate], target, ctl) -> Result<Value>` takes a command with `{input}` and `{output}`, or `None` for the built-in stage that changes nothing; `measure_rate(&stage, rate, target, ctl)` takes a function; `Target::parse(text)` and `Target::load(path)` read a response target of lines `HZ,DB`; `table(&result) -> String`. Level, linearity, harmonics, noise and response have a `floor_db`, and `at_floor` marks a figure that is only an upper limit. A rate that could not be measured is in `errors`; nothing is judged.
 * `gate`: release gate over two whole results (`results.json`, or the return value of `measure_device`). `gate::load_result(path) -> Result<Value>`,
   `check_same_conditions(&old, &new) -> Vec<String>` (empty means comparable), `compare(&old, &new, scale, &accept) -> Result<Vec<Value>>` (one row per figure in
   `GATE_METRICS`; `accept` names figures that may be missing), `passed(&rows) -> bool`, `format_table(&rows, old_name, new_name)`. Nothing measured is never a pass.
@@ -132,7 +133,7 @@ All return `serde_json::Value` (or plain values) and take a `&dyn Control` where
   `parse(PUBLISHED)` reads the list, `judge(&want, &got, strict_dsd) -> (bool, Vec<String>)` compares.
 * `matrix`: `matrix::run(&devices, &Tools::default(), ctl) -> Result<Value>` measures class A devices with signals from three modulators and class B
   devices through three decoders (`rows`, `not_measured`, `left_out`, `errors`, `complete`); `matrix::table(&result) -> String`.
-* Command line (binary only, behind the default `cli` feature using `clap` 4.6): `file`, `stimulus`, `measure`, `quick`, `run`, `null`, `identical`, `stimuli`, `matrix`, `modcheck`, `resampler`, `gate`, `compare`, `dr`, `modulate`, `versions`.
+* Command line (binary only, behind the default `cli` feature using `clap` 4.6): `file`, `stimulus`, `measure`, `quick`, `run`, `null`, `identical`, `stimuli`, `matrix`, `modcheck`, `resampler`, `pcm-stage`, `gate`, `compare`, `dr`, `modulate`, `versions`.
   Library consumers can pass `--no-default-features` to avoid pulling in `clap` or `toml`.
 
 ## Example for an app shell

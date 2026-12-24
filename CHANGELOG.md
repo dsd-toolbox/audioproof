@@ -12,6 +12,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - `matrix` measures a decoder with test signals from SoX-DSD and a plain 5th-order loop as well as the built-in modulator, and a modulator through SoX-DSD and ffmpeg as well as the built-in decoder. A tool that is not installed is named, and the run is incomplete, with status 1; `--without` leaves its rows out.
 - `identical`: do two WAV, AIFF or FLAC files hold the same samples? It searches a shift, names the first difference, and counts what is missing or added at the ends.
 - `resampler`: measures a PCM to PCM rate converter (class D) for each pair of rates: pass band, stop band, images, aliases, impulse response and group delay, each with its measurement floor. Before each pair the measurement has to find the known faults of a linear interpolation.
+- `pcm-stage`: measures a PCM to PCM stage that keeps the sample rate (class E): level and linearity, harmonics, noise and its shape in third octaves, and frequency response, with the floor of each figure. `--target FILE` reports the largest deviation from a response you state. Before a command is measured, a stage with a known fault has to read as its formula.
 
 ### Changed
 

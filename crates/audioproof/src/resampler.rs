@@ -46,11 +46,11 @@ const PROOF_LIMIT: f64 = 1e-7;
 /// it fills only half of the bins, and the strongest of 10000 bins then stands up to 16 dB above the mean.
 const FLOOR_MARGIN_DB: f64 = 16.0;
 
-fn db(a: f64) -> f64 {
+pub(crate) fn db(a: f64) -> f64 {
     20.0 * a.max(1e-20).log10()
 }
 
-fn gcd(a: usize, b: usize) -> usize {
+pub(crate) fn gcd(a: usize, b: usize) -> usize {
     if b == 0 {
         a
     } else {
@@ -384,9 +384,20 @@ fn convert(
     with: &Convert,
     work: &mut Work,
 ) -> Result<(Vec<f64>, outformat::AudioFormat)> {
+    convert_signal(x, p.from, p.to, with, work)
+}
+
+/// Writes `x` as a 32-bit WAV file at `from`, runs the converter and reads one channel at `to` back. Anything else is an error.
+pub(crate) fn convert_signal(
+    x: &[f64],
+    from: u32,
+    to: u32,
+    with: &Convert,
+    work: &mut Work,
+) -> Result<(Vec<f64>, outformat::AudioFormat)> {
     let (i, o) = (work.path("input.wav"), work.path("output.wav"));
-    write_wav(&i, &[x.to_vec()], p.from, Subtype::Pcm32)?;
-    let done = with(&i, &o, p.to, work);
+    write_wav(&i, &[x.to_vec()], from, Subtype::Pcm32)?;
+    let done = with(&i, &o, to, work);
     let _ = std::fs::remove_file(&i);
     done?;
     if !o.exists() {
@@ -396,10 +407,9 @@ fn convert(
     let read = PcmStream::open(&o).and_then(|s| s.read_all());
     let _ = std::fs::remove_file(&o);
     let (mut y, rate) = read?;
-    if rate != p.to {
+    if rate != to {
         return Err(Error::Format(format!(
-            "the converter was asked for {} Hz and wrote {rate} Hz",
-            p.to
+            "the converter was asked for {to} Hz and wrote {rate} Hz"
         )));
     }
     if y.len() != 1 {
@@ -407,6 +417,11 @@ fn convert(
             "the converter was given one channel and wrote {}",
             y.len()
         )));
+    }
+    if y[0].iter().any(|v| !v.is_finite()) {
+        return Err(Error::Format(
+            "the output holds a value that is not a number or is infinite".into(),
+        ));
     }
     Ok((y.remove(0), format))
 }
@@ -442,7 +457,7 @@ fn level(amplitude: f64, floor: f64, gain: f64) -> Value {
     json!({"level_db": l, "floor_db": f, "at_floor": l < f + FLOOR_MARGIN_DB})
 }
 
-fn with(mut v: Value, more: Value) -> Value {
+pub(crate) fn with(mut v: Value, more: Value) -> Value {
     for (k, x) in more.as_object().unwrap() {
         v[k] = x.clone();
     }
