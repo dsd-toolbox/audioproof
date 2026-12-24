@@ -14,7 +14,7 @@ What is planned and what has been done.
 
 Status: done, in `audioproof null`.
 
-Decode a DSD file you supply, with two or more decoders, and report the difference between the outputs (a null test): the level of the difference and its spectrum, aligned in time and level first. It is distinct from the synthetic tests: it cannot be repeated without the same file, and it shows that two decoders differ, not which one is right. See the user guide and [options](options.md#the-null-test).
+Decode a DSD file you supply, with two or more decoders, and report the difference between the outputs (a null test): the level of the difference and its spectrum, aligned in time and level first. It is distinct from the synthetic tests: it cannot be repeated without the same file, and it shows that two decoders differ, not which one is right. See [the null test](options.md#the-null-test).
 
 ## Done: other modulators and decoders beside the device
 

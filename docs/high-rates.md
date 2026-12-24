@@ -202,12 +202,12 @@ The burst file is made in three parts. The reference modulator has no overload p
 
 ## The meter's own floor
 
-<!-- docs-run: skip="minutes at DSD1024; the slow tests run it at DSD512" -->
+<!-- docs-run: skip="takes minutes at DSD1024" -->
 ```sh
 audioproof modcheck --reference --rates 512 1024 -o floor
 ```
 
-measures the built-in reference modulator (a documented open design, see Design) with the same signals and the same analysis. Its bitstream is as close to an ideal one as the kit can make at these rates, so what this run reads is the floor of the meter: the reference modulator, the reference decoder and the analysis together. A device figure can be trusted as the device's own when it is well above this floor, and every limit must be well above it too.
+measures the built-in reference modulator (a documented open design, see [Design](https://github.com/dsd-toolbox/audioproof/blob/9bf11baa8789366e7d9ec0ee58808fe278e3fa4e/docs/design.md)) with the same signals and the same analysis. Its bitstream is as close to an ideal one as the kit can make at these rates, so what this run reads is the floor of the meter: the reference modulator, the reference decoder and the analysis together. A device figure can be trusted as the device's own when it is well above this floor, and every limit must be well above it too.
 
 In this mode one more signal is measured: the 0 dB SACD tone with two defects of known size added before the modulator, a third harmonic at -110 dB and white noise of an 18-bit TPDF dither. Both must be read back within 0.5 dB, so the run also shows that the meter reads a defect that is there.
 
@@ -218,7 +218,7 @@ In this mode one more signal is measured: the 0 dB SACD tone with two defects of
 
 The two rows after a full-scale burst are not part of this run. The reference modulator has no overload protection: fed the burst, its loop stayed saturated to the end of the signal at DSD64, DSD512 and DSD1024, which is what those rows are there to find in a converter. It is a reference for signals inside its range, so it is not given the burst, and the result names the two rows in `rows_not_measured`. That the rows read a stream correctly is tested apart, on a stream that saturates during the burst and recovers and on one that does not (`test_the_burst_rows_tell_a_stream_that_recovers_from_one_that_does_not`).
 
-The slow tests run this at DSD512 on every change and require that the reference modulator meets every limit of this run and that both defects are read back (`test_the_reference_modulator_meets_every_limit_at_dsd512`), and at DSD64 that the defects are read back. The floor figures themselves are not in this page yet. At DSD1024 the run was made once by hand (2026-12-09, 119 s, peak memory 800 MiB; DSD512: 40 s, 575 MiB): the figures were inside the limits except the burst rows and the 100 kHz-1 MHz noise against its first limit, both described on this page. It is not in a test.
+The slow tests of the Python version ran this at DSD512 and required that the reference modulator meets every limit of this run and that both defects are read back (`test_the_reference_modulator_meets_every_limit_at_dsd512`), and at DSD64 that the defects are read back. No test of the Rust version runs `modcheck --reference` yet. The floor figures themselves are not in this page yet. At DSD1024 the run was made once by hand (2026-12-09, 119 s, peak memory 800 MiB; DSD512: 40 s, 575 MiB): the figures were inside the limits except the burst rows and the 100 kHz-1 MHz noise against its first limit, both described on this page. It is not in a test.
 
 Compare a device's table with this one by eye: the program does not mark a figure that is close to the floor.
 
@@ -236,10 +236,10 @@ audioproof modcheck --command "MODULATOR {input} {output} --rate {rate}" --rates
 - **Result:** `modcheck/modcheck.json`. `pass` is the verdict; `rates[].verdict[]` has one row per limit with `key`, `value`, `limit` and `pass`; `rates[].errors[]` names a signal that could not be measured.
 - **Gate form:** ten signals, 19 seconds of audio per rate, each converted once and the 0 dB SACD tone twice. On an x86_64 CI runner the analysis took 4.6 s at DSD512 and 7.5 s at DSD1024 and the reference modulator 25.3 s and 50.3 s (table above); the five-rate run took 117 s.
 - **Full form:** `--form full --rates 64 128 256 512 1024` for the validation before a release. It adds nine signals, among them a 20 s hold and a 16 s multitone. On an x86_64 CI runner the five-rate run took 689.5 s with a peak of 2021 MiB (table above), so it belongs in the release validation, not in a gate.
-- **Disk:** the modulator's output files are deleted one by one as they are analysed, so the gate needs room for one file at a time the longest gate signal is 2.7 s: 29 MiB at DSD1024; the 20 s hold of the full form is 215 MiB.
+- **Disk:** the modulator's output files are deleted one by one as they are analysed, so the gate needs room for one file at a time. The longest gate signal is 2.7 s: 29 MiB at DSD1024; the 20 s hold of the full form is 215 MiB.
 - **A DSD-to-DSD converter:** add `--source dsd64`.
 - **Needs:** the `audioproof` program and the converter, nothing else.
-- **Time limit:** there is none in the program. Give the CI step one, for a converter that hangs.
+- **Time limit:** a converter that takes longer than an hour for one file is stopped, and that signal fails. For a CI step this is long: set it with `--timeout SECONDS`.
 
 This check is absolute: it compares a build with fixed limits. It does not replace `audioproof gate`, which compares a build with the previous release.
 
@@ -292,7 +292,7 @@ Checked for this page, at 22.5792, 45.1584, 24.576 and 49.152 MHz:
 |---|---|---|
 | DSF and DFF readers and writers, DSF to DFF conversion | Worked: the rate is a header number | tests of the Python version |
 | Reference decoder | Worked: whole stages to 352.8 and 44.1 kHz (384 and 48 kHz in the 48 kHz family) | tests of the Python version |
-| Reference modulator | Runs at these rates with the DSD256 designs (order 7 and below); from a 48 kHz-family input for the 48 kHz family | The slow test at DSD512 |
+| Reference modulator | Runs at these rates with the DSD256 designs (order 7 and below); from a 48 kHz-family input for the 48 kHz family | The slow test of the Python version at DSD512 |
 | Reading a long file | Worked in ranges (`DsdFile`); the whole-file reader needs one byte of memory per bit | This page, memory |
 | `audioproof run` on a class B device at these rates | Not usable as a gate: its profiles are sized for DSD64 (a 60 s hold is 2.7 GiB of bits at DSD1024), it has no limits, no noise figure to 50 or 100 kHz, nothing above 192 kHz, no idle-tone, DC-input or determinism test | `modcheck` is the answer |
 | Spectrum up to half the DSD rate | Did not exist | `out_of_band` in the result |
@@ -309,9 +309,9 @@ Checked for this page, at 22.5792, 45.1584, 24.576 and 49.152 MHz:
 
 ## See also
 
-- Use audioproof in your project's CI: the release gate, which compares a build with the previous release
+- [The gate](options.md#the-gate), which compares a build with the previous release
 - [Command line options](options.md)
 - [Accuracy](accuracy.md) and [methodology limits](methodology-limits.md)
-- Design: the reference modulator and decoder
+- [Design](https://github.com/dsd-toolbox/audioproof/blob/9bf11baa8789366e7d9ec0ee58808fe278e3fa4e/docs/design.md) of the reference modulator and decoder, a page of the Python version
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

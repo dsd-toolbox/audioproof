@@ -166,7 +166,7 @@ class = "A"
 | `input_ext` | class A command | `dff` instead of `dsf` |
 | `version` | a command | a command that prints the converter's version; its first line goes into the result |
 
-`[suite]` takes `name`, `profile`, `out` and `in_rate`. Any other key, a value of the wrong kind, or a key that does nothing for the device is refused before anything is measured.
+`[suite]` takes `name`, `profile`, `out`, `in_rate` (PCM rate of the test signals, 88200 by default) and `repeat`. Any other key, a value of the wrong kind, or a key that does nothing for the device is refused before anything is measured.
 
 A converter that takes DSD and writes DSD can be measured as class B with `source = "dsd64"`: `{input}` is then a DSD64 file made by the reference modulator, so its figures include that first stage. To measure it alone, use class C.
 
