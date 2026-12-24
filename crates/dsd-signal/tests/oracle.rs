@@ -54,6 +54,52 @@ fn check(what: &str, a: &[f64], b: &[f64], rel_max: f64, ulp_max: Option<u64>) {
     }
 }
 
+/// How far two right calculations of `freqz` may lie apart, for every point. Near z = 1 both polynomials of a high-pass are
+/// nearly zero there, a small difference of large terms. The sine and cosine of two systems differ in the last place; that and the
+/// roundings of Horner's rule come to about 4.3 n u times the sum of |c| for each polynomial, and here two results are compared.
+fn freqz_bound(b: &[f64], a: &[f64], w: &[f64], h: &[Complex64]) -> Vec<f64> {
+    let err = |c: &[f64]| {
+        let sum: f64 = c.iter().map(|v| v.abs()).sum();
+        2.0 * 4.3 * c.len() as f64 * f64::EPSILON / 2.0 * sum
+    };
+    let (eb, ea) = (err(b), err(a));
+    w.iter()
+        .zip(h)
+        .map(|(&w, h)| {
+            let z = Complex64::new(0.0, -w).exp();
+            let den = a
+                .iter()
+                .rev()
+                .fold(Complex64::new(0.0, 0.0), |s, &c| s * z + c);
+            (eb + h.norm() * ea) / den.norm()
+        })
+        .collect()
+}
+
+/// Every point inside its own bound. On Linux, where the reference was made, all inside 1e-15 as well.
+fn check_points(what: &str, a: &[f64], b: &[f64], bound: &[f64]) {
+    assert_eq!(a.len(), b.len(), "length");
+    let mut worst = (0.0f64, 0, 0.0, 0.0);
+    for (k, ((x, y), lim)) in a.iter().zip(b).zip(bound).enumerate() {
+        let d = (x - y).abs();
+        if d / lim > worst.0 {
+            worst = (d / lim, k, d, *lim);
+        }
+    }
+    let wide = bound.iter().filter(|l| **l > 1e-9).count();
+    println!("{what}: {:.3} of the bound at point {} ({:.2e}, bound {:.2e}); {wide} of {} bounds above 1e-9", worst.0, worst.1, worst.2, worst.3, a.len());
+    assert!(
+        worst.0 <= 1.0,
+        "{what}: point {} is {:e} off, bound {:e}",
+        worst.1,
+        worst.2,
+        worst.3
+    );
+    if cfg!(target_os = "linux") {
+        check(what, a, b, 1e-15, None);
+    }
+}
+
 fn cplx(re: &[f64], im: &[f64]) -> Vec<Complex64> {
     re.iter()
         .zip(im)
@@ -64,6 +110,13 @@ fn cplx(re: &[f64], im: &[f64]) -> Vec<Complex64> {
 #[test]
 fn windows() {
     let v = Vectors::load();
+    // 0.5 + 0.5 cos: bit for bit on Linux, where the reference was made. The cosine of another system may differ by one unit in
+    // the last place, at most 1.1e-16, and the rounding after it once more. Windows and macOS were 1.1e-16 off.
+    let one_cosine = if cfg!(target_os = "linux") {
+        (0.0, Some(0))
+    } else {
+        (2.3e-16, None)
+    };
     for c in v.of("hann") {
         check(
             "hann",
@@ -72,8 +125,8 @@ fn windows() {
                 c["args"]["sym"].as_bool().unwrap(),
             ),
             &v.out(c, "y"),
-            0.0,
-            Some(0),
+            one_cosine.0,
+            one_cosine.1,
         );
     }
     for c in v.of("get_window_hann") {
@@ -85,8 +138,8 @@ fn windows() {
                 true,
             ),
             &v.out(c, "y"),
-            0.0,
-            Some(0),
+            one_cosine.0,
+            one_cosine.1,
         );
     }
     for c in v.of("tukey") {
@@ -94,8 +147,8 @@ fn windows() {
             "tukey",
             &tukey(c["args"]["n"].as_u64().unwrap() as usize, 0.2, true),
             &v.out(c, "y"),
-            0.0,
-            Some(0),
+            one_cosine.0,
+            one_cosine.1,
         );
     }
     for c in v.of("kaiser") {
@@ -295,8 +348,9 @@ fn spectral() {
         check("freqz w", &w, &v.out(c, "w"), 1e-15, None);
         let hr: Vec<f64> = h.iter().map(|c| c.re).collect();
         let hi: Vec<f64> = h.iter().map(|c| c.im).collect();
-        check("freqz re", &hr, &v.out(c, "h_re"), 1e-15, None);
-        check("freqz im", &hi, &v.out(c, "h_im"), 1e-15, None);
+        let bound = freqz_bound(&v.inp(c, "b"), &v.inp(c, "a"), &w, &h);
+        check_points("freqz re", &hr, &v.out(c, "h_re"), &bound);
+        check_points("freqz im", &hi, &v.out(c, "h_im"), &bound);
         let mag: Vec<f64> = h.iter().map(|c| c.norm()).collect();
         let rm: Vec<f64> = v
             .out(c, "h_re")
@@ -304,11 +358,16 @@ fn spectral() {
             .zip(v.out(c, "h_im"))
             .map(|(a, b)| a.hypot(b))
             .collect();
-        let (mx, rmx) = (
-            mag.iter().cloned().fold(0.0, f64::max),
-            rm.iter().cloned().fold(0.0, f64::max),
-        );
-        assert!(((mx - rmx) / rmx).abs() < 1e-15, "max |h| {mx} vs {rmx}");
+        let top = |m: &[f64]| (0..m.len()).max_by(|&i, &j| m[i].total_cmp(&m[j])).unwrap();
+        let k = top(&mag);
+        let (mx, rmx) = (mag[k], rm[top(&rm)]);
+        let lim = if cfg!(target_os = "linux") {
+            1e-15 * rmx
+        } else {
+            // of both parts together
+            1.5 * bound[k]
+        };
+        assert!((mx - rmx).abs() < lim, "max |h| {mx} vs {rmx}");
     }
 }
 
@@ -344,7 +403,14 @@ fn peaks_and_misc() {
             "fminbound {}: x {} vs {} nfev {} vs {}",
             a["fn"], r.x, a["x"], r.nfev, a["nfev"]
         );
-        assert!((r.x - a["x"].as_f64().unwrap()).abs() < 1e-12);
+        // near a minimum the function is flat, so the last place of a sine moves the point found; the search itself promises no
+        // more than this. Linux has the sine of the reference. macOS was 2.2e-11 off.
+        let lim = if cfg!(target_os = "linux") {
+            1e-12
+        } else {
+            2.2e-16f64.sqrt() * r.x.abs() + a["xatol"].as_f64().unwrap() / 3.0
+        };
+        assert!((r.x - a["x"].as_f64().unwrap()).abs() < lim);
         assert_eq!(r.nfev as u64, a["nfev"].as_u64().unwrap());
     }
     for c in v.of("lstsq3") {

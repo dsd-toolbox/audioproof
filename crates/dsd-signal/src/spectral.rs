@@ -5,8 +5,11 @@ use crate::window::{get_window, Window};
 
 /// `scipy.signal.welch(x, fs, nperseg=nperseg)`: Hann window (periodic), 50 % overlap, constant
 /// detrend, density scaling, one-sided, mean over segments. Returns `(frequencies, psd)`.
-/// A record shorter than `nperseg` uses its own length. rel 1e-13 against scipy.
+/// A record shorter than `nperseg` uses its own length; an empty one gives two empty vectors. rel 1e-13 against scipy.
 pub fn welch(x: &[f64], fs: f64, nperseg: usize) -> (Vec<f64>, Vec<f64>) {
+    if x.is_empty() || nperseg == 0 {
+        return (vec![], vec![]);
+    }
     let nperseg = nperseg.min(x.len());
     let noverlap = nperseg / 2;
     let step = nperseg - noverlap;
@@ -37,4 +40,16 @@ pub fn welch(x: &[f64], fs: f64, nperseg: usize) -> (Vec<f64>, Vec<f64>) {
         .map(|row| row.iter().sum::<f64>() / nseg as f64)
         .collect();
     (rfftfreq(nperseg, 1.0 / fs), psd)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_record_has_an_empty_spectrum() {
+        assert_eq!(welch(&[], 44_100.0, 1024), (vec![], vec![]));
+        let (f, p) = welch(&[1.0], 44_100.0, 1024);
+        assert_eq!((f.len(), p.len()), (1, 1));
+    }
 }

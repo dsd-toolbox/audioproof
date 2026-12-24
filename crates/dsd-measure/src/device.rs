@@ -13,6 +13,7 @@ use crate::pcm::PcmStream;
 use crate::wav::{write_wav, Subtype};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 /// Converter class under test.
@@ -108,6 +109,9 @@ pub struct DsdOut {
     pub log: Vec<(String, String)>,
     /// The files are somebody else's and stay when the value goes.
     borrowed: bool,
+    /// Every decoding of the stream is multiplied by this: it undoes a level the converter takes away (`gain_db` of the device),
+    /// at one place for all measurements.
+    gain: f64,
 }
 
 impl Drop for DsdOut {
@@ -138,6 +142,7 @@ impl DsdOut {
             rate,
             log: vec![],
             borrowed: false,
+            gain: 1.0,
         }
     }
     pub fn from_mono(files: Vec<DsdFile>) -> Self {
@@ -149,7 +154,13 @@ impl DsdOut {
             rate,
             log: vec![],
             borrowed: false,
+            gain: 1.0,
         }
+    }
+    /// The same stream, decoded `db` louder.
+    pub fn with_gain_db(mut self, db: f64) -> Self {
+        self.gain = 10f64.powf(db / 20.0);
+        self
     }
     pub fn channels(&self) -> usize {
         self.map.len()
@@ -212,7 +223,10 @@ impl DsdOut {
                 vec![0i8; e - s]
             })
         });
-        for p in decode_stream(pieces, n, self.rate, out_rate, passband)? {
+        for mut p in decode_stream(pieces, n, self.rate, out_rate, passband)? {
+            if self.gain != 1.0 {
+                p.iter_mut().for_each(|v| *v *= self.gain);
+            }
             each(&p);
         }
         match err.into_inner() {
@@ -298,6 +312,8 @@ pub trait Device: Sync {
     fn klass(&self) -> DeviceClass {
         DeviceClass::B
     }
+    /// Level added to what the converter writes. A class B or C device puts it into its [`DsdOut`] itself
+    /// ([`DsdOut::with_gain_db`]).
     fn gain_db(&self) -> f64 {
         0.0
     }
@@ -377,7 +393,7 @@ pub trait Device: Sync {
             self.name()
         )))
     }
-    /// Class C: reference converter for `rate_null` (decode to 352.8 kHz, modulate to `target_rate`).
+    /// Class C: reference converter for `rate_null` (decode to 88.2 or 96 kHz, modulate to `target_rate`).
     fn reference_convert(
         &self,
         dsd: &DsdOut,
@@ -754,16 +770,22 @@ impl Device for CliDevice {
         let _ = std::fs::remove_file(&i);
         let f = DsdFile::open(&o)?;
         f.validate()?;
-        if dsd_rate != self.dsd_rate && f.rate != dsd_rate {
-            return Err(Error::Invalid(format!(
-                "{} was asked for {dsd_rate} Hz and wrote {} Hz",
-                self.name, f.rate
-            )));
-        }
-        Ok(DsdOut::from_one(f))
+        let want = x.first().map_or(0, Vec::len) as f64 / fs as f64;
+        check_dsd(&self.name, &f, dsd_rate, x.len(), want)?;
+        Ok(DsdOut::from_one(f).with_gain_db(self.gain_db))
     }
 }
 
+/// Seconds a converter may take for one file.
+static COMMAND_TIMEOUT_S: AtomicU64 = AtomicU64::new(3600);
+
+/// How long a converter that is started as a command may take for one file, for the whole program; an hour unless set. After that it
+/// is stopped, and its test has failed.
+pub fn set_command_timeout(t: std::time::Duration) {
+    COMMAND_TIMEOUT_S.store(t.as_secs().max(1), Ordering::Relaxed);
+}
+
+/// Run a converter on one file, without a shell and with nothing to read on its standard input.
 pub(crate) fn run_template(
     command: &str,
     i: &Path,
@@ -789,8 +811,11 @@ pub(crate) fn run_template(
         .split_first()
         .ok_or_else(|| Error::Invalid("empty device command".into()))?;
     let errp = work.path("stderr");
+    let limit = std::time::Duration::from_secs(COMMAND_TIMEOUT_S.load(Ordering::Relaxed));
+    let started = std::time::Instant::now();
     let mut child = Command::new(prog)
         .args(args)
+        .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::from(std::fs::File::create(&errp)?))
         .spawn()?;
@@ -803,6 +828,14 @@ pub(crate) fn run_template(
         if let Some(s) = child.try_wait()? {
             break s;
         }
+        if started.elapsed() > limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(Error::Format(format!(
+                "the device command was stopped after {} s: it had not finished (--timeout)",
+                limit.as_secs()
+            )));
+        }
         std::thread::sleep(std::time::Duration::from_millis(20));
     };
     if !st.success() {
@@ -813,6 +846,45 @@ pub(crate) fn run_template(
         )));
     }
     Ok(())
+}
+
+/// Did the converter write about as much as it got? A filter may cost some samples at the ends, and a delay may add some. Much
+/// less, or much more, is a lost end or a wrong rate, and the analysis would look for a signal that is not there.
+fn whole_output(name: &str, got_s: f64, want_s: f64) -> Result<()> {
+    let few = (want_s - 0.25).max(0.5 * want_s);
+    if got_s < few || got_s > 1.2 * want_s + 0.5 {
+        return Err(Error::Invalid(format!(
+            "{name} wrote {got_s:.2} s of sound where {want_s:.2} s went in"
+        )));
+    }
+    Ok(())
+}
+
+fn same_channels(name: &str, got: usize, want: usize) -> Result<()> {
+    if got != want {
+        return Err(Error::Invalid(format!(
+            "{name} wrote {got} channel(s) where {want} went in"
+        )));
+    }
+    Ok(())
+}
+
+/// A DSD file a converter wrote: the rate it was asked for, every channel, and the whole length.
+pub(crate) fn check_dsd(
+    name: &str,
+    f: &DsdFile,
+    rate: u32,
+    channels: usize,
+    secs: f64,
+) -> Result<()> {
+    if f.rate != rate {
+        return Err(Error::Invalid(format!(
+            "{name} was asked for DSD at {rate} Hz and wrote {} Hz",
+            f.rate
+        )));
+    }
+    same_channels(name, f.channels, channels)?;
+    whole_output(name, f.samples as f64 / f.rate as f64, secs)
 }
 
 /// Class A CLI device: writes a DSF (`{input}`), runs the command, reads the output WAV (`{output}`).
@@ -886,6 +958,13 @@ impl Device for CliDeviceA {
         let (mut y, fs) = PcmStream::open(&o)?.read_all()?;
         let _ = std::fs::remove_file(&i);
         let _ = std::fs::remove_file(&o);
+        same_channels(&self.name, y.len(), dsd.channels())?;
+        let shortest = y.iter().map(Vec::len).min().unwrap_or(0);
+        whole_output(
+            &self.name,
+            shortest as f64 / fs as f64,
+            dsd.samples() as f64 / dsd.rate as f64,
+        )?;
         let g = 10f64.powf(self.gain_db / 20.0);
         if g != 1.0 {
             for ch in &mut y {
@@ -953,13 +1032,9 @@ impl Device for CliDeviceC {
         let _ = std::fs::remove_file(&i);
         let f = DsdFile::open(&o)?;
         f.validate()?;
-        if f.rate != self.target_rate {
-            return Err(Error::Format(format!(
-                "the output is {} Hz, {} Hz was expected",
-                f.rate, self.target_rate
-            )));
-        }
-        Ok(DsdOut::from_one(f))
+        let want = dsd.samples() as f64 / dsd.rate as f64;
+        check_dsd(&self.name, &f, self.target_rate, dsd.channels(), want)?;
+        Ok(DsdOut::from_one(f).with_gain_db(self.gain_db))
     }
 }
 
