@@ -1,0 +1,98 @@
+{
+ "ref_2822400.chain.dr_a_db": [
+  151.38,
+  151.81
+ ],
+ "ref_2822400.chain.dr_db": [
+  148.11,
+  148.59
+ ],
+ "ref_2822400.chain.metric_floors.imd_ccif_db": [
+  -135.73,
+  -133.42
+ ],
+ "ref_2822400.chain.metric_floors.imd_smpte_db": [
+  -145.42,
+  -143.76
+ ],
+ "ref_2822400.chain.metric_floors.lobe_noise_db": [
+  -187.2,
+  -179.0
+ ],
+ "ref_2822400.chain.metric_floors.multitone_dfr_db": [
+  151.0,
+  153.2
+ ],
+ "ref_2822400.chain.noise_a_dbfs": [
+  -162.53,
+  -162.43
+ ],
+ "ref_2822400.chain.noise_dbfs": [
+  -159.12,
+  -158.99
+ ],
+ "ref_2822400.chain.sinad_db": [
+  146.68,
+  147.09
+ ],
+ "ref_2822400.chain.thd_db": [
+  -164.44,
+  -162.9
+ ],
+ "ref_2822400.chain.thdn_a_db": [
+  -150.46,
+  -150.16
+ ],
+ "ref_2822400.chain.thdn_db": [
+  -147.09,
+  -146.68
+ ],
+ "ref_5644800.chain.dr_a_db": [
+  176.8,
+  177.14
+ ],
+ "ref_5644800.chain.dr_db": [
+  175.91,
+  176.2
+ ],
+ "ref_5644800.chain.metric_floors.imd_ccif_db": [
+  -165.56,
+  -163.34
+ ],
+ "ref_5644800.chain.metric_floors.imd_smpte_db": [
+  -180.51,
+  -178.3
+ ],
+ "ref_5644800.chain.metric_floors.lobe_noise_db": [
+  -208.6,
+  -201.1
+ ],
+ "ref_5644800.chain.metric_floors.multitone_dfr_db": [
+  182.8,
+  184.2
+ ],
+ "ref_5644800.chain.noise_a_dbfs": [
+  -184.89,
+  -184.52
+ ],
+ "ref_5644800.chain.noise_dbfs": [
+  -183.8,
+  -182.99
+ ],
+ "ref_5644800.chain.sinad_db": [
+  175.63,
+  175.98
+ ],
+ "ref_5644800.chain.thd_db": [
+  -184.97,
+  -183.99
+ ],
+ "ref_5644800.chain.thdn_a_db": [
+  -177.35,
+  -177.0
+ ],
+ "ref_5644800.chain.thdn_db": [
+  -175.98,
+  -175.63
+ ]
+}

@@ -112,9 +112,12 @@ All return `serde_json::Value` (or plain values) and take a `&dyn Control` where
 * `nulltest`: real-music null test. `ArrayTrack::from_wav(path) -> Result<(ArrayTrack, AudioFormat)>`, then
   `nulltest::compare(&a, &b, &NullOptions::default(), diff_wav: Option<&Path>) -> Result<Value>`: aligns delay (fractional, to the sample),
   matches gain and polarity, subtracts block-wise and returns per-channel depth, third-octave residual and the `verdict` tier. `apply_format_limit` caps the
-  verdict when the output word length is the limit.
-* `gate`: release gate. `gate::load_metrics(path)`, `check_same_conditions(&old, &new) -> Vec<String>` (empty means comparable),
-  `compare(&old, &new, scale) -> Vec<Value>` (one row per figure in `GATE_METRICS`), `passed(&rows) -> bool`, `format_table(&rows, old_name, new_name)`.
+  verdict when the output word length is the limit. With `NullOptions::limits = Some(NullLimits::default())` the result has a part `limits` with `pass` and the
+  list `exceeded`; without it the result is described, not judged. A gain, a delay or an inverted polarity does not lower the depth, so a check between two
+  builds needs the limits.
+* `gate`: release gate over two whole results (`results.json`, or the return value of `measure_device`). `gate::load_result(path) -> Result<Value>`,
+  `check_same_conditions(&old, &new) -> Vec<String>` (empty means comparable), `compare(&old, &new, scale, &accept) -> Result<Vec<Value>>` (one row per figure in
+  `GATE_METRICS`; `accept` names figures that may be missing), `passed(&rows) -> bool`, `format_table(&rows, old_name, new_name)`. Nothing measured is never a pass.
 * Command line (binary only, behind the default `cli` feature using `clap` 4.6): `file`, `stimulus`, `measure`, `quick`, `run`, `null`, `modcheck`, `gate`, `dr`, `modulate`, `versions`.
   Library consumers can pass `--no-default-features` to avoid pulling in `clap` or `toml`.
 

@@ -3,6 +3,7 @@
 //! files and are decoded a piece at a time so memory stays bounded.
 
 use crate::analyse as an;
+use crate::analyse::argmax_abs;
 use crate::control::Control;
 use crate::decode::to_rate;
 use crate::device::{Device, DeviceClass, DsdOut, Work};
@@ -24,6 +25,8 @@ use dsd_signal::Complex64;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::f64::consts::PI;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 pub const REF_FS: f64 = 352800.0;
@@ -381,6 +384,81 @@ fn ref_encode_dsd(
 /// Below this a noise figure is digital silence: the figures of a chain with a modulator in it stay above -250 dBFS.
 const SILENCE_DBFS: f64 = -250.0;
 
+/// A hold with THD+N at or below this is not called broken for being worse than the hold at 0 dB SACD. It is the limit `modcheck`
+/// has for the peak level. A sound modulator needs it: ours reads -176 dB at 0 dB SACD and -145 dB at the peak level at DSD128.
+const SOUND_THDN_DB: f64 = -125.0;
+
+/// Mark every level of a hold as stable or not (`is_stable`). A loop that clipping keeps bounded can be broken without ever giving
+/// 28 equal bits, so its sound counts as well: THD+N at the start or the end that is above -40 dB, or more than 20 dB worse
+/// than at the level `base` and above [`SOUND_THDN_DB`], is not stable. A figure that is missing is not stable either.
+fn judge_stability(levels: &mut Map<String, Value>, base: &str) {
+    let worst = |s: &Value| -> f64 {
+        ["thdn_start_db", "thdn_end_db"]
+            .iter()
+            .map(|k| s[*k].as_f64().unwrap_or(f64::INFINITY))
+            .fold(f64::NEG_INFINITY, f64::max)
+    };
+    let limit = levels
+        .get(base)
+        .map_or(-40.0, |s| (worst(s) + 20.0).clamp(SOUND_THDN_DB, -40.0));
+    for s in levels.values_mut() {
+        let stable = s["saturated"].as_bool() == Some(false) && worst(s) <= limit;
+        s["is_stable"] = json!(stable);
+    }
+}
+
+/// The audio band of a record at 44.1 or 48 kHz, and how many samples of the record one of its samples stands for.
+fn audio_band(y: &[f64], fs: u32) -> Result<(Vec<f64>, usize)> {
+    let base = if fs % 44_100 == 0 { 44_100 } else { 48_000 };
+    if fs <= base || fs % base != 0 {
+        return Ok((y.to_vec(), 1));
+    }
+    Ok((to_rate(y, fs, base, 20_000.0)?, (fs / base) as usize))
+}
+
+/// The sample at which one impulse in a record comes out, looked for from sample `from` on, and whether it points up.
+///
+/// The noise a modulator shapes above the audio band can be louder than the impulse (seen at DSD64), and its highest peak lies
+/// anywhere. So the impulse is found, and its sign read, in the audio band alone. Its place there is good to a fraction of a
+/// sample; of the record itself only the two samples on either side are looked at.
+pub(crate) fn impulse_peak(y: &[f64], fs: u32, from: usize) -> Result<(usize, bool)> {
+    let (audio, m) = audio_band(y, fs)?;
+    let first = from / m;
+    let near = first + argmax_abs(audio.get(first..).unwrap_or(&[]));
+    if m == 1 {
+        return Ok((near, audio.get(near).is_some_and(|v| *v > 0.0)));
+    }
+    // the band-limited curve between the samples of the audio band
+    let at = |i: usize| -> f64 {
+        let t = i as f64 / m as f64;
+        (near.saturating_sub(32)..(near + 33).min(audio.len()))
+            .map(|k| {
+                let d = t - k as f64;
+                let sinc = if d == 0.0 {
+                    1.0
+                } else {
+                    (PI * d).sin() / (PI * d)
+                };
+                audio[k] * sinc * (0.5 + 0.5 * (PI * d / 34.0).cos())
+            })
+            .sum()
+    };
+    let (lo, hi) = (
+        (near.saturating_sub(1) * m).max(from),
+        ((near + 1) * m + 1).min(y.len()),
+    );
+    let (mut best, mut top) = (lo, 0.0f64);
+    for i in lo..hi {
+        let v = at(i);
+        if v.abs() > top.abs() {
+            (best, top) = (i, v);
+        }
+    }
+    let start = best.saturating_sub(2).max(from);
+    let fine = start + argmax_abs(y.get(start..(best + 3).min(y.len())).unwrap_or(&[]));
+    Ok((fine, top > 0.0))
+}
+
 /// A run through a class A, B, or C device.
 pub struct Chain<'a> {
     dev: &'a dyn Device,
@@ -388,8 +466,11 @@ pub struct Chain<'a> {
     dsd_rate: u32,
     work: Work,
     ctl: &'a dyn Control,
-    lat: Option<f64>,
+    /// The device delay, measured once for all tests of a run.
+    lat: Arc<Mutex<Option<f64>>>,
     pub ntf: Map<String, Value>,
+    /// The PCM rate a class A device wrote for DSD at its main rate; the rate table asks for others.
+    out_rate: Option<u32>,
 }
 
 impl<'a> Chain<'a> {
@@ -400,8 +481,9 @@ impl<'a> Chain<'a> {
             dsd_rate: dev.dsd_rate(),
             work: Work::new(None)?,
             ctl,
-            lat: None,
+            lat: Arc::default(),
             ntf: Map::new(),
+            out_rate: None,
         })
     }
 
@@ -423,7 +505,11 @@ impl<'a> Chain<'a> {
         passband: f64,
     ) -> Result<(Vec<Vec<f64>>, u32)> {
         if self.dev.klass() != DeviceClass::C {
-            return self.dev.dsd_to_pcm(dsd, tag, &mut self.work, self.ctl);
+            let (y, fs) = self.dev.dsd_to_pcm(dsd, tag, &mut self.work, self.ctl)?;
+            if dsd.rate == self.dev.dsd_rate() {
+                self.out_rate = Some(fs);
+            }
+            return Ok((y, fs));
         }
         let out = self.dev.dsd_to_dsd(dsd, tag, &mut self.work, self.ctl)?;
         let g = 10f64.powf(self.dev.gain_db() / 20.0);
@@ -525,7 +611,9 @@ impl<'a> Chain<'a> {
 
     /// The device delay in seconds: the peak of one impulse in dithered silence.
     pub fn latency(&mut self) -> Result<f64> {
-        if let Some(l) = self.lat {
+        let shared = self.lat.clone();
+        let mut known = shared.lock().unwrap(); // a second test that needs it waits for the first
+        if let Some(l) = *known {
             return Ok(l);
         }
         let ir = self.in_rate;
@@ -534,17 +622,15 @@ impl<'a> Chain<'a> {
         x[at] += 10f64.powf(ref_dbfs() / 20.0);
         let (y, fs, _) = self.run1(&x, "latency", None, REF_FS as u32)?;
         let k0 = (0.1 * fs as f64) as usize;
-        let mut best = (k0, f64::MIN);
-        for (i, v) in y[k0..].iter().enumerate() {
-            if v.abs() > best.1 {
-                best = (k0 + i, v.abs());
-            }
-        }
-        let l = best.0 as f64 / fs as f64 - at as f64 / ir as f64;
-        self.lat = Some(l);
+        let (best, _) = impulse_peak(&y, fs, k0)?;
+        let l = best as f64 / fs as f64 - at as f64 / ir as f64;
+        *known = Some(l);
         Ok(l)
     }
 }
+
+/// The floor of each modulator design (DSD rate, order, gain, input rate), made once for all tests of a run.
+type DesignFloors = Arc<Mutex<HashMap<(u32, usize, u64, u32), Arc<Mutex<Option<Value>>>>>>;
 
 struct Ctx<'a, 'b> {
     ch: &'b mut Chain<'a>,
@@ -555,7 +641,7 @@ struct Ctx<'a, 'b> {
     m: Map<String, Value>,
     plots: Map<String, Value>,
     notes: Vec<String>,
-    df_cache: HashMap<(u32, usize, u64, u32), Value>,
+    df_cache: DesignFloors,
 }
 
 impl Ctx<'_, '_> {
@@ -574,12 +660,20 @@ impl Ctx<'_, '_> {
         let hinf = info["hinf"].as_f64().unwrap_or(1.45);
         let rate = self.ch.dsd_rate();
         let key = (rate, order, hinf.to_bits(), self.in_rate);
-        let df = if let Some(v) = self.df_cache.get(&key) {
-            v.clone()
-        } else {
-            let v = floor::design_floor(rate, order, hinf, self.in_rate, self.ctl)?;
-            self.df_cache.insert(key, v.clone());
-            v
+        let slot = self
+            .df_cache
+            .lock()
+            .unwrap()
+            .entry(key)
+            .or_default()
+            .clone();
+        let mut slot = slot.lock().unwrap(); // the same design at work in another test: wait for its result
+        let df = match &*slot {
+            Some(v) => v.clone(),
+            None => {
+                let v = floor::design_floor(rate, order, hinf, self.in_rate, self.ctl)?;
+                slot.insert(v).clone()
+            }
         };
         row["design"] = info["ntf"].clone();
         row["design_floor"] = df;
@@ -735,7 +829,11 @@ impl Ctx<'_, '_> {
             "linearity".into(),
             json!({"lowest_level_within_0p5_db": lowest, "error_at": err_at}),
         );
-        Ok(())
+        // the figures above stay in the result; the test counts as failed
+        match self.m["dynamic_range"]["not_measured"].as_str() {
+            Some(why) => Err(Skip::Fail(Error::Invalid(why.to_string()))),
+            None => Ok(()),
+        }
     }
 
     fn thdn_freq(&mut self) -> T {
@@ -1331,9 +1429,18 @@ impl Ctx<'_, '_> {
         let lat = self.latency_s()?;
         let p = sg::polarity_pulse(32768, ref_dbfs());
         let (y, fs, _) = self.ch.run1(&p, "polarity", None, REF_FS as u32)?;
-        let sc = fs as f64 / ir as f64;
-        let c = ((p.len() / 2) as f64 * sc + (lat * fs as f64).round_ties_even()) as isize;
+        // read in the audio band: ultrasonic noise can be louder than the pulse
+        let (y, m) = audio_band(&y, fs)?;
+        let fs = fs as f64 / m as f64;
+        let sc = fs / ir as f64;
+        let c = ((p.len() / 2) as f64 * sc + (lat * fs).round_ties_even()) as isize;
         let seg = slice(&y, c - 200, c + 200 + (20.0 * sc) as isize);
+        if c < 200 || seg.is_empty() {
+            return Err(Skip::NotRun(format!(
+                "the device delay read as {:.0} ms, outside the test signal",
+                lat * 1000.0
+            )));
+        }
         self.m.insert(
             "polarity".into(),
             json!(an::polarity(seg, &p[p.len() / 2 - 4..p.len() / 2 + 14])),
@@ -1398,6 +1505,7 @@ impl Ctx<'_, '_> {
                 }
             }
         }
+        judge_stability(&mut out, "0 dB SACD");
         self.m.insert(
             "stability".into(),
             json!({"hold_s": self.prof.hold_s, "levels": out}),
@@ -1892,6 +2000,9 @@ impl Ctx<'_, '_> {
                 "no extra DSD rates requested (suite key rates = [5644800, 11289600])".into(),
             ));
         }
+        if self.dev.klass() == DeviceClass::C {
+            return Err(Skip::NotRun("not for class C".into()));
+        }
         let base_rate = self.ch.dsd_rate;
         let ir = self.in_rate;
         let f_tone = cfreq(1000.0);
@@ -2012,6 +2123,110 @@ pub fn finish_result(mut res: Value, dev: &dyn Device) -> Value {
     res
 }
 
+/// The tests that take longest, longest first (class A, quick profile).
+const LONGEST: [&str; 9] = [
+    "levels",
+    "stability",
+    "reference_floor",
+    "frequency_response",
+    "imd_sweep",
+    "crosstalk",
+    "multitone",
+    "noise",
+    "jtest",
+];
+
+/// What one test leaves behind.
+struct Step {
+    m: Map<String, Value>,
+    plots: Map<String, Value>,
+    ntf: Map<String, Value>,
+    not_run: Map<String, Value>,
+    notes: Vec<String>,
+    failed: bool,
+    seconds: f64,
+    out_rate: Option<u32>,
+}
+
+#[allow(clippy::too_many_arguments)] // the settings of the run, and what its tests share
+fn run_step(
+    dev: &dyn Device,
+    profile: &str,
+    prof: &Profile,
+    in_rate: u32,
+    name: &str,
+    lat: &Arc<Mutex<Option<f64>>>,
+    floors: &DesignFloors,
+    ctl: &dyn Control,
+) -> Result<Step> {
+    let t0 = Instant::now();
+    let mut ch = Chain::new(dev, in_rate, ctl)?;
+    ch.lat = lat.clone();
+    let mut ctx = Ctx {
+        ch: &mut ch,
+        dev,
+        prof,
+        in_rate,
+        ctl,
+        m: Map::new(),
+        plots: Map::new(),
+        notes: vec![],
+        df_cache: floors.clone(),
+    };
+    let mut not_run = Map::new();
+    let r: T = match name {
+        "reference_floor" => floor::reference_floor_at(dev.dsd_rate(), 88200, ctl)
+            .map(|v| {
+                ctx.m.insert("reference_floor".into(), v);
+            })
+            .map_err(Skip::Fail),
+        "levels" => ctx.levels(),
+        "thdn_freq" => ctx.thdn_freq(),
+        "frequency_response" => ctx.fr(profile == "quick"),
+        "impulse" => ctx.impulse(&mut not_run),
+        "noise" => ctx.noise(),
+        "imd" => ctx.imd(),
+        "multitone" => ctx.multitone(),
+        "tone_15k" => ctx.tone15(),
+        "jtest" => ctx.jtest(),
+        "polarity" => ctx.polarity(),
+        "stability" => ctx.stability(),
+        "crosstalk" => ctx.crosstalk(),
+        "imd_sweep" => ctx.imd_sweep(),
+        "alias_tones" => ctx.alias_tones(),
+        "image_rejection" => ctx.image_rejection(&mut not_run),
+        "overload" => ctx.overload(),
+        "rate_null" => ctx.rate_null(),
+        "rate_table" => ctx.rate_table(),
+        _ => Ok(()),
+    };
+    let mut failed = false;
+    match r {
+        Ok(()) => {}
+        Err(Skip::NotRun(s)) => {
+            not_run.insert(name.to_string(), json!(s));
+        }
+        Err(Skip::Fail(Error::Cancelled)) => return Err(Error::Cancelled),
+        Err(Skip::Fail(e)) => {
+            not_run.insert(name.to_string(), json!(format!("failed: {e}")));
+            failed = true;
+        }
+    }
+    let Ctx {
+        m, plots, notes, ..
+    } = ctx;
+    Ok(Step {
+        m,
+        plots,
+        ntf: std::mem::take(&mut ch.ntf),
+        not_run,
+        notes,
+        failed,
+        seconds: round2(t0.elapsed().as_secs_f64() * 10.0) / 10.0,
+        out_rate: ch.out_rate,
+    })
+}
+
 /// Run the tests of `profile` (or just those named in `only`) on `dev` (class A, B, or C) and return
 /// the result object matching the Python engine: `metrics`, `plots`, `not_run`, `errors`, `notes`,
 /// `timing_s`, `reference_chain_ntf`.
@@ -2022,90 +2237,169 @@ pub fn measure_device(
     only: Option<&[String]>,
     ctl: &dyn Control,
 ) -> Result<Value> {
+    measure_device_jobs(dev, profile, in_rate, only, 1, ctl)
+}
+
+/// [`measure_device`] with `jobs` tests at a time. The figures are the same for every number of jobs; the memory grows with it.
+pub fn measure_device_jobs(
+    dev: &dyn Device,
+    profile: &str,
+    in_rate: u32,
+    only: Option<&[String]>,
+    jobs: usize,
+    ctl: &dyn Control,
+) -> Result<Value> {
     let prof = Profile::named(profile)
         .ok_or_else(|| Error::Invalid(format!("unknown profile {profile}")))?;
+    // a name with a typing error would run nothing and still look like a pass
+    if let Some(o) = only {
+        let unknown = o.iter().find(|n| !STEPS.contains(&n.as_str()));
+        if o.is_empty() || unknown.is_some() {
+            return Err(Error::Invalid(format!(
+                "{}; the tests are {}",
+                unknown.map_or("no test is named".into(), |n| format!(
+                    "no test has the name {n}"
+                )),
+                STEPS.join(", ")
+            )));
+        }
+    }
     let default = profile_tests(profile);
     let want = |name: &str| match (only, &default) {
         (Some(o), _) => o.iter().any(|s| s == name),
         (None, Some(d)) => d.contains(&name),
         _ => true,
     };
-    let mut ch = Chain::new(dev, in_rate, ctl)?;
-    let mut ctx = Ctx {
-        ch: &mut ch,
-        dev,
-        prof: &prof,
-        in_rate,
-        ctl,
-        m: Map::new(),
-        plots: Map::new(),
-        notes: vec![],
-        df_cache: HashMap::new(),
-    };
-    ctx.m
-        .insert("analysis_version".into(), json!(ANALYSIS_VERSION));
-    ctx.m
-        .insert("device_class".into(), json!(dev.klass().as_str()));
-    ctx.m.insert("dsd_rate".into(), json!(dev.dsd_rate()));
-    let (mut not_run, mut errors, mut timing) = (Map::new(), vec![], Map::new());
     let list: Vec<&str> = STEPS.iter().cloned().filter(|s| want(s)).collect();
-    for (i, name) in list.iter().enumerate() {
-        if ctl.cancelled() {
-            return Err(Error::Cancelled);
+    // the longest tests first, so that none is left alone at the end
+    let mut order: Vec<usize> = (0..list.len()).collect();
+    order.sort_by_key(|&i| LONGEST.iter().position(|n| *n == list[i]).unwrap_or(99));
+    let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let lat: Arc<Mutex<Option<f64>>> = Arc::default();
+    let floors = DesignFloors::default();
+    let results: Mutex<Vec<Option<Result<Step>>>> = Mutex::new(list.iter().map(|_| None).collect());
+    let work = || {
+        while let Some(&i) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
+            let r = if ctl.cancelled() {
+                Err(Error::Cancelled)
+            } else {
+                run_step(dev, profile, &prof, in_rate, list[i], &lat, &floors, ctl)
+            };
+            results.lock().unwrap()[i] = Some(r);
+            let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+            ctl.progress(n as f64 / list.len() as f64, list[i]);
         }
-        ctl.progress(i as f64 / list.len() as f64, name);
-        let t0 = Instant::now();
-        let r: T = match *name {
-            "reference_floor" => floor::reference_floor_at(dev.dsd_rate(), 88200, ctl)
-                .map(|v| {
-                    ctx.m.insert("reference_floor".into(), v);
-                })
-                .map_err(Skip::Fail),
-            "levels" => ctx.levels(),
-            "thdn_freq" => ctx.thdn_freq(),
-            "frequency_response" => ctx.fr(profile == "quick"),
-            "impulse" => ctx.impulse(&mut not_run),
-            "noise" => ctx.noise(),
-            "imd" => ctx.imd(),
-            "multitone" => ctx.multitone(),
-            "tone_15k" => ctx.tone15(),
-            "jtest" => ctx.jtest(),
-            "polarity" => ctx.polarity(),
-            "stability" => ctx.stability(),
-            "crosstalk" => ctx.crosstalk(),
-            "imd_sweep" => ctx.imd_sweep(),
-            "alias_tones" => ctx.alias_tones(),
-            "image_rejection" => ctx.image_rejection(&mut not_run),
-            "overload" => ctx.overload(),
-            "rate_null" => ctx.rate_null(),
-            "rate_table" => ctx.rate_table(),
-            _ => Ok(()),
-        };
-        match r {
-            Ok(()) => {}
-            Err(Skip::NotRun(s)) => {
-                not_run.insert(name.to_string(), json!(s));
-            }
-            Err(Skip::Fail(Error::Cancelled)) => return Err(Error::Cancelled),
-            Err(Skip::Fail(e)) => {
-                not_run.insert(name.to_string(), json!(format!("failed: {e}")));
-                errors.push(name.to_string());
+    };
+    std::thread::scope(|s| {
+        for _ in 1..jobs.clamp(1, list.len().max(1)) {
+            s.spawn(work);
+        }
+        work();
+    });
+    let mut m = Map::new();
+    m.insert("analysis_version".into(), json!(ANALYSIS_VERSION));
+    m.insert("device_class".into(), json!(dev.klass().as_str()));
+    m.insert("dsd_rate".into(), json!(dev.dsd_rate()));
+    let (mut plots, mut ntf) = (Map::new(), Map::new());
+    let (mut not_run, mut errors, mut timing) = (Map::new(), vec![], Map::new());
+    let mut notes: Vec<String> = vec![];
+    let mut out_rate = None;
+    for (name, r) in list.iter().zip(results.into_inner().unwrap()) {
+        let s = r.expect("every test has a result")?;
+        out_rate = out_rate.or(s.out_rate);
+        for (k, v) in s.m {
+            // two tests write parts of the filter summary
+            match (m.get_mut(&k), v) {
+                (Some(Value::Object(a)), Value::Object(b)) => a.extend(b),
+                (_, v) => {
+                    m.insert(k, v);
+                }
             }
         }
-        timing.insert(
-            name.to_string(),
-            json!(round2(t0.elapsed().as_secs_f64() * 10.0) / 10.0),
-        );
+        plots.extend(s.plots);
+        ntf.extend(s.ntf);
+        not_run.extend(s.not_run);
+        for n in s.notes {
+            if !notes.contains(&n) {
+                notes.push(n);
+            }
+        }
+        if s.failed {
+            errors.push(name.to_string());
+        }
+        timing.insert(name.to_string(), json!(s.seconds));
     }
     ctl.progress(1.0, "Finished");
-    let Ctx {
-        m,
-        plots,
-        notes,
-        ch,
-        ..
-    } = ctx;
-    let ntf = ch.ntf.clone();
-    let res = json!({"metrics": m, "plots": plots, "not_run": not_run, "errors": errors, "notes": notes, "timing_s": timing, "reference_chain_ntf": ntf});
+    // what the figures were measured with; `gate` compares only results where all of it is the same
+    let run = json!({"profile": profile, "in_rate": in_rate, "tests": list, "source_dsd_rate": dev.source_dsd_rate(),
+        "output_rate": out_rate});
+    let res = json!({"run": run, "metrics": m, "plots": plots, "not_run": not_run, "errors": errors, "notes": notes, "timing_s": timing, "reference_chain_ntf": ntf});
     Ok(finish_result(res, dev))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_loop_that_clipping_keeps_bounded_is_not_stable() {
+        let level = |saturated: bool, start: f64, end: f64| json!({"saturated": saturated, "thdn_start_db": start, "thdn_end_db": end});
+        let judge = |peak: Value| {
+            let mut m = Map::new();
+            m.insert("ref".into(), level(false, -120.0, -119.0));
+            m.insert("peak".into(), peak);
+            judge_stability(&mut m, "ref");
+            assert_eq!(m["ref"]["is_stable"], true);
+            m["peak"]["is_stable"].as_bool().unwrap()
+        };
+        assert!(judge(level(false, -118.0, -105.0)));
+        // SINAD of 6 to 11 dB, and no run of 28 equal bits
+        assert!(!judge(level(false, -11.0, -6.0)));
+        assert!(!judge(level(false, -118.0, -90.0)));
+        assert!(!judge(level(true, -118.0, -118.0)));
+        assert!(!judge(
+            json!({"saturated": false, "thdn_start_db": null, "thdn_end_db": -118.0})
+        ));
+        // a sound modulator is up to 31 dB worse at the peak level: ours at DSD64, DSD128 (both measured) and DSD256 (docs/high-rates.md)
+        for (base, peak) in [(-146.9, -129.2), (-175.7, -144.9), (-177.8, -149.1)] {
+            let mut m = Map::new();
+            m.insert("ref".into(), level(false, base, base));
+            m.insert("peak".into(), level(false, peak, peak));
+            judge_stability(&mut m, "ref");
+            assert_eq!(m["peak"]["is_stable"], true, "{base} {peak}");
+        }
+        // a device that is broken at every level is not stable by comparison with itself
+        let mut m = Map::new();
+        m.insert("ref".into(), level(false, -30.0, -30.0));
+        judge_stability(&mut m, "ref");
+        assert_eq!(m["ref"]["is_stable"], false);
+    }
+
+    #[test]
+    fn an_impulse_is_found_under_louder_ultrasonic_noise() {
+        // a band-limited impulse, and tones from 60 to 150 kHz whose sum is ten times as high
+        for (fs, at) in [(352_800u32, 105_840usize), (384_000, 115_200)] {
+            let y: Vec<f64> = (0..fs as usize)
+                .map(|i| {
+                    let t = i as f64 - at as f64;
+                    let x = PI * t * 40_000.0 / fs as f64;
+                    let pulse = if t == 0.0 { 1.0 } else { x.sin() / x };
+                    let loud: f64 = (0..20)
+                        .map(|k| {
+                            let f = 60_000.0 + 4_700.0 * k as f64;
+                            (2.0 * PI * f * i as f64 / fs as f64 + k as f64).sin()
+                        })
+                        .sum();
+                    0.05 * pulse + 0.05 * loud
+                })
+                .collect();
+            assert!(argmax_abs(&y).abs_diff(at) > 100, "the noise hides it");
+            let (found, up) = impulse_peak(&y, fs, 1000).unwrap();
+            assert!(found.abs_diff(at) <= 2, "{found} for {at} at {fs} Hz");
+            assert!(up);
+            let down: Vec<f64> = y.iter().map(|v| -v).collect();
+            assert!(!impulse_peak(&down, fs, 1000).unwrap().1);
+        }
+        assert_eq!(impulse_peak(&[], 352_800, 0).unwrap(), (0, false));
+    }
 }

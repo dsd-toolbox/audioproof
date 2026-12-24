@@ -324,7 +324,14 @@ pub fn tone_metrics(
     Value::Object(res)
 }
 
+/// How far the tone of the -60 dB method may be from its level. Beyond it the converter lost the tone or works at another level,
+/// and its noise says nothing about a dynamic range.
+const DR_TONE_WITHIN_DB: f64 = 12.0;
+
 /// -60 dB method: tone at -60 dB SACD; DR = 60 + (-noise relative to 0 dB SACD level).
+///
+/// Without that tone nothing is measured: a silent output has no noise and would read as an endless dynamic range. Both figures
+/// are null then, and `not_measured` says why.
 pub fn dynamic_range(x: &[f64], fs: f64, f0: f64, nfft: usize, band: (f64, f64)) -> Value {
     let p = power_spectrum(x, nfft, Win::Bh7);
     let k0 = tone_bin(f0, nfft, fs);
@@ -332,7 +339,17 @@ pub fn dynamic_range(x: &[f64], fs: f64, f0: f64, nfft: usize, band: (f64, f64))
     let n_un = notch_noise(&p, k0, &mask, LOBE);
     let n_a = notch_noise(&mul(&p, &aw_lin(nfft, fs)), k0, &mask, LOBE);
     let ref_rms = ref_dbfs() - 3.0103;
-    json!({"dr_db": ref_rms - db(n_un), "dr_a_db": ref_rms - db(n_a), "noise_dbfs": db(n_un) + SINE_REF_DB, "noise_a_dbfs": db(n_a) + SINE_REF_DB})
+    let tone = db(lobe_power(&p, k0, LOBE)) + SINE_REF_DB;
+    let want = ref_dbfs() - 60.0;
+    let mut res = json!({"dr_db": ref_rms - db(n_un), "dr_a_db": ref_rms - db(n_a), "noise_dbfs": db(n_un) + SINE_REF_DB, "noise_a_dbfs": db(n_a) + SINE_REF_DB});
+    if tone.is_nan() || (tone - want).abs() > DR_TONE_WITHIN_DB {
+        res["dr_db"] = Value::Null;
+        res["dr_a_db"] = Value::Null;
+        res["not_measured"] = json!(format!(
+            "the tone at -60 dB SACD is not in the output: {tone:.1} dBFS instead of {want:.1} dBFS"
+        ));
+    }
+    res
 }
 
 /// The -60 dB method over several non-overlapping windows of one stretch.
@@ -360,7 +377,7 @@ pub fn dynamic_range_windows(
     let vals: Vec<f64> = rs
         .iter()
         .rev()
-        .map(|r| r["dr_a_db"].as_f64().unwrap())
+        .filter_map(|r| r["dr_a_db"].as_f64())
         .collect();
     let spread = if vals.len() > 1 {
         Some(
@@ -450,6 +467,9 @@ pub fn noise_floor(
 }
 
 /// Ultrasonic noise: density at fixed frequencies, band levels and the 1/3-octave peak.
+///
+/// `density_dbfs_hz` is the mean of the third octave around each frequency. Where the noise climbs steeply, as at 50 kHz in
+/// DSD64, that lies above the density at the frequency itself, which is `density_narrow_dbfs_hz` (1 kHz to either side).
 pub fn ultrasonic_peak(
     x: &[f64],
     fs: f64,
@@ -471,12 +491,16 @@ pub fn ultrasonic_peak(
             .collect();
         db(mean(&m) / df) + SINE_REF_DB
     };
-    let mut dens = Map::new();
+    let (mut dens, mut narrow) = (Map::new(), Map::new());
     for fc in [50e3, 100e3, 200e3] {
         if fc * third < hi {
             dens.insert(
                 format!("{}", fc as i64),
                 jf(dens_of(fc / third, fc * third)),
+            );
+            narrow.insert(
+                format!("{}", fc as i64),
+                jf(dens_of(fc - 1000.0, fc + 1000.0)),
             );
         }
     }
@@ -505,7 +529,7 @@ pub fn ultrasonic_peak(
             integ.insert(pyfmt_band(lo, up), jf(db(s) + SINE_REF_DB));
         }
     }
-    json!({"peak_hz": best, "peak_density_dbfs_hz": bd, "peak_at_band_edge": edge, "density_dbfs_hz": dens, "bin_hz": df,
+    json!({"peak_hz": best, "peak_density_dbfs_hz": bd, "peak_at_band_edge": edge, "density_dbfs_hz": dens, "density_narrow_dbfs_hz": narrow, "bin_hz": df,
            "averages": welch_segments(x.len(), nfft, nseg, 0.5), "integrated_dbfs": integ})
 }
 
@@ -776,7 +800,8 @@ pub fn dc_offset(x: &[f64]) -> Value {
     json!({"dc": m, "dc_dbfs": 20.0 * m.abs().max(1e-300).log10()})
 }
 
-fn argmax_abs(x: &[f64]) -> usize {
+/// Where the largest magnitude is; 0 for an empty slice.
+pub(crate) fn argmax_abs(x: &[f64]) -> usize {
     let mut best = 0;
     for (i, v) in x.iter().enumerate() {
         if v.abs() > x[best].abs() {

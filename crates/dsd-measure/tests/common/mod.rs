@@ -144,6 +144,25 @@ pub fn numbers(path: &str, v: &Value, out: &mut std::collections::BTreeMap<Strin
     }
 }
 
+/// `thd_wide_vs_frequency` counts a harmonic above the audio band when it stands 10 dB above the noise beside it. The 5th
+/// harmonic of a 5, 10 or 15 kHz tone does that at DSD64 or misses it by little (5 to 11 dB in runs whose inputs differ by
+/// 1e-12): in 3 of 24 such runs one of these figures was 18 to 39 dB higher than in the others. So it is not compared with other
+/// runs; it has to stay at or below its bound, which counts every harmonic, is steady, and is compared.
+pub fn wide_thd_below_its_bound(metrics: &Value) {
+    let (wide, bound) = (
+        metrics["thd_wide_vs_frequency"].as_object().unwrap(),
+        &metrics["thd_wide_vs_frequency_bound"],
+    );
+    for f in ["5000", "10000", "15000"] {
+        // at an output rate of 44.1 kHz there is no harmonic to look at, and neither figure
+        match (wide[f].as_f64(), bound[f].as_f64()) {
+            (Some(w), Some(b)) => assert!(w <= b + 0.01, "{f} Hz: {w} above its bound {b}"),
+            (Some(w), None) => panic!("{f} Hz: {w} without a bound"),
+            (None, _) => {}
+        }
+    }
+}
+
 /// `got` must lie in the spread of the recorded `variants` (runs of Python with last-bit changes of the input, which give other
 /// realisations of the modulator's noise), widened by `widen` times the spread (at least 0.15 dB: four realisations underestimate the spread of a noise figure) and by one printed unit `unit`.
 /// Returns the largest `distance outside the spread / unit`; names and the spread are printed.
