@@ -1,4 +1,0 @@
-# Python oracle: pinned numpy/scipy exactly as dsd-measure's requirements.lock (python >= 3.12 line).
-FROM registry.access.redhat.com/ubi10/ubi
-RUN dnf -y install python3 python3-pip gcc && dnf clean all
-RUN pip3 install --no-cache-dir numpy==2.5.5 scipy==1.18.1 matplotlib==3.11.2

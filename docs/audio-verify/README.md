@@ -1,71 +1,46 @@
-[dsd-measure](../../README.md) › [Documentation](../README.md) › audio-verify: a CI check for audio code
+[dsd-measure](../../README.md) › [Documentation](../README.md) › audio-verify: is a decoder bit-exact?
 
-# audio-verify: a CI check for audio code
+# audio-verify: is a decoder bit-exact?
 
-`audio-verify` is a drop-in check for code that decodes, encodes or converts audio, built on dsd-measure.
+`dsd-measure audio-verify` checks a FLAC decoder in CI: every sample has to be right, and a damaged file must not crash it.
 
-- **Lossless codecs** (FLAC first) are proven bit-exact against the reference implementation: official conformance files, fuzzed input and a corruption sweep.
-- **Lossy codecs, resamplers and DSD/PCM converters** are proven within limits measured with dsd-measure's metrics.
-
-It is a side project: it never displaces dsd-measure itself. Status and plan: issue 456 of the project tracker.
-
-## Use it in GitHub Actions
-
-Build your decoder in an earlier step, then:
-
-<!-- docs-run: skip="a GitHub Actions workflow, not a command" -->
-```yaml
-jobs:
-  audio-verify:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@<full commit SHA>
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@<full commit SHA>
-        with:
-          python-version: "3.12"
-      - run: cargo build --release --locked
-      - uses: dsd-toolbox/dsd-measure/.github/actions/audio-verify@<full commit SHA>
-        with:
-          codec: flac
-          command: target/release/my-decoder {input} {output}
+<!-- docs-run: skip="needs a FLAC decoder" -->
+```sh
+dsd-measure audio-verify --command "mydecoder {input} {output}" -o audio-verify
 ```
 
-Pin the action to a full commit SHA: the one pin names both the action and the tool.
+The command decodes one FLAC file into a WAV file with integer samples of the same size (8-bit files as 8-bit WAV, 24-bit as 24-bit; 12 and 20-bit samples sit at the top of 2 and 3 bytes, with zero bits below). It runs without a shell and with your rights, so use only commands you trust.
 
-| Input | Default | Meaning |
-|---|---|---|
-| `codec` | `flac` | Codec to verify. |
-| `command` | required | Command run on each file, with `{input}` and `{output}` placeholders. It runs with your job's privileges: only pass commands you trust. |
-| `mode` | `bit-exact` | `bit-exact`, or `measured` for lossy codecs, resamplers and converters. |
-| `out` | `audio-verify` | Report folder, relative to the workspace. |
-| `artifact-name` | `audio-verify` | Name of the uploaded report; give each job its own. |
+## What it does
 
-| Output | Meaning |
+1. **Valid files.** A built-in set covers every kind of subframe, 8, 12, 16, 20 and 24 bits, mono, stereo in all four codings, six channels and unused low bits. `--corpus FOLDER` adds your own valid files. The output has to equal the built-in reference reader sample for sample.
+2. **Damaged files.** The same files with flipped bits and cut ends, then random damage (`--fuzz`, repeatable with `--seed`). The decoder must not crash or hang. If the reference still reads the file, the output has to match.
+
+A decoder that accepts a damaged file which the reference refuses is counted, not failed: decoders may skip checks.
+
+| Status | Meaning |
 |---|---|
-| `result` | `pass`, `fail` (a mismatch, exit status 1) or `error` (could not run, exit status 2). |
-| `report` | The report folder. |
-
-The action uses no secrets and no network apart from pip's download of the hashed wheels in `requirements.lock`, the build backend, and the artifact service. It writes only to the workspace and the runner's temporary folder.
+| 0 | pass |
+| 1 | a mismatch, a crash or a hang; `report.json` names each case, and `failures/` keeps the files |
+| 2 | the check could not run, for example because the command does not start |
 
 ## Reading a failure
 
-A `fail` names the file and the first differing sample (bit-exact mode) or the metric and its limit (measured mode). The report folder in the job's artifact holds the full list. A `fail` is a finding about your code until shown otherwise; an `error` is not a verdict either way.
+A mismatch names the channel and the first sample that differs. Look at the sample size first: `ffmpeg -i {input} {output}`, for example, writes 16-bit WAV for 8-bit and 24-bit files, and that is a true mismatch.
 
-## Reporting a problem
+## How the check was checked
 
-See the [disclosure policy](disclosure-policy.md) for what to do when the check finds a security problem in a codec, and for reporting one in `audio-verify` itself.
+A decoder that crashes often can make the system write a memory dump each time. On a Linux CI machine that takes minutes and much disk space; switch the dumps off there before the check.
 
-## Results
+The reference reader is written from the format description (RFC 9639). The official FLAC program, version 1.5.0, passes all 1791 cases of a run with the 64 common files of the [IETF decoder testbench](../reference-tools.md#the-flac-reference-image) as `--corpus`. The tests plant one wrong sample, a crash, a hang and a refused file, and each is found.
 
-The [results page](results.md) lists the codecs checked, the version, and the outcome.
+One file may hold 2^28 samples, all channels counted; it then takes about 1 GiB of memory, and a small damaged file can claim that much. FLAC is the only codec so far. Lossy codecs and resamplers within measured limits are planned.
 
 ## See also
 
-- [Disclosure policy](disclosure-policy.md)
-- [Results](results.md)
+- [GitHub Action](action.md): the check in the CI of a decoder.
+- [Results](results.md): what has been checked so far.
+- [Disclosure policy](disclosure-policy.md): what to do when the check finds a security problem.
+- [Command line options](../options.md)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

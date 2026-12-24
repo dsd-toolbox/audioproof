@@ -4,6 +4,8 @@
 
 This page is the shared standard for what dsd-measure measures, how each result is computed and how it is shown. It covers DSD to PCM converters and PCM to DSD modulators, and it is written so that a measurement can be repeated: a run is deterministic on the same package versions, and equality across platforms is not verified.
 
+> The figures, commands and file names on this page belong to the Python version 0.1.x, which was the reference for the Rust version. The Rust version is held against its recorded results ([tests](../crates/dsd-measure/tests/parity_quick.rs)). The files it names are in the history of this repository, at commit `9bf11baa8789`.
+
 ## Contents
 
 - [What is measured and why](#what-is-measured-and-why)
@@ -272,7 +274,7 @@ These tests apply to class B only.
 
 - **Signal:** three holds: 1 kHz at 0 dB SACD (-6 dBFS), 1 kHz at the peak level +3.1 dB SACD (-2.9 dBFS) and 20 kHz at the peak level, each 5 s (quick) or 60 s (full). The over-range levels and the silence after them are not run; the overload test below stands in for them.
 - **Analysis:** the DSD stream is checked for: (a) the longest run of identical bits, (b) density of 1 bits over a sliding window of 28 bits, expressed as modulation (2 x density - 1), against the expected 71.43 percent at the peak level, (c) THD+N at the end of the hold against the start. Time to recover after an overload is the separate overload test (a 50 ms burst: digital full scale for class B, the peak level for class A), resolution about 10 ms.
-- **Metric:** pass or fail per hold: the density in the 28-bit window never reaches 100 percent or 0 percent (so the modulator never saturates); the maximum modulation seen against 71.43 percent; the THD+N drift between the start and the end of the hold (dB); the overload recovery time (milliseconds).
+- **Metric:** pass or fail per hold: the density in the 28-bit window never reaches 100 percent or 0 percent (so the modulator never saturates), and THD+N at the start and the end is no higher than -40 dB, and no more than 20 dB above that at 0 dB SACD unless it is at or below -125 dB (`is_stable`); the maximum modulation seen against 71.43 percent; the THD+N drift between the start and the end of the hold (dB); the overload recovery time (milliseconds).
 - **Plot:** the 28-bit window density against time (min, mean and max per second) with the 71.43 percent line marked, plus the THD+N drift as a small table.
 - **Why:** it tests that the modulator is stable at the loudest levels a player must still accept; an unstable loop makes loud bursts of noise or silence.
 
@@ -280,7 +282,7 @@ These tests apply to class B only.
 
 - **Signal:** 1 kHz sine at 0 dB SACD, and silence, for each DSD rate the modulator supports (DSD64, DSD128, DSD256 and up).
 - **Analysis:** decode with the reference decoder at 705.6 kHz (DSD64 and DSD128) or 1411.2 kHz (DSD256 and up). Spectrum with FFT 2^20 and Blackman-Harris, 8 averages, over 20 kHz to the Nyquist of the decoded stream, in dBFS per Hz and integrated over each 20 kHz band.
-- **Metric:** the noise density at 50, 100 and 200 kHz (dBFS/Hz, third-octave averages), the integrated 20 to 40, 40 to 96 and 96 to 192 kHz noise, and the highest third-octave band with its frequency (flagged "band edge" when the noise still rises at the limit of the analysis, as DSD64 noise does at 0.4 x the decode rate).
+- **Metric:** the noise density at 50, 100 and 200 kHz (dBFS/Hz), as the average of the third octave and at the frequency itself (1 kHz to either side), the integrated 20 to 40, 40 to 96 and 96 to 192 kHz noise, and the highest third-octave band with its frequency (flagged "band edge" when the noise still rises at the limit of the analysis, as DSD64 noise does at 0.4 x the decode rate).
 - **Plot:** spectrum 20 kHz to the Nyquist (linear x), y -160 to -40 dB; one line per DSD rate on one plot.
 - **Why:** this is where the quality difference between DSD64 and higher rates is visible, and it is what the Archimago PDM notes show.
 
@@ -350,7 +352,7 @@ report/<device>/
   provenance.json  tool versions, input hashes, seeds, suite file hash
 ```
 
-The report opens with a "Conclusions" block: a few plain sentences made by fixed rules from the figures, each with its evidence and thresholds. The rules, thresholds and sources are in [Conclusions](conclusions.md).
+The report opens with a "Conclusions" block: a few plain sentences made by fixed rules from the figures, each with its evidence and thresholds. The rules, thresholds and sources are in Conclusions.
 
 Each plot has:
 

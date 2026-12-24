@@ -1,0 +1,17 @@
+[workspace]
+resolver = "2"
+members = ["crates/dsd-signal", "crates/dsd-measure"]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+rust-version = "1.85"
+
+[profile.release]
+opt-level = 3
+debug = false
+# no fused multiply-add: Rust never contracts a*b+c on its own, keep it that way.
+
+[profile.dev]
+opt-level = 2

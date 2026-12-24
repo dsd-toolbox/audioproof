@@ -1,49 +1,21 @@
-# Reference FLAC implementation (xiph/flac 1.5.0) and the FLAC decoder testbench (CC0), for audio-verify.
-# Both are pinned to one release or commit and one tarball hash; the build stops if a hash differs.
-# The reference encoder/decoder is built with the project's own autotools build and run as a black box.
-# Only the FLAC reference is included; other codecs get their own images when they are added.
+# Reference FLAC programs (xiph/flac) and the FLAC decoder testbench (CC0), for audio-verify.
+# build-reference.sh holds the versions and hashes and does the work; the build stops when a hash differs.
+# FLAC only: another codec gets an image of its own.
 ARG BASE=registry.fedoraproject.org/fedora:43
 ARG MINIMAL=registry.fedoraproject.org/fedora-minimal:43
 
 FROM ${BASE} AS build
-ARG FLAC_VERSION=1.5.0
-ARG FLAC_SHA256=f2c1c76592a82ffff8413ba3c4a1299b6c7ab06c734dee03fd88630485c2b920
-ARG CORPUS_COMMIT=aa7b0c6cf32994c106ae517a08134c28a96ff5b2
-ARG CORPUS_SHA256=36de2310155b4084011fbd56f24603dfef91a26c5433e3f92bd21995b45089c3
-RUN dnf -y install --setopt=install_weak_deps=False gcc make xz curl tar gzip \
-    && dnf clean all
-WORKDIR /src
-RUN curl -fsSL -o flac.tar.xz "https://github.com/xiph/flac/releases/download/${FLAC_VERSION}/flac-${FLAC_VERSION}.tar.xz" \
-    && echo "${FLAC_SHA256}  flac.tar.xz" | sha256sum -c - \
-    && mkdir flac && tar xJf flac.tar.xz -C flac --strip-components=1 \
-    && cd flac \
-    && ./configure --prefix=/opt/flac --disable-shared --enable-static --disable-ogg \
-        --disable-doxygen-docs --disable-examples --disable-cpplibs \
-    && make -j"$(nproc)" \
-    && make -C src/flac install && make -C src/metaflac install \
-    && install -D -m 0644 COPYING.GPL /opt/flac/share/licenses/COPYING.GPL \
-    && install -D -m 0644 COPYING.Xiph /opt/flac/share/licenses/COPYING.Xiph \
-    && echo "${FLAC_VERSION}" > /opt/flac/VERSION
-# Conformance corpus: the IETF CELLAR "FLAC decoder testbench", released under CC0 1.0.
-# corpus.sha256 lists every file with its hash; the check below fails on an added, missing or changed file.
-COPY corpus.sha256 /src/corpus.sha256
-RUN curl -fsSL -o corpus.tar.gz "https://github.com/ietf-wg-cellar/flac-test-files/archive/${CORPUS_COMMIT}.tar.gz" \
-    && echo "${CORPUS_SHA256}  corpus.tar.gz" | sha256sum -c - \
-    && mkdir -p /opt/corpus/flac-test-files && tar xzf corpus.tar.gz -C /opt/corpus/flac-test-files --strip-components=1 \
-    && cd /opt/corpus/flac-test-files \
-    && sha256sum -c --quiet /src/corpus.sha256 \
-    && test "$(find . -type f | wc -l)" = "$(wc -l < /src/corpus.sha256)" \
-    && grep -q "CC0 1.0 Universal" LICENSE.txt \
-    && grep -q "waived all copyright" README.txt \
-    && echo "${CORPUS_COMMIT}" > /opt/corpus/SOURCE_COMMIT
+RUN dnf -y install --setopt=install_weak_deps=False gcc make xz curl tar gzip diffutils findutils && dnf clean all
+COPY build-reference.sh check-corpus.sh corpus.sha256 /src/
+RUN sh /src/build-reference.sh /out
 
 FROM ${MINIMAL}
 LABEL org.opencontainers.image.title="audio-verify-flac" \
-      org.opencontainers.image.description="Reference FLAC 1.5.0 and the CC0 FLAC decoder testbench, pinned" \
+      org.opencontainers.image.description="Reference FLAC programs and the CC0 FLAC decoder testbench, pinned" \
       org.opencontainers.image.licenses="BSD-3-Clause AND GPL-2.0-or-later AND CC0-1.0" \
       org.opencontainers.image.source="https://github.com/xiph/flac"
-COPY --from=build /opt/flac /opt/flac
-COPY --from=build /opt/corpus /opt/corpus
+COPY --from=build /out/flac /opt/flac
+COPY --from=build /out/corpus /opt/corpus
 ENV PATH=/opt/flac/bin:/usr/bin:/bin AUDIO_VERIFY_CORPUS=/opt/corpus/flac-test-files
 USER 65534:65534
 WORKDIR /tmp

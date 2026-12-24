@@ -2,16 +2,30 @@
 
 # Release
 
-How a dsd-measure release is made and checked. The [release test plan](release-test-plan.md) is the gate: every row passes on the exact commit that is tagged, and the tag comes after it.
+How a dsd-measure release is made and checked.
 
 ## Before the tag
 
-1. Run the whole [release test plan](release-test-plan.md) on the commit to be released and record the results.
-2. Check that the version in `pyproject.toml`, `dsd-measure --version` and the top section of [the changelog](../CHANGELOG.md) are the same.
-3. Run the checks that only run on a release tag or by hand, on the commit to be tagged, and confirm every job is green: dispatch `installer-macos` (both jobs, arm64 and x86-64), `installer-windows` and `wheels-macos` by hand on that commit. The pull request checks do not run them. A run of `installer-macos` that started by itself on main counts when it ran on that commit.
-4. Tag that commit with an annotated tag, `v` plus the version.
-5. Set the pin of the gate action to the commit of the tag. Print it with `git ls-remote https://github.com/dsd-toolbox/dsd-measure 'refs/tags/v0.1.3^{}'` (the tag of the release, with `^{}`), put the 40 hex digits in `examples/ci/gate.yml` and in the workflow of [docs/ci-gate.md](ci-gate.md) (the two must stay equal; `tests/test_ci_gate.py` checks it), and merge that as a docs-only change. A commit cannot contain its own SHA, so the pin always names a release that already exists.
-6. Regenerate the facts regions (`docs_facts.py generate`, then `docs_facts.py check`; see the [release test plan](release-test-plan.md#docs-checks)). The install lines in `README.md` and `docs/install.md` name the latest published release; they say `v0.1.2` between the version bump and the tag of 0.1.3, and that is expected.
+A release candidate tag, for example `v0.2.0-rc1`, starts the release gate. The final tag is made by rule on exactly the same commit, and only when the gate and the checks on GitHub are green there. The gate runs:
+
+1. **One version everywhere:** in `Cargo.toml`, `dsd-measure --version`, the top section of [the changelog](../CHANGELOG.md) and the tag. Both packages build.
+2. **Every test** in a release build. That includes the limits for program size, number of dependencies and peak memory, and the quick profile against recorded results for class A, B and C.
+3. **The full profile** of the built-in decoder and modulator, with the rate table at DSD128 and DSD256, against the stored results of 0.1.4.
+4. **Five minutes of fuzzing** for each file reader.
+
+The checks on GitHub cover Linux on x86-64 and ARM, and Windows; macOS runs every night. Class C is not in the full profile, because no correct older result of it exists: the quick profile holds it against class A in the audio band, and one test against a calculated tone.
+
+## The files
+
+The final tag starts `release.yml` on GitHub. It runs the whole test suite on each system, builds the program there, and makes a **draft** release with:
+
+- one archive each for Linux x86-64, Linux ARM (both glibc 2.34 or newer) and Windows x86-64; the Windows program is not signed
+- `SHA256SUMS` for all of them, and build provenance: `gh attestation verify FILE --repo dsd-toolbox/dsd-measure`
+- the section of this version from the changelog
+
+Look at the draft, download one file and check its sum, then publish it. macOS builds from source. Nothing is uploaded to crates.io.
+
+A manual run of `release.yml` is a dry run: the same tests and files, and no release.
 
 <!-- docs-audit:begin -->
 ## After the release: run the docs audit
@@ -27,7 +41,6 @@ Every project also runs this audit each month (the `docs-monthly` workflow in th
 
 ## See also
 
-- [Release test plan](release-test-plan.md): the checks that gate the tag.
 - [Contributing](../CONTRIBUTING.md)
 - [Changelog](../CHANGELOG.md)
 

@@ -6,13 +6,24 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
-  - package-ecosystem: pip
+  - package-ecosystem: cargo
+    directory: /examples/flac-decoder
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+  - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
-    # numpy and scipy are pinned to the versions the reference bitstream depends on (docs/reproduce.md): bump by hand.
     ignore:
-      - dependency-name: numpy
-      - dependency-name: scipy
+      # sha2 0.11.1 and later need Rust 1.88; this project promises 1.85 (Cargo.toml, README).
+      # Remove this entry when the project's minimum Rust version is 1.88 or newer.
+      - dependency-name: sha2
+        versions: [">=0.11.0"]
+      # md-5 0.11 uses digest 0.11, sha2 0.10 uses digest 0.10: two versions of one crate, which deny.toml refuses.
+      # Remove this entry together with the one for sha2.
+      - dependency-name: md-5
+        versions: [">=0.11.0"]

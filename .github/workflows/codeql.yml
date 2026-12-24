@@ -29,6 +29,5 @@ jobs:
       security-events: write  # upload the results to code scanning
     uses: dsd-toolbox/.github/.github/workflows/codeql.yml@a4a42603ebba9510c044c59e8573cffab21839d8  # 2026-12-23, shared CodeQL steps
     with:
-      languages: '["actions", "c-cpp", "javascript-typescript", "python", "rust"]'
-      # The findings of the first scan are open (Security tab); set this to true when they are settled.
-      fail-on-findings: false
+      languages: '["actions", "rust"]'
+      fail-on-findings: true
