@@ -8,11 +8,11 @@ use dsd_measure::gate;
 use dsd_measure::levels::{db_to_amp, peak_dbfs, ref_dbfs};
 use dsd_measure::measure::{finish_result, measure_device};
 use dsd_measure::modcheck;
-use dsd_measure::nulltest::{self, ArrayTrack, NullOptions};
+use dsd_measure::nulltest::{self, ArrayTrack, NullLimits, NullOptions};
 use dsd_measure::outformat::{self, AudioFormat};
 use dsd_measure::signals;
 use dsd_measure::wav::{write_wav, Subtype};
-use serde_json::{json, Map};
+use serde_json::{json, Map, Value};
 use std::sync::Mutex;
 
 #[test]
@@ -51,35 +51,210 @@ fn outformat_sinad_bounds_and_wav() {
     assert_eq!(got.rate, 48000);
 }
 
+/// A whole result with every figure of the gate.
+fn result_for_gate() -> Value {
+    json!({
+        "metrics": {
+            "analysis_version": 3, "device_class": "A", "dsd_rate": 2822400,
+            "tone_0dbsacd": {"sinad_db": 120.0, "thd_db": -130.0, "thdn_a_db": -122.0}, "tone_peak": {"sinad_db": 118.0},
+            "dynamic_range": {"dr_a_db": 125.0}, "noise": {"a_weighted_dbfs": -140.0, "unweighted_dbfs": -138.0}, "gain_error_db": 0.0,
+            "linearity": {"lowest_level_within_0p5_db": -120.0}, "alias_tones": {"worst_image_db": -110.0},
+        },
+        "run": {"profile": "gate", "in_rate": 88200, "source_dsd_rate": null, "output_rate": 88200, "tests": ["levels", "noise", "alias_tones"]},
+        "not_run": {}, "errors": [],
+    })
+}
+
 #[test]
 fn gate_compares_metrics() {
-    let old = json!({
-        "analysis_version": 2,
-        "device_class": "A",
-        "dsd_rate": 2822400,
-        "tone_0dbsacd": {"sinad_db": 120.0, "thd_db": -130.0},
-        "noise": {"a_weighted_dbfs": -140.0}
-    });
-    let new_ok = json!({
-        "analysis_version": 2,
-        "device_class": "A",
-        "dsd_rate": 2822400,
-        "tone_0dbsacd": {"sinad_db": 120.2, "thd_db": -130.5},
-        "noise": {"a_weighted_dbfs": -140.1}
-    });
-    assert!(gate::check_same_conditions(&old, &new_ok).is_empty());
-    let rows = gate::compare(&old, &new_ok, 1.0);
+    let old = result_for_gate();
+    let mut ok = old.clone();
+    ok["metrics"]["tone_0dbsacd"]["sinad_db"] = json!(120.2);
+    assert!(gate::check_same_conditions(&old, &ok).is_empty());
+    let rows = gate::compare(&old, &ok, 1.0, &[]).unwrap();
     assert!(
         gate::passed(&rows),
         "{}",
         gate::format_table(&rows, "old", "new")
     );
+    let mut bad = ok.clone();
+    bad["metrics"]["tone_0dbsacd"]["sinad_db"] = json!(115.0);
+    let rows = gate::compare(&old, &bad, 1.0, &[]).unwrap();
+    assert!(!gate::passed(&rows));
+    assert!(gate::format_table(&rows, "old", "new").contains("worse"));
+}
 
-    let mut new_bad = new_ok.clone();
-    new_bad["tone_0dbsacd"]["sinad_db"] = json!(115.0);
-    let rows_bad = gate::compare(&old, &new_bad, 1.0);
-    assert!(!gate::passed(&rows_bad));
-    assert!(gate::format_table(&rows_bad, "old", "new").contains("worse"));
+/// Nothing measured is never a pass: a figure missing in the old result, the new one or both fails, unless it is accepted by
+/// name or cannot exist for the device.
+#[test]
+fn the_gate_does_not_pass_what_was_not_measured() {
+    let full = result_for_gate();
+    let mut gap = full.clone();
+    gap["metrics"]["dynamic_range"]["dr_a_db"] = Value::Null;
+    let pass = |o: &Value, n: &Value, accept: &[String]| {
+        gate::passed(&gate::compare(o, n, 1.0, accept).unwrap())
+    };
+    for (o, n) in [(&full, &gap), (&gap, &full), (&gap, &gap)] {
+        assert!(!pass(o, n, &[]));
+        assert!(pass(o, n, &["dynamic_range.dr_a_db".into()]));
+    }
+    assert!(gate::compare(&full, &full, 1.0, &["dynamic_range".into()]).is_err());
+    // no alias images: a modulator has none, and above 352.8 kHz the test cannot make them; not asked for is another matter
+    let mut none = full.clone();
+    none["metrics"]
+        .as_object_mut()
+        .unwrap()
+        .remove("alias_tones");
+    assert!(!pass(&none, &none, &[]));
+    let mut failed = none.clone();
+    failed["not_run"]["alias_tones"] = json!("failed: the converter ended with status 1");
+    assert!(!pass(&failed, &failed, &[]));
+    let mut cannot = none.clone();
+    cannot["not_run"]["alias_tones"] = json!("output rate of 352.8 kHz or more");
+    assert!(pass(&cannot, &cannot, &[]));
+    assert!(!pass(&full, &cannot, &[]));
+    none["metrics"]["device_class"] = json!("B");
+    assert!(pass(&none, &none, &[]));
+}
+
+#[test]
+fn the_gate_refuses_other_conditions_and_scales_that_turn_it_off() {
+    let a = result_for_gate();
+    for scale in [f64::NAN, 0.0, -1.0, f64::INFINITY] {
+        assert!(gate::compare(&a, &a, scale, &[]).is_err(), "{scale}");
+    }
+    for (part, key, other) in [
+        ("run", "output_rate", json!(176400)),
+        ("run", "in_rate", json!(44100)),
+        ("run", "source_dsd_rate", json!(2822400)),
+        ("run", "profile", json!("quick")),
+        ("run", "tests", json!(["levels"])),
+        ("metrics", "dsd_rate", json!(5644800)),
+    ] {
+        let mut b = a.clone();
+        b[part][key] = other;
+        assert_eq!(gate::check_same_conditions(&a, &b).len(), 1, "{key}");
+        b[part].as_object_mut().unwrap().remove(key);
+        assert_eq!(
+            gate::check_same_conditions(&a, &b).len(),
+            1,
+            "{key} not recorded"
+        );
+    }
+    let mut b = a.clone();
+    b["errors"] = json!(["noise"]);
+    assert_eq!(gate::check_same_conditions(&a, &b).len(), 1);
+}
+
+/// A class A device of which only the PCM side counts: what it gives back is made by `f` from the reference decoder's output at
+/// 352.8 kHz.
+struct Shaped {
+    inner: ReferenceDevice,
+    rate: u32,
+    f: fn(Vec<f64>) -> Vec<f64>,
+}
+
+impl Device for Shaped {
+    fn name(&self) -> &str {
+        "shaped"
+    }
+    fn dsd_rate(&self) -> u32 {
+        2_822_400
+    }
+    fn klass(&self) -> DeviceClass {
+        DeviceClass::A
+    }
+    fn dsd_to_pcm(
+        &self,
+        d: &DsdOut,
+        tag: &str,
+        w: &mut Work,
+        c: &dyn Control,
+    ) -> Result<(Vec<Vec<f64>>, u32)> {
+        let (y, _) = self.inner.dsd_to_pcm(d, tag, w, c)?;
+        Ok((y.into_iter().map(self.f).collect(), self.rate))
+    }
+}
+
+fn shaped(rate: u32, f: fn(Vec<f64>) -> Vec<f64>) -> Shaped {
+    Shaped {
+        inner: ReferenceDevice::new_class_a(2_822_400, 352_800),
+        rate,
+        f,
+    }
+}
+
+/// A silent output has no noise. It once read as a dynamic range of 2991 dB; it is not measured, and the run fails.
+#[test]
+fn silence_has_no_dynamic_range() {
+    let only = ["levels".to_string()];
+    let measure = |f: fn(Vec<f64>) -> Vec<f64>| {
+        measure_device(&shaped(352_800, f), "tiny", 88_200, Some(&only), &NoControl).unwrap()
+    };
+    let r = measure(|y| vec![0.0; y.len()]);
+    assert_eq!(r["errors"], json!(["levels"]));
+    assert!(r["metrics"]["dynamic_range"]["dr_a_db"].is_null());
+    assert!(r["not_run"]["levels"]
+        .as_str()
+        .unwrap()
+        .contains("not in the output"));
+    // a converter that mutes quiet parts loses the tone as well
+    let r = measure(|y| {
+        y.into_iter()
+            .map(|v| if v.abs() < 0.01 { 0.0 } else { v })
+            .collect()
+    });
+    assert!(r["errors"] == json!([]) || r["metrics"]["dynamic_range"]["dr_a_db"].is_null());
+    let r = measure(|y| y);
+    assert_eq!(r["errors"], json!([]));
+    assert!(r["metrics"]["dynamic_range"]["dr_a_db"].as_f64().unwrap() > 140.0);
+}
+
+/// Known answer for the alias images of a decoder. The device averages two neighbouring samples at 352.8 kHz, sixteen times over,
+/// and then keeps every eighth: a tone at f comes through with cos(pi f / 352800) to the 16th power, and what lies above
+/// 22.05 kHz folds down whole. (One average alone lets so much noise of the DSD fold as well that it moves the reading by 0.03 dB.)
+#[test]
+fn alias_images_have_the_size_the_filter_gives_them() {
+    let dev = shaped(44_100, |mut y| {
+        for _ in 0..16 {
+            let mut before = 0.0;
+            for v in y.iter_mut() {
+                (before, *v) = (*v, 0.5 * (*v + before));
+            }
+        }
+        y.into_iter().step_by(8).collect()
+    });
+    let only = ["alias_tones".to_string()];
+    let r = measure_device(&dev, "tiny", 88_200, Some(&only), &NoControl).unwrap();
+    let rows = r["metrics"]["alias_tones"]["rows"].as_array().unwrap();
+    assert!(rows.len() >= 5, "{}", r["not_run"]);
+    for row in rows {
+        let f = row["tone_hz"].as_f64().unwrap();
+        let want = 16.0 * 20.0 * (std::f64::consts::PI * f / 352_800.0).cos().log10();
+        let got = row["image_db"].as_f64().unwrap();
+        println!("{f:.0} Hz: {got:.4} dB, calculated {want:.4} dB");
+        assert!(
+            (got - want).abs() < 0.02,
+            "{f} Hz: {got}, calculated {want}"
+        );
+        assert!(
+            (row["alias_hz"].as_f64().unwrap() - (44_100.0 - f)).abs() < 1.4,
+            "{row}"
+        );
+    }
+}
+
+/// A figure without a value is no pass in modcheck either, except a search for tones that found none.
+#[test]
+fn modcheck_does_not_pass_a_figure_without_a_value() {
+    let mut f = Map::new();
+    f.insert("dr_20k_db".into(), Value::Null);
+    f.insert("idle_line_20k_dbfs".into(), Value::Null);
+    let rows = modcheck::judge(&f, "gate", None, modcheck::LIMITS);
+    let pass = |k: &str| rows.iter().find(|r| r["key"] == k).unwrap()["pass"].clone();
+    assert_eq!(pass("dr_20k_db"), false);
+    assert_eq!(pass("idle_line_20k_dbfs"), true);
+    assert_eq!(pass("thdn_0_db"), false);
 }
 
 #[test]
@@ -631,4 +806,121 @@ fn the_rate_converter_gives_back_the_tone_it_got() {
             db(tone)
         );
     }
+}
+
+/// Noise from `lo` to `hi` Hz, `secs` long.
+fn band_noise(fs: u32, lo: f64, hi: f64, seed: u64) -> Vec<f64> {
+    let n = 1usize << 20;
+    let mut rng = dsd_measure::rng::Pcg64::seed(seed);
+    let x: Vec<f64> = (0..n).map(|_| rng.random() - 0.5).collect();
+    let mut s = dsd_signal::fft::rfft(&x, n);
+    for (k, v) in s.iter_mut().enumerate() {
+        let hz = k as f64 * fs as f64 / n as f64;
+        if hz < lo || hz > hi {
+            *v = dsd_signal::Complex64::new(0.0, 0.0);
+        }
+    }
+    dsd_signal::fft::irfft(&s, n)
+}
+
+fn rms(x: &[f64]) -> f64 {
+    (x.iter().map(|v| v * v).sum::<f64>() / x.len() as f64).sqrt()
+}
+
+/// The audio band of the null is complete at every rate: at 44.1 and 48 kHz it once ended at 17.96 kHz, and a fault of -40 dB
+/// above that read as a depth of 80 dB or more.
+#[test]
+fn the_null_sees_a_fault_near_20_khz() {
+    for fs in [44_100u32, 48_000, 88_200, 96_000] {
+        let music = band_noise(fs, 30.0, 17_000.0, 1);
+        let fault = band_noise(fs, 18_200.0, 19_500.0, 2);
+        let g = 0.01 * rms(&music) / rms(&fault);
+        let b: Vec<f64> = music.iter().zip(&fault).map(|(m, f)| m + g * f).collect();
+        let track = |x: Vec<f64>| ArrayTrack {
+            data: vec![x],
+            rate: fs,
+        };
+        let r = nulltest::compare(&track(music), &track(b), &NullOptions::default(), None).unwrap();
+        let c = &r["channels"][0];
+        let depth = c["null_depth_db"].as_f64().unwrap();
+        assert!((depth - 40.0).abs() < 0.5, "{fs}: {depth}");
+        // no gap and no overlap between the bands, up to the edge that is stated
+        let bands = c["bands"].as_array().unwrap();
+        for w in bands.windows(2) {
+            assert_eq!(w[0]["high_hz"], w[1]["low_hz"], "{fs}");
+        }
+        let edge = c["null_band_hz"][1].as_f64().unwrap();
+        assert!(
+            bands
+                .iter()
+                .any(|b| (b["high_hz"].as_f64().unwrap() - edge).abs() < 0.1),
+            "{fs}: {edge}"
+        );
+    }
+}
+
+/// Gain, delay and polarity are taken away before the comparison, so they have limits of their own.
+#[test]
+fn the_null_does_not_pass_another_level_polarity_or_delay() {
+    let fs = 88_200u32;
+    let music = band_noise(fs, 30.0, 20_000.0, 3);
+    let run = |b: Vec<f64>, limits: Option<NullLimits>| {
+        let a = ArrayTrack {
+            data: vec![music.clone()],
+            rate: fs,
+        };
+        let opts = NullOptions {
+            limits,
+            ..NullOptions::default()
+        };
+        nulltest::compare(
+            &a,
+            &ArrayTrack {
+                data: vec![b],
+                rate: fs,
+            },
+            &opts,
+            None,
+        )
+        .unwrap()
+    };
+    let scaled =
+        |db: f64| -> Vec<f64> { music.iter().map(|v| v * 10f64.powf(db / 20.0)).collect() };
+    let same = run(music.clone(), Some(NullLimits::default()));
+    assert_eq!(same["limits"]["pass"], true, "{}", same["limits"]);
+    assert_eq!(same["verdict"]["tier"], "identical");
+    assert!(run(music.clone(), None)["limits"].is_null());
+    let inverted: Vec<f64> = music.iter().map(|v| -v).collect();
+    let mut late = vec![0.0];
+    late.extend(&music[..music.len() - 1]);
+    for (b, word) in [
+        (scaled(0.05), "gain"),
+        (inverted.clone(), "polarity"),
+        (late, "delay"),
+    ] {
+        let r = run(b, Some(NullLimits::default()));
+        let e = r["limits"]["exceeded"].to_string();
+        assert!(
+            r["limits"]["pass"] == false && e.contains(word),
+            "{word}: {e}"
+        );
+        if word != "delay" {
+            assert_ne!(r["verdict"]["tier"], "identical", "{word}");
+            assert!(
+                r["verdict"]["details"].to_string().contains(word),
+                "{}",
+                r["verdict"]
+            );
+        }
+    }
+    let wide = NullLimits {
+        gain_db: 0.1,
+        inverted: true,
+        ..NullLimits::default()
+    };
+    assert_eq!(
+        run(scaled(0.05), Some(wide.clone()))["limits"]["pass"],
+        true
+    );
+    assert_eq!(run(inverted, Some(wide))["limits"]["pass"], true);
 }

@@ -144,9 +144,6 @@ pub fn numbers(path: &str, v: &Value, out: &mut std::collections::BTreeMap<Strin
     }
 }
 
-/// `got` must lie in the spread of the recorded `variants` (runs of Python with last-bit changes of the input, which give other
-/// realisations of the modulator's noise), widened by `widen` times the spread (at least 0.15 dB: four realisations underestimate the spread of a noise figure) and by one printed unit `unit`.
-/// Returns the largest `distance outside the spread / unit`; names and the spread are printed.
 /// `thd_wide_vs_frequency` counts a harmonic above the audio band when it stands 10 dB above the noise beside it. The 5th
 /// harmonic of a 5, 10 or 15 kHz tone does that at DSD64 or misses it by little (5 to 11 dB in runs whose inputs differ by
 /// 1e-12): in 3 of 24 such runs one of these figures was 18 to 39 dB higher than in the others. So it is not compared with other
@@ -166,6 +163,9 @@ pub fn wide_thd_below_its_bound(metrics: &Value) {
     }
 }
 
+/// `got` must lie in the spread of the recorded `variants` (runs of Python with last-bit changes of the input, which give other
+/// realisations of the modulator's noise), widened by `widen` times the spread (at least 0.15 dB: four realisations underestimate the spread of a noise figure) and by one printed unit `unit`.
+/// Returns the largest `distance outside the spread / unit`; names and the spread are printed.
 pub fn in_envelope(name: &str, got: &Value, variants: &[Value], widen: f64, unit: f64) -> f64 {
     in_envelope_min(name, got, variants, widen, unit, &|_, _| 0.15)
 }

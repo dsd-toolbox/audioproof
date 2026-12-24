@@ -26,7 +26,13 @@ fn class_b_measurement_matches_python() {
         got["not_run"]
     );
     wide_thd_below_its_bound(&got["metrics"]);
-    let unsteady = |m: &mut Value| {
+    let not_compared = |m: &mut Value| {
+        // Python's is 8 to 13 dB too good (its test tones cancelled in pairs); src/floor.rs holds ours against the filters' taps
+        m["reference_floor"]["decoder_alone"]
+            .as_object_mut()
+            .unwrap()
+            .remove("alias_rejection_db")
+            .unwrap();
         for f in ["5000", "10000", "15000"] {
             m["thd_wide_vs_frequency"]
                 .as_object_mut()
@@ -34,12 +40,12 @@ fn class_b_measurement_matches_python() {
                 .remove(f);
         }
     };
-    unsteady(&mut got["metrics"]);
+    not_compared(&mut got["metrics"]);
     let vs: Vec<Value> = ["v0", "v1"]
         .iter()
         .map(|k| {
             let mut m = want[k]["metrics"].clone();
-            unsteady(&mut m);
+            not_compared(&mut m);
             m
         })
         .collect();

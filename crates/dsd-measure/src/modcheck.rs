@@ -850,9 +850,14 @@ pub fn judge(
             Some(v) if l.kind == "true" => {
                 row["pass"] = json!(v.as_bool() == Some(true));
             }
-            Some(Value::Null) => {
+            // a search for tones that found none; every other figure without a value was not measured, and that is no pass
+            Some(Value::Null) if l.key.contains("_line_") => {
                 row["pass"] = json!(true);
                 row["note"] = json!("none found");
+            }
+            Some(Value::Null) => {
+                row["pass"] = json!(false);
+                row["note"] = json!("not measured");
             }
             Some(v) => {
                 let mut x = v.as_f64().unwrap_or(f64::NAN);

@@ -822,7 +822,11 @@ impl Ctx<'_, '_> {
             "linearity".into(),
             json!({"lowest_level_within_0p5_db": lowest, "error_at": err_at}),
         );
-        Ok(())
+        // the figures above stay in the result; the test counts as failed
+        match self.m["dynamic_range"]["not_measured"].as_str() {
+            Some(why) => Err(Skip::Fail(Error::Invalid(why.to_string()))),
+            None => Ok(()),
+        }
     }
 
     fn thdn_freq(&mut self) -> T {
@@ -2315,7 +2319,10 @@ pub fn measure_device_jobs(
         timing.insert(name.to_string(), json!(s.seconds));
     }
     ctl.progress(1.0, "Finished");
-    let res = json!({"metrics": m, "plots": plots, "not_run": not_run, "errors": errors, "notes": notes, "timing_s": timing, "reference_chain_ntf": ntf});
+    // what the figures were measured with; `gate` compares only results where all of it is the same
+    let run = json!({"profile": profile, "in_rate": in_rate, "tests": list, "source_dsd_rate": dev.source_dsd_rate(),
+        "output_rate": dev.output_format().map(|f| f.rate)});
+    let res = json!({"run": run, "metrics": m, "plots": plots, "not_run": not_run, "errors": errors, "notes": notes, "timing_s": timing, "reference_chain_ntf": ntf});
     Ok(finish_result(res, dev))
 }
 
