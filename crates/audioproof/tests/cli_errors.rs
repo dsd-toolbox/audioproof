@@ -49,6 +49,15 @@ fn every_command_rejects_bad_values_with_status_2() {
             ],
         ),
         (
+            "identical",
+            vec![
+                vec!["identical", OK, OK, "--max-shift", "abc"],
+                vec!["identical", OK, MISSING],
+                vec!["identical", OK, OK, "--bogus"],
+                vec!["identical", OK, ""],
+            ],
+        ),
+        (
             "file",
             vec![
                 vec!["file", OK, "--stats=abc"],
@@ -136,6 +145,24 @@ fn every_command_rejects_bad_values_with_status_2() {
                 vec!["matrix", MISSING],
                 vec!["matrix", "--bogus"],
                 vec!["matrix", "--decoder", ""],
+            ],
+        ),
+        (
+            "resampler",
+            vec![
+                vec!["resampler", "--reference", "--pairs", "44100:44100"],
+                vec!["resampler"],
+                vec!["resampler", "--bogus"],
+                vec!["resampler", "--command", ""],
+            ],
+        ),
+        (
+            "pcm-stage",
+            vec![
+                vec!["pcm-stage", "--reference", "--rates", "1000"],
+                vec!["pcm-stage"],
+                vec!["pcm-stage", "--reference", "--target", MISSING],
+                vec!["pcm-stage", "--command", ""],
             ],
         ),
         (

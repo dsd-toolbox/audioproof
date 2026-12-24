@@ -110,7 +110,7 @@ A matrix of third-party modulators and decoders; a pinned container with the com
 ## See also
 
 - [Accuracy](accuracy.md)
-- Conclusions
+- The rules for conclusions: `docs/conclusions.md` at commit `9bf11baa8789`, a page of the Python version
 - [Roadmap](roadmap.md)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

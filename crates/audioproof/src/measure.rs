@@ -591,7 +591,16 @@ impl<'a> Chain<'a> {
             .real
             .tone(f, ref_dbfs(), ir, (1.6 * ir as f64) as usize);
         let tag = format!("level_{}_{ir}", self.dsd_rate);
-        let (y, fs, _) = self.run_raw(&[x], &tag, Some(ir), REF_FS as u32, 20000.0)?;
+        let (y, fs, _) = match self.run_raw(&[x], &tag, Some(ir), REF_FS as u32, 20000.0) {
+            Ok(r) => r,
+            Err(Error::Cancelled) => return Err(Error::Cancelled),
+            Err(e) => {
+                // a converter that hangs or crashes here is not started, and waited for, again by every test
+                let e = e.to_string();
+                known.insert(key, Err(e.clone()));
+                return Err(Error::Invalid(e));
+            }
+        };
         let n = nfft_for(fs as f64, REF_NFFT);
         let y = y.first().map_or(&[][..], |y| tail(y, n));
         let found = if y.len() < n {

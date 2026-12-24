@@ -353,7 +353,7 @@ pub fn dynamic_range(x: &[f64], fs: f64, f0: f64, nfft: usize, band: (f64, f64))
         res["dr_db"] = Value::Null;
         res["dr_a_db"] = Value::Null;
         res["not_measured"] = json!(format!(
-            "the tone at -60 dB SACD is not in the output at its level: {tone:.1} dBFS instead of {want:.1} dBFS (for a converter that lowers the level on purpose, set gain_db in a suite file)"
+            "the tone at -60 dB SACD is not in the output at its level: {tone:.1} dBFS instead of {want:.1} dBFS (quiet passages come out at another level than loud ones, or not at all)"
         ));
     }
     res

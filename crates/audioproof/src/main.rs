@@ -10,7 +10,8 @@ use audioproof::device::{
 use audioproof::dsd::Kind;
 use audioproof::error::{Error, Result};
 use audioproof::{
-    fileanalysis, gate, matrix, measure, modcheck, nulltest, pcm, plots, repeat, stimuli, verify,
+    fileanalysis, gate, identical, matrix, measure, modcheck, nulltest, pcm, pcm_stage, plots,
+    repeat, resampler, stimuli, verify,
 };
 use clap::{Arg, ArgAction, Command};
 use serde_json::{json, Value};
@@ -21,7 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Argument ids that name an input file or folder: must be non-empty and exist (a usage error otherwise).
 const PATH_ARGS: &[&str] = &[
-    "path", "input", "suite", "track_a", "track_b", "old", "new", "compare", "check",
+    "path", "input", "suite", "track_a", "track_b", "old", "new", "compare", "check", "target",
 ];
 /// Other free-text arguments: must not be empty.
 const TEXT_ARGS: &[&str] = &[
@@ -90,7 +91,16 @@ fn cli() -> Command {
     ] {
         c = c.mut_subcommand(name, |s| s.arg(progress_json_arg()));
     }
-    for name in ["measure", "quick", "run", "null", "matrix", "modcheck"] {
+    for name in [
+        "measure",
+        "quick",
+        "run",
+        "null",
+        "matrix",
+        "modcheck",
+        "resampler",
+        "pcm-stage",
+    ] {
         c = c.mut_subcommand(name, |s| {
             s.arg(
                 Arg::new("command-timeout")
@@ -249,6 +259,25 @@ fn cli_base() -> Command {
                 .arg(Arg::new("out").short('o').long("out").default_value("modcheck")),
         )
         .subcommand(
+            Command::new("resampler")
+                .about("Measure a PCM to PCM rate converter (class D)")
+                .long_about("Pass band, stop band, images, aliases, impulse response and group delay for each pair of rates, each with its measurement floor. Nothing is judged.\nStatus 0: every pair was measured. 1: at least one was not.")
+                .arg(Arg::new("command").long("command").required_unless_present("reference").conflicts_with("reference").help("The converter, with {input}, {output} and {rate}; run without a shell"))
+                .arg(Arg::new("reference").long("reference").action(ArgAction::SetTrue).help("Measure the built-in converter"))
+                .arg(Arg::new("pairs").long("pairs").num_args(1..).value_delimiter(',').value_name("FROM:TO").value_parser(resampler::parse_pair).help("Pairs of rates in Hz [default: 44100:48000 48000:44100 44100:96000 96000:44100]"))
+                .arg(Arg::new("out").short('o').long("out").help("Write every figure and curve to this JSON file")),
+        )
+        .subcommand(
+            Command::new("pcm-stage")
+                .about("Measure a PCM to PCM stage that keeps the sample rate: bit depth, volume, equaliser, limiter (class E)")
+                .long_about("Level and linearity, harmonics, noise and frequency response at each rate, each with its measurement floor. Nothing is judged: there is no pass or fail.\nStatus 0: every rate was measured. 1: at least one was not, or the target file is broken.")
+                .arg(Arg::new("command").long("command").required_unless_present("reference").conflicts_with("reference").help("The stage, with {input} and {output}; run without a shell"))
+                .arg(Arg::new("reference").long("reference").action(ArgAction::SetTrue).help("Measure the built-in stage that changes nothing"))
+                .arg(Arg::new("rate-list").long("rates").num_args(1..).value_delimiter(',').value_name("HZ").value_parser(pcm_stage::parse_rate).help("Sample rates in Hz, from 32000 to 768000 [default: 44100 96000]"))
+                .arg(Arg::new("target").long("target").value_name("FILE").help("Lines HZ,DB (# starts a comment): report the largest deviation of the response from this curve"))
+                .arg(Arg::new("out").short('o').long("out").help("Write every figure and curve to this JSON file")),
+        )
+        .subcommand(
             Command::new("audio-verify")
                 .about("Check that a FLAC decoder is bit-exact, and that damaged files do not crash it")
                 .long_about("Runs the decoder on a built-in set of FLAC files, on damaged copies and on random damage, and compares its WAV output with the built-in reference reader.\nStatus 0: pass. 1: a mismatch or a crash. 2: the check could not run.")
@@ -266,6 +295,16 @@ fn cli_base() -> Command {
                 .about("Decode a FLAC file with the strict reference reader into a WAV file")
                 .arg(Arg::new("input").required(true).value_parser(existing_path))
                 .arg(Arg::new("output").required(true)),
+        )
+        .subcommand(
+            Command::new("identical")
+                .about("Check that two PCM files (WAV, AIFF, FLAC) hold the same samples")
+                .long_about("Compares every sample. When the files are not the same from the start, a shift is searched and the first difference is named.\nStatus 0: the same. 1: not the same. 2: nothing could be compared.")
+                .arg(Arg::new("reference").required(true).value_parser(existing_path))
+                .arg(Arg::new("test").required(true).value_parser(existing_path))
+                .arg(Arg::new("allow-silence").long("allow-silence").action(ArgAction::SetTrue).help("Pass as well when only silence at the start or the end is added or missing"))
+                .arg(Arg::new("max-shift").long("max-shift").value_parser(clap::value_parser!(f64)).default_value("10").help("Largest shift to search, in seconds"))
+                .arg(Arg::new("json").long("json").help("Write the result to this file")),
         )
         .subcommand(
             Command::new("gate")
@@ -1144,10 +1183,6 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             )?;
             end_progress();
             write_json(&v, s.get_one::<String>("out"))?;
-            if let Some(dir) = s.get_one::<String>("plots") {
-                let written = plots::render_all(&v, Path::new(dir))?;
-                eprintln!("wrote {} plot(s) to {dir}", written.len());
-            }
             Ok(ExitCode::SUCCESS)
         }
         Some(("stimulus", s)) => {
@@ -1471,6 +1506,57 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             )?;
             Ok(ExitCode::SUCCESS)
         }
+        Some(("resampler", s)) => {
+            let pairs: Vec<(u32, u32)> = match s.get_many("pairs") {
+                Some(p) => p.copied().collect(),
+                None => resampler::DEFAULT_PAIRS.to_vec(),
+            };
+            let command = s.get_one::<String>("command").map(String::as_str);
+            let ctl = progress_flag();
+            let r = resampler::run(command, &pairs, &ctl)?;
+            end_progress();
+            print!("{}", resampler::table(&r));
+            if let Some(out) = s.get_one::<String>("out") {
+                write_json(&r, Some(out))?;
+            }
+            let list = |k: &str| r[k].as_array().map_or(0, Vec::len);
+            for e in r["errors"].as_array().into_iter().flatten() {
+                eprintln!(
+                    "{} to {} Hz: {}",
+                    e["from_hz"],
+                    e["to_hz"],
+                    e["error"].as_str().unwrap_or("")
+                );
+            }
+            Ok(ExitCode::from(
+                (list("errors") > 0 || list("pairs") == 0) as u8,
+            ))
+        }
+        Some(("pcm-stage", s)) => {
+            let rates: Vec<u32> = match s.get_many::<u32>("rate-list") {
+                Some(p) => p.copied().collect(),
+                None => pcm_stage::DEFAULT_RATES.to_vec(),
+            };
+            let command = s.get_one::<String>("command").map(String::as_str);
+            let target = s
+                .get_one::<String>("target")
+                .map(|t| pcm_stage::Target::load(Path::new(t)))
+                .transpose()?;
+            let ctl = progress_flag();
+            let r = pcm_stage::run(command, &rates, target.as_ref(), &ctl)?;
+            end_progress();
+            print!("{}", pcm_stage::table(&r));
+            if let Some(out) = s.get_one::<String>("out") {
+                write_json(&r, Some(out))?;
+            }
+            let list = |k: &str| r[k].as_array().map_or(0, Vec::len);
+            for e in r["errors"].as_array().into_iter().flatten() {
+                eprintln!("{} Hz: {}", e["rate_hz"], e["error"].as_str().unwrap_or(""));
+            }
+            Ok(ExitCode::from(
+                (list("errors") > 0 || list("rates") == 0) as u8,
+            ))
+        }
         Some(("audio-verify", s)) => {
             let secs = *s.get_one::<f64>("timeout").unwrap();
             let opts = verify::VerifyOptions {
@@ -1513,6 +1599,30 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 r["damaged_accepted_by_command_only"]
             );
             Ok(ExitCode::from((r["result"] != "pass") as u8))
+        }
+        Some(("identical", s)) => {
+            let path = |k: &str| Path::new(s.get_one::<String>(k).unwrap());
+            let max_shift = *s.get_one::<f64>("max-shift").unwrap();
+            let mut r =
+                match identical::compare(path("reference"), path("test"), max_shift, &NoControl) {
+                    Ok(r) => r,
+                    Err(e) => {
+                        eprintln!("error: nothing was compared: {e}");
+                        return Ok(ExitCode::from(2));
+                    }
+                };
+            let pass = r["result"] == "identical"
+                || (s.get_flag("allow-silence") && r["only_silence_moved"] == true);
+            r["pass"] = json!(pass);
+            println!(
+                "{}: {}",
+                r["result"].as_str().unwrap(),
+                r["text"].as_str().unwrap()
+            );
+            if let Some(p) = s.get_one::<String>("json") {
+                std::fs::write(p, serde_json::to_string_pretty(&r).unwrap() + "\n")?;
+            }
+            Ok(ExitCode::from(!pass as u8))
         }
         Some(("stimuli", s)) => cmd_stimuli(s),
         Some(("matrix", s)) => cmd_matrix(s),
@@ -1637,10 +1747,6 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
         Some(("dr", s)) => {
             let v = cmd_dr(Path::new(s.get_one::<String>("path").unwrap()))?;
             write_json(&v, s.get_one::<String>("out"))?;
-            if let Some(dir) = s.get_one::<String>("plots") {
-                let written = plots::render_all(&v, Path::new(dir))?;
-                eprintln!("wrote {} plot(s) to {dir}", written.len());
-            }
             Ok(ExitCode::SUCCESS)
         }
         _ => unreachable!(),

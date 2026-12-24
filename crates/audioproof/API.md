@@ -71,10 +71,12 @@ used and how many samples overloaded.
 
 ```rust
 audioproof::measure::measure_device(
-    dev: &dyn device::Device, profile: &str /* "quick" | "full" | "gate" */, in_rate: u32,
+    dev: &dyn device::Device, profile: &str /* "quick" | "full" | "gate" | "tiny" */, in_rate: u32,
     only: Option<&[String]>, ctl: &dyn Control,
 ) -> Result<serde_json::Value>
 ```
+
+`measure_device_jobs` takes `jobs`, the number of tests at a time, before `ctl`; `measure_device` runs one. The profile `tiny` is for tests of the program.
 
 Runs the tests of the profile (or the named ones) and returns `{metrics, plots, not_run, errors, notes, timing_s, reference_chain_ntf}` like
 the Python `measure_device`, including `plots` data arrays (`levels`, `thdn_freq`, `fr`, `spectrum_1k`, `impulse`, `filter`, `group_delay`,
@@ -120,6 +122,12 @@ All return `serde_json::Value` (or plain values) and take a `&dyn Control` where
   `mid_db`, `half_db`, `values`, `floor_db` and `at_floor` (null: floor not known). Only `REPEATED_STEPS` run more than once. `table(&metrics) -> Option<String>` prints it.
   `check_comparable(&old, &new) -> Vec<String>` takes two whole results (empty means comparable), `compare(&old, &new) -> Vec<Value>` their `metrics`.
   `verdict(&rows) -> Option<bool>` gives the pass: `Some(false)` a figure is worse, `None` one could not be compared. `format_comparison(&rows, old_name, new_name)` prints it.
+* `identical::compare(reference, test, max_shift_s, ctl) -> Result<Value>`: do two WAV, AIFF or FLAC files hold the same samples? `result` is `identical`,
+  `shifted` or `different`, with the shift, the first difference, and what is missing or added at the ends. A reference without sound is an error.
+* `resampler`: what a PCM to PCM rate converter does (class D). `resampler::run(command, &[(from, to)], ctl) -> Result<Value>` takes a command with `{input}`, `{output}`
+  and `{rate}`, or `None` for the built-in converter; `measure_pair(&converter, from, to, ctl)` takes a function; `table(&result) -> String`. Every level has a `floor_db`,
+  and `at_floor` marks a level that is only an upper limit. A pair that could not be measured is in `errors`.
+* `pcm_stage`: what a PCM to PCM stage that keeps the rate does (class E). `pcm_stage::run(command, &[rate], target, ctl) -> Result<Value>` takes a command with `{input}` and `{output}`, or `None` for the built-in stage that changes nothing; `measure_rate(&stage, rate, target, ctl)` takes a function; `Target::parse(text)` and `Target::load(path)` read a response target of lines `HZ,DB`; `table(&result) -> String`. Level, linearity, harmonics, noise and response have a `floor_db`, and `at_floor` marks a figure that is only an upper limit. A rate that could not be measured is in `errors`; nothing is judged.
 * `gate`: release gate over two whole results (`results.json`, or the return value of `measure_device`). `gate::load_result(path) -> Result<Value>`,
   `check_same_conditions(&old, &new) -> Vec<String>` (empty means comparable), `compare(&old, &new, scale, &accept) -> Result<Vec<Value>>` (one row per figure in
   `GATE_METRICS`; `accept` names figures that may be missing), `passed(&rows) -> bool`, `format_table(&rows, old_name, new_name)`. Nothing measured is never a pass.
@@ -127,7 +135,7 @@ All return `serde_json::Value` (or plain values) and take a `&dyn Control` where
   `parse(PUBLISHED)` reads the list, `judge(&want, &got, strict_dsd) -> (bool, Vec<String>)` compares.
 * `matrix`: `matrix::run(&devices, &Tools::default(), ctl) -> Result<Value>` measures class A devices with signals from three modulators and class B
   devices through three decoders (`rows`, `not_measured`, `left_out`, `errors`, `complete`); `matrix::table(&result) -> String`.
-* Command line (binary only, behind the default `cli` feature using `clap` 4.6): `file`, `stimulus`, `measure`, `quick`, `run`, `null`, `stimuli`, `matrix`, `modcheck`, `gate`, `compare`, `dr`, `modulate`, `versions`.
+* Command line (binary only, behind the default `cli` feature using `clap` 4.6): `file`, `stimulus`, `measure`, `quick`, `run`, `null`, `signals`, `stimuli`, `matrix`, `modcheck`, `resampler`, `pcm-stage`, `gate`, `compare`, `audio-verify`, `flac-decode`, `identical`, `dr`, `modulate`, `versions`.
   Library consumers can pass `--no-default-features` to avoid pulling in `clap` or `toml`.
 
 ## Example for an app shell

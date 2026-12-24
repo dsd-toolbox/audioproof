@@ -85,13 +85,34 @@ fn bad_converter() {
             .collect();
         write_wav(output, &y, 48_000, Subtype::Float64).unwrap();
     } else if output.extension().is_some_and(|e| e == "wav") {
+        // a rate converter is told the rate to write; a decoder is not
+        let (x, fs) = match rate {
+            0 => (x, fs),
+            r => (
+                x.iter()
+                    .map(|c| audioproof::decode::to_rate(c, fs, r, 20_000.0).unwrap())
+                    .collect(),
+                r,
+            ),
+        };
         // for PCM the wrong rate is a wrong header
         let fs = if kind == "wrongrate" { fs / 2 } else { fs };
         write_wav(output, &x, fs, Subtype::Float64).unwrap();
     } else {
-        // the built-in modulator does not recover from a full-scale burst; a real one has a limiter for that, and so has this one
-        for v in x.iter_mut().flatten().filter(|v| v.abs() > 0.72) {
-            *v = 0.1 * v.signum();
+        // The built-in modulator does not recover from a full-scale burst; a real one has a limiter for that, and so has this one.
+        // It turns everything within 1 ms of a peak down: cutting the peaks alone left edges that kept the modulator overloaded
+        // for some inputs, depending on their last digit.
+        let near = fs as usize / 1000;
+        for c in x.iter_mut() {
+            let peaks: Vec<usize> = (0..c.len()).filter(|&i| c[i].abs() > 0.72).collect();
+            let mut done = 0;
+            for i in peaks {
+                let end = (i + near + 1).min(c.len());
+                for v in &mut c[i.saturating_sub(near).max(done)..end] {
+                    *v *= 0.1;
+                }
+                done = end;
+            }
         }
         let rate = if kind == "wrongrate" { rate / 2 } else { rate };
         let d = ReferenceDevice::new(rate)
@@ -323,6 +344,21 @@ fn matrix() {
     }
 }
 
+/// A PCM rate converter is described as well: half the level is its gain, and a delay is its delay.
+#[test]
+fn resampler() {
+    table("resampler", "{rate}", &DESCRIBED, &|cmd, _| {
+        words(&[
+            "resampler",
+            "--command",
+            cmd,
+            "--pairs",
+            "96000:48000",
+            "44100:88200",
+        ])
+    });
+}
+
 /// Half the level on purpose is no fault, when the command line says so.
 #[test]
 fn modcheck_with_the_gain_of_the_converter() {
@@ -458,4 +494,13 @@ fn gate_judges_what_measure_describes() {
         };
         assert_eq!(code, Some(want), "{kind}: {err}");
     }
+}
+
+/// A PCM to PCM stage that keeps the rate is described as well: half the level is its gain, a delay is its delay. The
+/// converter is told no rate, so it does not resample.
+#[test]
+fn pcm_stage() {
+    table("pcm-stage", "0", &DESCRIBED, &|cmd, _| {
+        words(&["pcm-stage", "--command", cmd, "--rates", "44100"])
+    });
 }

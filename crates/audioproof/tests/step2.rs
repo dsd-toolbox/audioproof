@@ -5,7 +5,7 @@ use audioproof::control::{Control, NoControl};
 use audioproof::device::{
     CliDevice, Device, DeviceClass, DsdOut, ReferenceDevice, Work, PEAK_LIMIT,
 };
-use audioproof::error::Result;
+use audioproof::error::{Error, Result};
 use audioproof::gate;
 use audioproof::levels::{db_to_amp, peak_dbfs, ref_dbfs};
 use audioproof::measure::{finish_result, measure_device, measure_device_jobs};
@@ -333,6 +333,21 @@ fn modcheck_helpers() {
             .abs()
             < 0.1
     );
+}
+
+/// Every row is measured, those of the second channel too, and the built-in modulator is inside its own limits.
+#[cfg(feature = "cli")]
+#[test]
+fn modcheck_passes_the_reference_modulator() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_audioproof"))
+        .args(["modcheck", "--reference", "--rates", "512", "-o"])
+        .arg(dir.path())
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{text}");
+    assert!(!text.contains("not measured"), "{text}");
 }
 
 #[test]
@@ -1566,4 +1581,44 @@ fn a_dsd_rate_of_the_48_khz_family_is_refused() {
         let e = measure_device(&dev, "tiny", 88_200, None, &NoControl).unwrap_err();
         assert!(e.to_string().contains("multiples of 44.1 kHz"), "{e}");
     }
+}
+
+/// Every test needs the level first. A device that fails there is run once, not once more by each test: with one that hangs, every
+/// further run waits for the time limit.
+#[test]
+fn a_device_that_fails_at_the_level_is_run_once() {
+    struct Broken(ReferenceDevice, std::sync::atomic::AtomicUsize);
+    impl Device for Broken {
+        fn name(&self) -> &str {
+            "broken"
+        }
+        fn dsd_rate(&self) -> u32 {
+            self.0.dsd_rate()
+        }
+        fn klass(&self) -> DeviceClass {
+            DeviceClass::A
+        }
+        fn dsd_to_pcm(
+            &self,
+            _: &DsdOut,
+            _: &str,
+            _: &mut Work,
+            _: &dyn Control,
+        ) -> Result<(Vec<Vec<f64>>, u32)> {
+            self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Err(Error::Invalid("the converter ran out of time".into()))
+        }
+    }
+    let dev = Broken(
+        ReferenceDevice::new_class_a(2_822_400, 88_200),
+        Default::default(),
+    );
+    let only = ["levels", "noise"].map(String::from);
+    let r = measure_device(&dev, "tiny", 88_200, Some(&only), &NoControl).unwrap();
+    assert_eq!(r["errors"], json!(["levels", "noise"]));
+    for t in &only {
+        let why = r["not_run"][t].as_str().unwrap();
+        assert!(why.contains("ran out of time"), "{t}: {why}");
+    }
+    assert_eq!(dev.1.load(std::sync::atomic::Ordering::SeqCst), 1);
 }

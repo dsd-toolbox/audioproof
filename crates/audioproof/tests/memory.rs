@@ -139,7 +139,7 @@ fn child_analyse() {
                 .collect()
         }))
     };
-    let path = std::env::temp_dir().join(format!("dsdm-mem-{secs}.dsf"));
+    let path = std::env::temp_dir().join(format!("dsdm-mem-{}-{secs}.dsf", std::process::id()));
     audioproof::encodefile::encode_to_file(
         &src,
         n,
@@ -215,7 +215,7 @@ fn child_pcm() {
     let secs: usize = secs.parse().unwrap();
     let fs = 44_100usize;
     let n = secs * fs;
-    let path = std::env::temp_dir().join(format!("dsdm-mem-pcm-{secs}.wav"));
+    let path = std::env::temp_dir().join(format!("dsdm-mem-pcm-{}-{secs}.wav", std::process::id()));
     {
         let mut f = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
         let data = (n * 4) as u32;

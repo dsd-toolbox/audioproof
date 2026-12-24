@@ -8,13 +8,14 @@ What is planned and what has been done.
 
 - The full profile of class C against a reference. Class A and B are compared nightly; no full-profile run of class C was recorded with the Python version.
 - Limits for binary size, memory, dependencies and run time, held in CI.
-- `audio-verify` for lossy codecs and resamplers within measured limits.
+- PCM to PCM stages that keep the rate (`pcm-stage`: bit depth and dither, volume, equaliser, limiter), rate converters (`resampler`) and the check for unchanged audio (`identical`) are there. Stages that change the length or the channel count are not measured.
+- `audio-verify` for lossy codecs within measured limits.
 
 ## Done: real-music difference test
 
 Status: done, in `audioproof null`.
 
-Decode a DSD file you supply, with two or more decoders, and report the difference between the outputs (a null test): the level of the difference and its spectrum, aligned in time and level first. It is distinct from the synthetic tests: it cannot be repeated without the same file, and it shows that two decoders differ, not which one is right. See the user guide and [options](options.md#the-null-test).
+Decode a DSD file you supply, with two or more decoders, and report the difference between the outputs (a null test): the level of the difference and its spectrum, aligned in time and level first. It is distinct from the synthetic tests: it cannot be repeated without the same file, and it shows that two decoders differ, not which one is right. See [the null test](options.md#the-null-test).
 
 ## Done: other modulators and decoders beside the device
 

@@ -11,6 +11,9 @@ Every command of the program. `audioproof COMMAND --help` lists the options of o
 | `measure` | measures a class A, B or C device given by a command, with free choice of rates and tests |
 | `modcheck` | judges a modulator at DSD512 and DSD1024 against fixed limits; with `--source dsd64` a DSD-to-DSD converter |
 | `null` | compares two WAV or AIFF files after aligning them, or one DSD file through two or more [decoders](#the-null-test) |
+| `identical` | checks that two WAV, AIFF or FLAC files [hold the same samples](#the-same-samples) |
+| `resampler` | measures a [PCM to PCM rate converter](#rate-converters) |
+| `pcm-stage` | measures a [PCM to PCM stage that keeps the rate](#pcm-stages): bit depth, volume, equaliser, limiter |
 | `signals` | writes the test signals a run feeds a converter, with their hashes |
 | `stimuli` | makes the test signals again and compares them with the [published list](#the-published-test-signals) |
 | `matrix` | measures with [other modulators and decoders](#the-matrix) than the built-in ones beside the device |
@@ -74,6 +77,27 @@ The comparison finds the delay, gain and polarity between two outputs and takes 
 
 All outputs are held in memory: about 1.7 GB for five minutes of stereo at 352.8 kHz per decoder.
 
+## The same samples
+
+For anything that must not change the audio: a lossless codec, a container, a player that writes to a file, a stream.
+
+<!-- docs-run: skip="needs two files" -->
+```sh
+audioproof identical original.flac captured.wav
+```
+
+Every sample is compared, as a value: 16-bit audio in a 24-bit file is the same audio. If the files differ, a shift of up to 10 seconds either way (`--max-shift SECONDS`) is searched, and the answer is one of these:
+
+| Answer | Meaning | Status |
+|---|---|---|
+| `identical` | the same samples and the same length | 0 |
+| `shifted` | all common samples are the same, but some are missing or added at the start or the end | 1; 0 with `--allow-silence` when all of these are silent |
+| `different` | samples differ, or the sample rate or the number of channels does | 1 |
+
+It names the first frame and channel that differ, how many frames differ, and the largest difference. `--json FILE` writes the same as JSON. Status 2 means that nothing was compared: a file cannot be read, or the reference holds only silence. 8-bit WAV files are not read yet.
+
+Use a signal that does not repeat. A steady tone that lost whole periods looks the same as one that is shorter. A file that is not identical is held in memory, 8 bytes for each sample of each channel. To see how far apart two files of the same rate are after a change of level, use [`null`](#the-null-test).
+
 ## The published test signals
 
 The program carries the SHA-256 of every file the quick profile feeds a class A and a class B device at DSD64 ([the list](../crates/audioproof/data/stimuli.sha256): 42 WAV and 41 DSF files).
@@ -123,6 +147,85 @@ The first three rows show the modulators, not the decoder: a decoder cannot read
 
 With the built-in modulator the IMD of about -134 dB is noise of the test signal, not distortion of the device. It moves by up to 2.6 dB when the input changes in its last digit, so it also differs between systems: -135.7 dB in the table, -134.8 dB on Windows, -134.3 dB on 64-bit ARM. SINAD and DR(A) moved by 0.5 dB at most, THD by 1.9 dB. A difference of this size between two rows says nothing about the device.
 
+## Rate converters
+
+What a PCM to PCM converter (class D) does to the signal, for each pair of rates:
+
+<!-- docs-run: skip="needs a converter" -->
+```sh
+audioproof resampler --command "sox {input} -b 32 {output} rate -v {rate}" --pairs 44100:48000 96000:44100 -o result.json
+```
+
+The command gets a 32-bit WAV file with one channel and writes a WAV file at `{rate}`. Without `--pairs` it is measured from 44100 to 48000 and 96000 Hz and back. `--reference` measures the built-in converter instead of a command.
+
+| Figure | Meaning |
+|---|---|
+| pass band | highest and lowest level up to the band edge, relative to 1 kHz, and where the response is 0.1, 1 and 3 dB down. The band edge is 90 % of half the lower rate, at most 20 kHz |
+| stop band | the lowest frequency from which on everything measured is at least 60 or 100 dB down. When the rate goes up, this is read from the nearest image of each tone |
+| images | copies of a tone around multiples of the input rate, folded at half the output rate: the strongest one, and the strongest one that lands inside the band |
+| aliases | tones above half the output rate that come back below it. Only possible when the rate goes down |
+| impulse | how long the response rings before and after its peak, down to -60 dB. The JSON file has the samples |
+| group delay | at 1 kHz, and how much it varies up to the band edge. A converter that does not remove the delay of its filter shows it here |
+| gain | the level at 1 kHz, and whether the polarity is inverted |
+
+**Nothing is judged.** There is no pass or fail, because no published limit for these figures is used here.
+
+**Every figure has a floor or an error.** The floor of a level is the noise in the same output, so it includes the word length the converter writes. An integer output that is nearly silent hides whatever is below half a step, and that is then the floor. A level less than 16 dB above its floor is printed as `below`: it is an upper limit, not a measured image. The floor of the impulse response is the peak of the silence before it, or half a step.
+
+**The measurement proves itself first.** Before each pair, a linear interpolation is measured the same way. Its images are strong, and a formula gives their level and phase. If one line is off by more than -140 dB of the tone, the pair is not measured.
+
+What it cannot show:
+
+- The response is measured at single tones: between 70 % and 120 % of half the lower rate they are 1 % of it apart, elsewhere wider. A narrow notch or peak between two tones is missed.
+- One impulse shows one position between the samples. A converter by a ratio such as 160/147 has other positions with other samples. The levels come from the tones and include all of them.
+- Harmonics are not listed, but everything that is not a tone, image or alias is summed for the 1 kHz tone (`noise_and_distortion_db`).
+- The rates have to be from 8000 to 768000 Hz with a common divisor of at least 25 Hz.
+
+Status 1 means that a pair could not be measured, for example because the output has another rate, is silent or is too short. The signal of a pair is held in memory.
+
+## PCM stages
+
+What a PCM to PCM stage that keeps the sample rate (class E) does to the signal, for each rate: a reduction of the bit depth with or without dither, a volume control, an equaliser, a limiter.
+
+<!-- docs-run: skip="needs a stage" -->
+```sh
+audioproof pcm-stage --command "sox {input} -b 16 {output}" --rates 44100 96000 --target curve.txt -o result.json
+```
+
+The command gets a 32-bit WAV file with one channel and writes a WAV file at the same rate, also with one channel. Without `--rates` it is measured at 44100 and 96000 Hz; a rate has to be from 32000 to 768000 Hz. `--reference` measures a built-in stage that changes nothing, which shows what the measurement itself leaves at each rate.
+
+| Figure | Meaning |
+|---|---|
+| gain | the level at 1 kHz and -20 dBFS, whether the polarity is inverted, and the phase at 1 kHz once the delay is taken out |
+| delay | in samples, from an impulse. Up to 0.2 s early and 0.4 s late |
+| levels | for 1 kHz tones at -1, -3, -6, -10, -20, -30, -40, -50, -60, -70, -80, -90, -95 and -100 dBFS: the output level and its error against the gain |
+| linearity | the lowest input level above -20 dBFS and the highest one below it at which the output is more than 0.1 dB behind the gain. A clipper or limiter shows above, a level step of a plain rounding below |
+| harmonics | the 2nd to the 9th harmonic of the tones at -1, -60, -80, -90 and -100 dBFS, each and as the root of the sum of squares. Missing dither shows at the low levels, clipping at -1 dBFS |
+| noise | from 20 Hz to 20 kHz (0.45 of the rate when that is lower), unweighted and A-weighted, next to a 1 kHz tone at -60 dBFS with the tone left out, and for a silent input; and for both the density in each third octave, in which noise shaping shows |
+| response | at 31 tones from 20 Hz to 20 kHz or 0.45 of the rate, relative to 1 kHz, at -20 dBFS |
+
+Noise, harmonics and their floors are referred to the input: the gain at 1 kHz is taken out, and stated beside them (`referred_to_input_gain_db`). A stage that turns the level down does not look better for it, and the floor of an integer output rises with the attenuation. The `levels` rows are output levels, and their error is against the gain.
+
+Levels are in dBFS of the peak, as a sine at full scale is 0 dB; a noise level is in dBFS of the root of the mean square, with a full-scale sine at 0 dB.
+
+**A silent input** is stated plainly: the output is exactly zero, so no dither or noise is added, or it is not zero and noise is present, or it is no more than the rounding of the output file.
+
+**Target.** `--target FILE` holds lines `HZ,DB`: a frequency and a response relative to 1 kHz. A `#` starts a comment. The frequencies have to rise, and the target is a straight line over log frequency between its points. The result is the largest deviation of the measured response from it, and where. A measured frequency outside the points of the target is not compared. The target is your own statement, so the deviation is reported and not judged. A file that cannot be read is a usage error with status 2; one that holds nothing usable is status 1.
+
+**Nothing is judged.** There is no pass or fail, because no published limit for these figures is used. Status 0 means that everything asked for was measured. Status 1 means that a rate could not be measured, and the reason is in `errors` and on the standard error. A silent output, the wrong rate or channel count, an output that is more than half a second shorter or longer than the input, a value that is not a number, and a stage that crashes, hangs or writes nothing are such errors and never a figure. The signal of a rate is held in memory: 0.23 GB at 96 kHz and 1.6 GB at 768 kHz.
+
+**Every figure has a floor.** `floor_db` is the noise in the same bin, or the rounding of the output file when that is larger. A level less than 12 dB above its floor, and a noise level less than 3 dB above the rounding of the output file, has `at_floor` set: it is an upper limit and not a measured line. The table prints it with a less-than sign. The 32-bit input file has its own rounding at -186 dBFS, and every floor includes it.
+
+**The measurement proves itself first.** Before a command is measured, a built-in stage with a known fault goes the same way: it is delayed by 7 samples, inverted, and then y = x + 0.1 x² + 0.1 x³. For a tone of amplitude A a formula gives the tone, the second and the third harmonic and nothing above, and the noise next to a tone with its A-weighting and one third octave follows from them. If one differs by more than -180 dBFS, or 0.1 % of the noise, the rate is not measured. A rounding to 16 bits has no such formula; it is measured against a simulation in the tests.
+
+What it cannot show:
+
+- The tones are steady. A limiter or compressor with an attack or release time is measured in its steady state; its time behaviour is not shown.
+- A stage that lowers the level so far that the impulse (-6 dBFS) is less than four times the noise before it is not measured: about 78 dB for a 16-bit output, 114 dB for a float one.
+- The lowest third octaves hold only a few bins (3 at 20 Hz), so their density is uncertain by several dB.
+- The response is measured at single tones at -20 dBFS. A stage whose response depends on the level is shown at that level only; the levels table shows the gain at the others at 1 kHz.
+- The delay is found in whole samples. A stage that delays by a part of a sample shows the rest as a phase.
+
 ## The gate
 
 `audioproof gate OLD NEW` compares two results and ends with status 1 when a figure of the new one is worse than its repeatability allows.
@@ -168,7 +271,7 @@ class = "A"
 | `input_ext` | class A command | `dff` instead of `dsf` |
 | `version` | a command | a command that prints the converter's version; its first line goes into the result |
 
-`[suite]` takes `name`, `profile`, `out` and `in_rate`. Any other key, a value of the wrong kind, or a key that does nothing for the device is refused before anything is measured.
+`[suite]` takes `name`, `profile`, `out`, `in_rate` (PCM rate of the test signals, 88200 by default) and `repeat`. Any other key, a value of the wrong kind, or a key that does nothing for the device is refused before anything is measured.
 
 A converter that takes DSD and writes DSD can be measured as class B with `source = "dsd64"`: `{input}` is then a DSD64 file made by the reference modulator, so its figures include that first stage. To measure it alone, use class C.
 
