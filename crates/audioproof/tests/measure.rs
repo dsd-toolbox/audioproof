@@ -41,6 +41,17 @@ fn class_b_measurement_matches_python() {
         }
     };
     not_compared(&mut got["metrics"]);
+    // new since the figures refer to the level of the input: the built-in modulator changes the level by nothing
+    let level = got["metrics"]
+        .as_object_mut()
+        .unwrap()
+        .remove("level")
+        .unwrap();
+    assert!(
+        level["measured_db"].as_f64().unwrap().abs() < 1e-4,
+        "{level}"
+    );
+    got["metrics"]["analysis_version"] = want["v0"]["metrics"]["analysis_version"].clone();
     let vs: Vec<Value> = ["v0", "v1"]
         .iter()
         .map(|k| {

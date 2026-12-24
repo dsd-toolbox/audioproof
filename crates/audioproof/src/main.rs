@@ -482,6 +482,17 @@ fn run_status(name: &str, v: &Value, asked: bool) -> ExitCode {
             .collect()
     };
     let (errors, not_for, tests) = (list("errors"), list("not_applicable"), list_of_tests(v));
+    let level = &v["metrics"]["level"];
+    if let (Some(m), Some(d)) = (level["measured_db"].as_f64(), level["declared_db"].as_f64()) {
+        if m.abs() > 0.01 {
+            let as_said = if (m - d).abs() <= 0.01 {
+                "as declared"
+            } else {
+                "not declared with gain_db"
+            };
+            eprintln!("{name}: the converter changes the level by {m:+.3} dB ({as_said}); every figure is referred to the level of the input");
+        }
+    }
     let mut bad = false;
     for (test, why) in v["not_run"].as_object().into_iter().flatten() {
         let failed = errors.contains(&test.as_str());

@@ -20,7 +20,7 @@ jobs:
           command: target/release/mydecoder {input} {output}
 ```
 
-Replace `COMMIT` with the full hash of a commit on the main branch of audioproof. No release has the action yet. The commit fixes the version of the action and of the check.
+Replace `COMMIT` with the full hash of a commit of audioproof, best that of the newest [release](https://github.com/dsd-toolbox/audioproof/releases); 0.2.1 is the first one with the action. The commit fixes the version of the action and of the check.
 
 The action builds audioproof from source, so the job needs Rust 1.85 or newer. It is tested on Linux x86-64 only.
 
