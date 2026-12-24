@@ -1,7 +1,7 @@
 //! `audioproof` command line (built with `clap` 4.6, binary only via the `cli` feature).
 
 use audioproof::content;
-use audioproof::control::{Control, Flag, NoControl};
+use audioproof::control::{CancelOnly, Control, Flag, NoControl};
 use audioproof::decoders::{self, Decoder};
 use audioproof::device::{
     preset_command, CliDevice, CliDeviceA, CliDeviceC, Device, DeviceClass, ReferenceDevice,
@@ -9,7 +9,9 @@ use audioproof::device::{
 };
 use audioproof::dsd::Kind;
 use audioproof::error::{Error, Result};
-use audioproof::{fileanalysis, gate, measure, modcheck, nulltest, pcm, plots, verify};
+use audioproof::{
+    fileanalysis, gate, matrix, measure, modcheck, nulltest, pcm, plots, stimuli, verify,
+};
 use clap::{Arg, ArgAction, Command};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,7 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Argument ids that name an input file or folder: must be non-empty and exist (a usage error otherwise).
 const PATH_ARGS: &[&str] = &[
-    "path", "input", "suite", "track_a", "track_b", "old", "new", "compare",
+    "path", "input", "suite", "track_a", "track_b", "old", "new", "compare", "check",
 ];
 /// Other free-text arguments: must not be empty.
 const TEXT_ARGS: &[&str] = &[
@@ -33,6 +35,11 @@ const TEXT_ARGS: &[&str] = &[
     "stimuli",
     "diff-wav",
     "json",
+    "write",
+    "decoder",
+    "modulator",
+    "sox",
+    "ffmpeg",
 ];
 
 fn existing_path(s: &str) -> std::result::Result<String, String> {
@@ -79,10 +86,11 @@ fn cli() -> Command {
     let mut c = cli_base();
     for name in [
         "file", "stimulus", "modulate", "measure", "quick", "run", "null", "modcheck", "dr",
+        "stimuli", "matrix",
     ] {
         c = c.mut_subcommand(name, |s| s.arg(progress_json_arg()));
     }
-    for name in ["measure", "quick", "run", "null", "modcheck"] {
+    for name in ["measure", "quick", "run", "null", "matrix", "modcheck"] {
         c = c.mut_subcommand(name, |s| {
             s.arg(
                 Arg::new("command-timeout")
@@ -201,6 +209,27 @@ fn cli_base() -> Command {
                 .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]).default_value("quick"))
                 .arg(Arg::new("rate").long("rate").value_parser(clap::value_parser!(u32)).default_value("88200").help("PCM rate of the signals"))
                 .arg(only_arg()),
+        )
+        .subcommand(
+            Command::new("stimuli")
+                .about("Make the test signals of the quick profile and compare their hashes with the published list")
+                .long_about("Makes every file the quick profile feeds a class A and a class B device and compares the SHA-256 of each with the published list.\nThe PCM files have to be the same. The DSD files are the bits of a chaotic modulator, which another processor or system may write differently: a difference there is reported.\nStatus 0: pass. 1: a difference.")
+                .arg(Arg::new("check").long("check").value_name("FILE").help("Compare with this list instead of the published one"))
+                .arg(Arg::new("write").long("write").value_name("FILE").conflicts_with_all(["check", "strict-dsd"]).help("Write the list of this machine instead of comparing"))
+                .arg(Arg::new("strict-dsd").long("strict-dsd").action(ArgAction::SetTrue).help("Fail when a DSD file differs"))
+                .arg(jobs_arg()),
+        )
+        .subcommand(
+            Command::new("matrix")
+                .about("Measure with other modulators and decoders than the built-in ones beside the device")
+                .long_about("Class A devices get test signals from the built-in modulator, a plain 5th-order loop and SoX-DSD. The DSD of class B devices is read back by the built-in decoder, SoX-DSD and ffmpeg.\nThe built-in decoder and modulator are always measured.\nStatus 0: every row has its figures. 1: a row failed, or a tool is not installed. Leave the rows of a tool out with --without.")
+                .arg(Arg::new("decoder").long("decoder").action(ArgAction::Append).help("A class A device: ffmpeg, dsd2pcm, sox-dsd or NAME=COMMAND with {input} and {output}; may be given more than once"))
+                .arg(Arg::new("modulator").long("modulator").action(ArgAction::Append).help("A class B device: NAME=COMMAND with {input} and {output}; may be given more than once"))
+                .arg(Arg::new("rate").long("rate").value_parser(clap::value_parser!(u32)).default_value("2822400").help("DSD rate"))
+                .arg(Arg::new("sox").long("sox").default_value("sox").help("The SoX-DSD program"))
+                .arg(Arg::new("ffmpeg").long("ffmpeg").default_value("ffmpeg").help("The ffmpeg program"))
+                .arg(Arg::new("without").long("without").action(ArgAction::Append).value_delimiter(',').value_parser(["sox", "ffmpeg"]).help("Leave the rows of this tool out; may be given more than once"))
+                .arg(Arg::new("out").short('o').long("out").help("Write the figures as JSON into this file")),
         )
         .subcommand(
             Command::new("modcheck")
@@ -744,6 +773,105 @@ fn build_device(
         }),
         DeviceClass::C => Box::new(CliDeviceC::new(spec, command, rate, target_rate, gain_db)),
     })
+}
+
+/// A device of the matrix as `null` writes decoders: a known tool or `NAME=COMMAND`.
+fn matrix_device(text: &str, klass: DeviceClass, rate: u32) -> Result<Box<dyn Device>> {
+    let wrong = |why: &str| Err(Error::Invalid(format!("{text:?}: {why}")));
+    if klass == DeviceClass::B && !(text.contains('=') && text.contains("{input}")) {
+        return wrong("a modulator is NAME=COMMAND with {input} and {output}");
+    }
+    match Decoder::parse(text)? {
+        Decoder::Reference { .. } => wrong("the built-in decoder is always measured"),
+        Decoder::Command {
+            pcm_in, dsd_out, ..
+        } if pcm_in.is_some() || dsd_out => wrong("pcm: and dsd: are for the null test"),
+        Decoder::Command {
+            input: Kind::Dff, ..
+        } if klass == DeviceClass::B => wrong("dff: is for a decoder"),
+        Decoder::Command {
+            name,
+            command,
+            input,
+            ..
+        } => build_device(
+            &name,
+            klass,
+            rate,
+            352_800,
+            rate,
+            0.0,
+            vec![],
+            Some(&command),
+            None,
+            input,
+        ),
+    }
+}
+
+fn cmd_stimuli(s: &clap::ArgMatches) -> Result<ExitCode> {
+    let want = match s.get_one::<String>("check") {
+        Some(p) => stimuli::parse(&std::fs::read_to_string(p)?)?,
+        None => stimuli::parse(stimuli::PUBLISHED)?,
+    };
+    let ctl = progress_flag();
+    let mut got = stimuli::Table::new();
+    for (i, klass) in [DeviceClass::A, DeviceClass::B].into_iter().enumerate() {
+        ctl.progress(i as f64 / 2.0, &format!("class {} files", klass.as_str()));
+        let part = CancelOnly(&ctl);
+        got.extend(stimuli::collect(klass, jobs(s), &part)?);
+    }
+    ctl.progress(1.0, "Finished");
+    end_progress();
+    if let Some(p) = s.get_one::<String>("write") {
+        std::fs::write(p, stimuli::render(&got))?;
+        println!("wrote {p}: {} files", got.len());
+        return Ok(ExitCode::SUCCESS);
+    }
+    let (ok, lines) = stimuli::judge(&want, &got, s.get_flag("strict-dsd"));
+    println!("{}", lines.join("\n"));
+    Ok(ExitCode::from(!ok as u8))
+}
+
+fn cmd_matrix(s: &clap::ArgMatches) -> Result<ExitCode> {
+    let rate = *s.get_one::<u32>("rate").unwrap();
+    if rate == 0 || rate % matrix::IN_RATE != 0 {
+        return Err(Error::Invalid(format!(
+            "--rate {rate}: the DSD rate has to be a multiple of {} Hz",
+            matrix::IN_RATE
+        )));
+    }
+    let mut devices: Vec<Box<dyn Device>> = vec![
+        Box::new(ReferenceDevice::new_class_a(rate, 352_800)),
+        Box::new(ReferenceDevice {
+            name: "reference modulator".into(),
+            ..ReferenceDevice::new(rate)
+        }),
+    ];
+    for (id, klass) in [("decoder", DeviceClass::A), ("modulator", DeviceClass::B)] {
+        for text in s.get_many::<String>(id).unwrap_or_default() {
+            devices.push(matrix_device(text, klass, rate)?);
+        }
+    }
+    let without = |t: &str| {
+        s.get_many::<String>("without")
+            .unwrap_or_default()
+            .any(|w| w == t)
+    };
+    let tools = matrix::Tools {
+        sox: s.get_one::<String>("sox").unwrap().clone(),
+        ffmpeg: s.get_one::<String>("ffmpeg").unwrap().clone(),
+        without_sox: without("sox"),
+        without_ffmpeg: without("ffmpeg"),
+    };
+    let ctl = progress_flag();
+    let r = matrix::run(&devices, &tools, &ctl)?;
+    end_progress();
+    print!("{}", matrix::table(&r));
+    if let Some(out) = s.get_one::<String>("out") {
+        write_json(&r, Some(out))?;
+    }
+    Ok(ExitCode::from((r["complete"] != true) as u8))
 }
 
 fn cmd_dr(path: &Path) -> Result<Value> {
@@ -1315,6 +1443,8 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             );
             Ok(ExitCode::from((r["result"] != "pass") as u8))
         }
+        Some(("stimuli", s)) => cmd_stimuli(s),
+        Some(("matrix", s)) => cmd_matrix(s),
         Some(("modcheck", s)) => {
             if let Some(files) = s.get_many::<String>("compare") {
                 let read = |p: &String| -> Result<serde_json::Value> {

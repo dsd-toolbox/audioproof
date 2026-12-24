@@ -143,7 +143,7 @@ impl From<Error> for Skip {
 }
 type T = std::result::Result<(), Skip>;
 
-fn nfft_for(fs: f64, base: usize) -> usize {
+pub(crate) fn nfft_for(fs: f64, base: usize) -> usize {
     ((base as f64 * fs / REF_FS).round_ties_even() as usize).max(1 << 12)
 }
 
