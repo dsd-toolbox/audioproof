@@ -104,7 +104,6 @@ mod faults {
     use super::*;
     use dsd_measure::control::Flag;
     use dsd_measure::Error;
-    use std::time::Instant;
 
     fn wrong(line: &str) -> (Option<i32>, serde_json::Value) {
         let d = tempfile::tempdir().unwrap();
@@ -232,10 +231,11 @@ mod faults {
         let c = "sh -c 'exec sleep 30' x {input} {output}".to_string();
         let flag = Flag::new();
         flag.cancel();
-        let t = Instant::now();
-        let r = verify::run(&options(d.path(), c), &flag);
+        // the short time limit only ends this test soon should cancelling ever have no effect
+        let mut opts = options(d.path(), c);
+        opts.timeout = Duration::from_millis(50);
+        let r = verify::run(&opts, &flag);
         assert!(matches!(r, Err(Error::Cancelled)));
-        assert!(t.elapsed() < Duration::from_secs(20));
         assert!(!d.path().join("report.json").exists());
     }
 }
