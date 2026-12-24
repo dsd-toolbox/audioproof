@@ -9,62 +9,92 @@
 [![MSRV 1.85](https://img.shields.io/badge/MSRV-1.85-orange)](Cargo.toml)
 [![Licence: MIT OR Apache-2.0](https://img.shields.io/badge/licence-MIT%20OR%20Apache--2.0-blue)](#licence-and-credits)
 
-audioproof is a Rust library and command line tool that checks the audio quality of DSD and PCM converters, made to run in continuous integration.
+audioproof checks the audio quality of DSD and PCM converters in continuous integration. It is a command line tool and a Rust library for developers of audio software.
 
 ## Platforms
 
-The [release page](https://github.com/dsd-toolbox/audioproof/releases) has programs for Linux x86-64, Linux on ARM (both with glibc 2.34 or newer) and Windows x86-64, with checksums. The Windows program is not signed. On macOS, build it from source.
+| System | Program | Tested |
+|---|---|---|
+| Linux x86-64, glibc 2.34 or newer | on the [release page](https://github.com/dsd-toolbox/audioproof/releases) | for every change |
+| Linux on ARM (aarch64), glibc 2.34 or newer | on the release page | after each merge |
+| Windows x86-64 | on the release page; not signed | after each merge |
+| macOS | build it from source | every night |
 
-This project was called dsd-measure until December 2026. The releases up to v0.1.4 have that name; they are the older Python version, which is no longer maintained. **They write tone levels 3.01 dB too low** in `results.json` and `results.csv`; [the changelog](CHANGELOG.md) names the figures and how to correct them. THD, SINAD, dynamic range and noise are not affected.
-
-Linux x86-64: every change is tested. Linux on ARM and Windows: the tests run after each merge. macOS: they run every night. The [workflow runs](https://github.com/dsd-toolbox/audioproof/actions) show whether they pass.
+Each release has `SHA256SUMS` and build provenance: `gh attestation verify FILE --repo dsd-toolbox/audioproof`.
 
 ## Quick start
 
-Take the program from the release page, or build it from source with a [Rust toolchain](https://rustup.rs), 1.85 or newer:
+On Linux x86-64, take the program from the release page and measure the built-in modulator. This needs about a minute and less than 1 GB of memory:
+
+<!-- docs-run: expect="^wrote report/results.json" expect="audioproof {version}" -->
+```sh
+# facts:install kind=download repo=dsd-toolbox/audioproof asset=x86_64-unknown-linux-gnu
+curl -LO https://github.com/dsd-toolbox/audioproof/releases/download/v0.2.1/audioproof-0.2.1-x86_64-unknown-linux-gnu.tar.gz
+# /facts
+tar xzf audioproof-*-x86_64-unknown-linux-gnu.tar.gz
+install -Dm755 audioproof-*-x86_64-unknown-linux-gnu/audioproof ~/.local/bin/audioproof
+audioproof --version
+audioproof quick reference --class B
+```
+
+The last command writes `report/results.json` with every figure, and plots in `report/plots`.
+
+To measure your own converter, give its command. `{input}` and `{output}` stand for the files that audioproof makes and reads:
+
+<!-- docs-run: skip="needs a converter; mydecoder stands for it" -->
+```sh
+audioproof quick mydecoder --class A --command "mydecoder {input} {output}"
+```
+
+Then keep the result of a good build and let CI fail when a new build is worse:
+
+<!-- docs-run: skip="needs two results" -->
+```sh
+audioproof gate baseline/results.json report/results.json
+```
+
+The command runs with your rights, so use only commands and suite files you trust. The [user guide](docs/user-guide.md) goes on from here.
+
+To build from source you need a [Rust toolchain](https://rustup.rs), 1.85 or newer:
 
 <!-- docs-run: skip="needs a Rust toolchain" -->
 ```sh
 git clone https://github.com/dsd-toolbox/audioproof
 cd audioproof
 cargo build --release --locked
-target/release/audioproof quick reference --class B
 ```
 
-The last command measures the built-in reference modulator and writes `report/results.json`. To measure your own converter, give its command with `{input}` and `{output}`:
-
-<!-- docs-run: skip="needs a Rust toolchain and a converter" -->
-```sh
-target/release/audioproof quick mydecoder --class A --command "mydecoder {input} {output}"
-```
-
-The command runs with your rights, so use only commands and suite files you trust.
+The program is then `target/release/audioproof`.
 
 ## How it works
 
 The tool makes its own test signals, feeds them to the converter and analyses what comes back. No music is involved.
 
-| Class | Converter | What happens |
+| Class | Converter | Command |
 |---|---|---|
-| A | DSD to PCM | The built-in reference modulator makes the DSD input; the PCM output is analysed |
-| B | PCM to DSD | The PCM signals go in; the built-in reference decoder turns the DSD output into PCM for the analysis |
-| C | DSD to DSD | Both of the above, plus a null against the reference conversion |
-| D | PCM to PCM at another rate | An impulse and steady tones go in; the command is [`resampler`](docs/options.md#rate-converters) |
-| E | PCM to PCM at the same rate | Steady tones, an impulse and silence go in; the command is [`pcm-stage`](docs/options.md#pcm-stages) |
+| A | DSD to PCM | `quick`, `run`, `measure` |
+| B | PCM to DSD | `quick`, `run`, `measure`; `modcheck` for DSD512 and DSD1024 |
+| C | DSD to DSD | `quick`, `run`, `measure` |
+| D | PCM to PCM at another rate | `resampler` |
+| E | PCM to PCM at the same rate | `pcm-stage` |
 
-For class A, B and C it measures THD+N, SINAD, dynamic range, noise, intermodulation, frequency response, impulse and step response, aliases, crosstalk, stability and overload recovery at DSD64, DSD128 and DSD256. `modcheck` judges modulators at DSD512 and DSD1024 against fixed limits. `matrix` measures with SoX-DSD, ffmpeg and a plain modulator beside the device, and `stimuli` checks the test signals against a published list. `gate` compares two results and fails when the new one is worse. With `--repeat 8` every table figure gets an interval, and `compare` marks only the differences that lie outside it. `resampler` measures what a [PCM rate converter](docs/options.md#rate-converters) does to the signal. `pcm-stage` does the same for a [PCM stage that keeps the rate](docs/options.md#pcm-stages): bit depth and dither, volume, equaliser, limiter. `identical` checks that two PCM files [hold the same samples](docs/options.md#the-same-samples). `audio-verify` checks that a FLAC decoder is [bit-exact](docs/audio-verify/README.md). [Command line options](docs/options.md) lists every command.
+- `gate` and `compare` say whether a new result is worse than an old one.
+- `identical` checks that two files hold the same samples, for anything that must not change the audio.
+- `null` shows how far apart two decoders are on the same DSD file.
+- `audio-verify` checks that a FLAC decoder is bit-exact and survives damaged files.
 
-**How it is proven.** On the quick profile at DSD64, every figure for the built-in reference devices of class A, B and C is compared with eight recorded runs of the Python version. The full profile of class A and B, with the rate table at DSD128 and DSD256, is compared nightly with the published run of version 0.1.4. The full profile of class C, and the other output formats, are not compared yet. A single run has a [chance part](docs/methodology-limits.md#the-chance-part-of-a-single-run): a THD near -145 dB can move by more than 2 dB with the test signal alone. Results below the chain's own floor say more about the tool than about the device; [methodology limits](docs/methodology-limits.md) says what the figures can and cannot show.
+The figures are measurements of files, made with synthetic signals. They do not say what is audible, and a figure near the floor of the tool says more about the tool than about the converter. [Accuracy](docs/accuracy.md) says what each figure can and cannot show.
 
-**Missing compared with the Python version:** report pages and conclusions, FLAC, and the commands `limits` and `check`.
+This project was called dsd-measure until December 2026. The releases up to 0.1.4 have that name and are an older Python version, which is no longer maintained. They wrote tone levels 3.01 dB too low; the [changelog](CHANGELOG.md) says which figures and how to correct them.
 
 ## Documentation
 
-- [Documentation index](docs/README.md): every page.
-- [Command line options](docs/options.md): every command and the suite file.
-- [Methodology limits](docs/methodology-limits.md): what the figures can and cannot show.
-- [Library API](crates/audioproof/API.md): for programs that use the crate.
-- [Contributing](CONTRIBUTING.md) and [security reports](SECURITY.md).
+- [User guide](docs/user-guide.md): measure a converter, read the result, fail a CI job on a regression.
+- [Command line options](docs/options.md): every command, every option and the suite file.
+- [audio-verify](docs/audio-verify/README.md): the FLAC decoder check and its GitHub Action.
+- [Library](docs/library.md): the Rust crate.
+- [Accuracy](docs/accuracy.md): what the figures refer to, how exact they are, and their limits.
+- [Contributing](CONTRIBUTING.md), [security reports](SECURITY.md) and the [changelog](CHANGELOG.md).
 
 ## How to cite
 
@@ -72,6 +102,6 @@ For class A, B and C it measures THD+N, SINAD, dynamic range, noise, intermodula
 
 ## Licence and credits
 
-The code is licensed under MIT OR Apache-2.0, at your choice. The documentation and measurement data are licensed under [CC BY 4.0](LICENSES/CC-BY-4.0.txt). [NOTICE](NOTICE) names the origins, and [the measurement footprint](docs/footprint.md) credits the methods.
+The code is licensed under MIT OR Apache-2.0, at your choice. The documentation and measurement data are licensed under [CC BY 4.0](LICENSES/CC-BY-4.0.txt). [NOTICE](NOTICE) names the origins, and [Accuracy](docs/accuracy.md#sources-and-credit) credits the methods.
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
