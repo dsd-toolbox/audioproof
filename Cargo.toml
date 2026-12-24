@@ -11,6 +11,8 @@ rust-version = "1.85"
 [profile.release]
 opt-level = 3
 debug = false
+# the table of function names is a sixth of the file, and only a backtrace would use it
+strip = "symbols"
 # no fused multiply-add: Rust never contracts a*b+c on its own, keep it that way.
 
 [profile.dev]

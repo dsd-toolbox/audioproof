@@ -287,7 +287,7 @@ fn cli_base() -> Command {
                 .arg(Arg::new("fuzz").long("fuzz").value_parser(clap::value_parser!(usize)).default_value("200").help("Number of files with random damage"))
                 .arg(Arg::new("seed").long("seed").value_parser(clap::value_parser!(u64)).default_value("1"))
                 .arg(Arg::new("corrupt-per-file").long("corrupt-per-file").value_parser(clap::value_parser!(usize)).default_value("24").help("Flipped bits for each file"))
-                .arg(Arg::new("timeout").long("timeout").value_parser(clap::value_parser!(f64)).default_value("30").help("Longest time for one file, in seconds"))
+                .arg(Arg::new("timeout").long("timeout").value_parser(positive_seconds).default_value("30").help("Longest time for one file, in seconds"))
                 .arg(Arg::new("out").short('o').long("out").default_value("audio-verify").help("Report folder")),
         )
         .subcommand(
@@ -341,6 +341,15 @@ fn only_arg() -> Arg {
         .num_args(1..)
         .value_name("TEST")
         .help("Run only these tests (names with spaces or commas between them)")
+}
+
+/// A time limit. Zero would stop every command at once.
+fn positive_seconds(s: &str) -> std::result::Result<std::time::Duration, String> {
+    let secs: f64 = s.parse().map_err(|_| "not a number".to_string())?;
+    match std::time::Duration::try_from_secs_f64(secs) {
+        Ok(d) if !d.is_zero() => Ok(d),
+        _ => Err("has to be a time above 0 seconds".into()),
+    }
 }
 
 /// 1 is a single run; an interval needs at least [`repeat::MIN_RUNS`].
@@ -695,6 +704,13 @@ fn suite_device(t: &toml::Table) -> Result<SuiteDevice<'_>> {
         k.refuse("target_rate", "is for class C")?;
     }
     k.finish()?;
+    // After the check of the keys, which names a misspelt one. It was measured as the built-in converter, and a forgotten command
+    // gave that one's good figures under this name.
+    if adapter.is_none() && own.is_none() {
+        return Err(Error::Invalid(format!(
+            "device {name:?}: a command is needed, or adapter = \"reference\" for the built-in one"
+        )));
+    }
     Ok(d)
 }
 
@@ -1558,7 +1574,6 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             ))
         }
         Some(("audio-verify", s)) => {
-            let secs = *s.get_one::<f64>("timeout").unwrap();
             let opts = verify::VerifyOptions {
                 command: s.get_one::<String>("command").unwrap().clone(),
                 out: PathBuf::from(s.get_one::<String>("out").unwrap()),
@@ -1566,8 +1581,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 fuzz: *s.get_one::<usize>("fuzz").unwrap(),
                 seed: *s.get_one::<u64>("seed").unwrap(),
                 corrupt_per_file: *s.get_one::<usize>("corrupt-per-file").unwrap(),
-                timeout: std::time::Duration::try_from_secs_f64(secs)
-                    .map_err(|e| Error::Invalid(format!("--timeout {secs}: {e}")))?,
+                timeout: *s.get_one::<std::time::Duration>("timeout").unwrap(),
             };
             let ctl = progress_flag();
             let r = match verify::run(&opts, &ctl) {

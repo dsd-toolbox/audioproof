@@ -259,7 +259,7 @@ class = "A"
 | Key of `[[device]]` | For | Meaning |
 |---|---|---|
 | `name` | every device | its name and folder |
-| `adapter` | every device | `reference` (the built-in one), `cli` (a command), or a known tool: `ffmpeg`, `dsd2pcm`, `sox-dsd` |
+| `adapter` | a device without `command` | `reference` (the built-in one), or a known tool: `ffmpeg`, `dsd2pcm`, `sox-dsd`. `cli` says that there is a `command`, and may be left out |
 | `command` | not `reference` | the program with `{input}` and `{output}`, and `{rate}` for class B |
 | `class` | every device | `A` (default), `B` or `C` |
 | `dsd_rate` | every device | DSD rate in Hz, 2822400 by default |
