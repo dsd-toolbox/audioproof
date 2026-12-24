@@ -574,20 +574,38 @@ mod tests {
         assert!(far.fold(0.0, f64::max) > 0.1);
     }
 
-    /// The record starts later at the device, and the same time is cut from its answer: an impulse comes out where it did.
+    /// The record starts later at the device, and the same time is cut from its answer: a 10 kHz tone comes out where it did.
+    /// A slip of one sample at 352.8 kHz would leave 18 % of the tone, the noise of DSD64 leaves far less than 5 %.
     #[test]
     fn a_later_record_start_is_taken_out_of_the_answer() {
+        const FS: u32 = 352_800;
+        let x = sg::sine(10_000.0, -6.0, 88_200.0, 88_200, 0.0);
+        let (from, to) = (FS as usize / 10, FS as usize * 9 / 10);
         for dev in [
-            ReferenceDevice::new_class_a(2_822_400, 44_100),
+            ReferenceDevice::new_class_a(2_822_400, FS),
             ReferenceDevice::new(2_822_400),
         ] {
-            let at = |k: u32| {
+            let play = |k: u32| {
                 let mut ch = Chain::new(&dev, 88_200, &NoControl).unwrap();
                 ch.real = Realisation(k);
-                ch.latency().unwrap()
+                let whole = ch.run1(&x, "whole", None, FS).unwrap().0;
+                let segs = [(from, to, usize::MAX)];
+                let part = ch.run_segments(&x, "part", FS, &segs).unwrap().0.remove(0);
+                (whole, part)
             };
-            let (a, b) = (at(0), at(5));
-            assert!((a - b).abs() < 1e-9, "{:?}: {a} {b}", dev.klass);
+            let ((whole, part), (late, late_part)) = (play(0), play(5));
+            assert_eq!(whole.len(), late.len());
+            for (name, a, b) in [
+                ("run", &whole[from..to], &late[from..to]),
+                ("run_segments", &part[..], &late_part[..]),
+            ] {
+                assert_eq!((a.len(), b.len()), (to - from, to - from));
+                let power = |v: &mut dyn Iterator<Item = f64>| v.map(|x| x * x).sum::<f64>();
+                let left = power(&mut a.iter().zip(b).map(|(x, y)| x - y));
+                let left = (left / power(&mut a.iter().copied())).sqrt();
+                println!("{:?} {name}: {left}", dev.klass);
+                assert!(left < 0.05, "{:?} {name}: {left}", dev.klass);
+            }
         }
     }
 
