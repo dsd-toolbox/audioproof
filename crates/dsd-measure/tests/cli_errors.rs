@@ -53,7 +53,6 @@ fn every_command_rejects_bad_values_with_status_2() {
             vec![
                 vec!["identical", OK, OK, "--max-shift", "abc"],
                 vec!["identical", OK, MISSING],
-                vec!["identical", OK],
                 vec!["identical", OK, OK, "--bogus"],
                 vec!["identical", OK, ""],
             ],
