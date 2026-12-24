@@ -145,6 +145,8 @@ Each row has the gain, SINAD, THD and dynamic range of a 1 kHz tone, and the int
 
 The first three rows show the modulators, not the decoder: a decoder cannot read better than the signal it gets.
 
+With the built-in modulator the IMD of about -134 dB is noise of the test signal, not distortion of the device. It moves by up to 2.6 dB when the input changes in its last digit, so it also differs between systems: -135.7 dB in the table, -134.8 dB on Windows, -134.3 dB on 64-bit ARM. SINAD and DR(A) moved by 0.5 dB at most, THD by 1.9 dB. A difference of this size between two rows says nothing about the device.
+
 ## Rate converters
 
 What a PCM to PCM converter (class D) does to the signal, for each pair of rates:
