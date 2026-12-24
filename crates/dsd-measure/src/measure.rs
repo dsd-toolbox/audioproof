@@ -469,6 +469,8 @@ pub struct Chain<'a> {
     /// The device delay, measured once for all tests of a run.
     lat: Arc<Mutex<Option<f64>>>,
     pub ntf: Map<String, Value>,
+    /// The PCM rate a class A device wrote for DSD at its main rate; the rate table asks for others.
+    out_rate: Option<u32>,
 }
 
 impl<'a> Chain<'a> {
@@ -481,6 +483,7 @@ impl<'a> Chain<'a> {
             ctl,
             lat: Arc::default(),
             ntf: Map::new(),
+            out_rate: None,
         })
     }
 
@@ -502,7 +505,11 @@ impl<'a> Chain<'a> {
         passband: f64,
     ) -> Result<(Vec<Vec<f64>>, u32)> {
         if self.dev.klass() != DeviceClass::C {
-            return self.dev.dsd_to_pcm(dsd, tag, &mut self.work, self.ctl);
+            let (y, fs) = self.dev.dsd_to_pcm(dsd, tag, &mut self.work, self.ctl)?;
+            if dsd.rate == self.dev.dsd_rate() {
+                self.out_rate = Some(fs);
+            }
+            return Ok((y, fs));
         }
         let out = self.dev.dsd_to_dsd(dsd, tag, &mut self.work, self.ctl)?;
         let g = 10f64.powf(self.dev.gain_db() / 20.0);
@@ -2138,6 +2145,7 @@ struct Step {
     notes: Vec<String>,
     failed: bool,
     seconds: f64,
+    out_rate: Option<u32>,
 }
 
 #[allow(clippy::too_many_arguments)] // the settings of the run, and what its tests share
@@ -2215,6 +2223,7 @@ fn run_step(
         notes,
         failed,
         seconds: round2(t0.elapsed().as_secs_f64() * 10.0) / 10.0,
+        out_rate: ch.out_rate,
     })
 }
 
@@ -2294,8 +2303,10 @@ pub fn measure_device_jobs(
     let (mut plots, mut ntf) = (Map::new(), Map::new());
     let (mut not_run, mut errors, mut timing) = (Map::new(), vec![], Map::new());
     let mut notes: Vec<String> = vec![];
+    let mut out_rate = None;
     for (name, r) in list.iter().zip(results.into_inner().unwrap()) {
         let s = r.expect("every test has a result")?;
+        out_rate = out_rate.or(s.out_rate);
         for (k, v) in s.m {
             // two tests write parts of the filter summary
             match (m.get_mut(&k), v) {
@@ -2321,7 +2332,7 @@ pub fn measure_device_jobs(
     ctl.progress(1.0, "Finished");
     // what the figures were measured with; `gate` compares only results where all of it is the same
     let run = json!({"profile": profile, "in_rate": in_rate, "tests": list, "source_dsd_rate": dev.source_dsd_rate(),
-        "output_rate": dev.output_format().map(|f| f.rate)});
+        "output_rate": out_rate});
     let res = json!({"run": run, "metrics": m, "plots": plots, "not_run": not_run, "errors": errors, "notes": notes, "timing_s": timing, "reference_chain_ntf": ntf});
     Ok(finish_result(res, dev))
 }

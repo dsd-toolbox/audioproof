@@ -198,13 +198,20 @@ fn silence_has_no_dynamic_range() {
         .as_str()
         .unwrap()
         .contains("not in the output"));
-    // a converter that mutes quiet parts loses the tone as well
-    let r = measure(|y| {
-        y.into_iter()
-            .map(|v| if v.abs() < 0.01 { 0.0 } else { v })
-            .collect()
-    });
-    assert!(r["errors"] == json!([]) || r["metrics"]["dynamic_range"]["dr_a_db"].is_null());
+    // a converter that mutes quiet parts loses the tone as well; at 44.1 kHz no DSD noise is left that would keep it open
+    let gated = Shaped {
+        inner: ReferenceDevice::new_class_a(2_822_400, 44_100),
+        rate: 44_100,
+        f: |y| {
+            y.into_iter()
+                .map(|v| if v.abs() < 0.002 { 0.0 } else { v })
+                .collect()
+        },
+    };
+    let r = measure_device(&gated, "tiny", 88_200, Some(&only), &NoControl).unwrap();
+    assert_eq!(r["errors"], json!(["levels"]));
+    assert!(r["metrics"]["dynamic_range"]["dr_a_db"].is_null());
+    assert_eq!(r["run"]["output_rate"], 44_100);
     let r = measure(|y| y);
     assert_eq!(r["errors"], json!([]));
     assert!(r["metrics"]["dynamic_range"]["dr_a_db"].as_f64().unwrap() > 140.0);
@@ -957,4 +964,38 @@ fn a_tone_above_the_nyquist_frequency_has_no_lobe() {
     let p = vec![1.0; 100];
     assert_eq!(dsd_measure::analyse::lobe_power(&p, 500, 10), 0.0);
     assert_eq!(dsd_measure::analyse::lobe_power(&p, 50, 10), 21.0);
+}
+
+/// The recorded output rate is the one at the device's main rate, whichever test ended last.
+#[test]
+fn the_recorded_output_rate_does_not_come_from_the_rate_table() {
+    /// Divides the DSD rate by 32: another DSD rate gives another PCM rate.
+    struct Ratio;
+    impl Device for Ratio {
+        fn name(&self) -> &str {
+            "ratio"
+        }
+        fn dsd_rate(&self) -> u32 {
+            2_822_400
+        }
+        fn klass(&self) -> DeviceClass {
+            DeviceClass::A
+        }
+        fn extra_rates(&self) -> &[u32] {
+            &[5_644_800]
+        }
+        fn dsd_to_pcm(
+            &self,
+            d: &DsdOut,
+            tag: &str,
+            w: &mut Work,
+            c: &dyn Control,
+        ) -> Result<(Vec<Vec<f64>>, u32)> {
+            ReferenceDevice::new_class_a(d.rate, d.rate / 32).dsd_to_pcm(d, tag, w, c)
+        }
+    }
+    let only = ["noise", "rate_table"].map(String::from);
+    let r = measure_device(&Ratio, "tiny", 88_200, Some(&only), &NoControl).unwrap();
+    assert_eq!(r["errors"], json!([]), "{}", r["not_run"]);
+    assert_eq!(r["run"]["output_rate"], 88_200);
 }
