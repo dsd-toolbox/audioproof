@@ -76,7 +76,7 @@ All outputs are held in memory: about 1.7 GB for five minutes of stereo at 352.8
 
 ## The published test signals
 
-The program carries the SHA-256 of every file the quick profile feeds a class A and a class B device at DSD64 ([the list](../crates/audioproof/data/stimuli.sha256): 40 WAV and 40 DSF files).
+The program carries the SHA-256 of every file the quick profile feeds a class A and a class B device at DSD64 ([the list](../crates/audioproof/data/stimuli.sha256): 42 WAV and 41 DSF files).
 
 <!-- docs-run: skip="needs a built audioproof" -->
 ```sh
@@ -87,7 +87,7 @@ audioproof signals B --class B
 
 The first command makes the files, compares them with the list and deletes them. The other two write them into the folders `A` and `B`, about 70 MB each; `sha256sum -c` reads the list from the folder above.
 
-- **PCM files** have to be the same. They are byte for byte those of the Python version 0.1.4.
+- **PCM files** have to be the same. 40 of them are byte for byte those of the Python version 0.1.4; the two others are the tones that show the level of the converter.
 - **DSD files** are the bits of the reference modulator, which is chaotic: one part in 10^14 at its input writes another stream with the same statistics. Another processor or system may write other bits. A difference is reported, and fails only with `--strict-dsd`.
 
 `--check FILE` compares with another list, and `--write FILE` writes the list of this machine. Status 1 means a difference that counts. The list was made on Linux x86-64; nothing is claimed for a system that was not checked.
@@ -120,6 +120,8 @@ Each row has the gain, SINAD, THD and dynamic range of a 1 kHz tone, and the int
 | reference modulator | read back by ffmpeg | 146.6 | -163.1 | 151.4 | -135.7 |
 
 The first three rows show the modulators, not the decoder: a decoder cannot read better than the signal it gets.
+
+With the built-in modulator the IMD of about -134 dB is noise of the test signal, not distortion of the device. It moves by up to 2.6 dB when the input changes in its last digit, so it also differs between systems: -135.7 dB in the table, -134.8 dB on Windows, -134.3 dB on 64-bit ARM. SINAD and DR(A) moved by 0.5 dB at most, THD by 1.9 dB. A difference of this size between two rows says nothing about the device.
 
 ## The gate
 
@@ -161,7 +163,7 @@ class = "A"
 | `rates` | class A and B | more DSD rates for the rate table; a class B command needs `{rate}` |
 | `out_rate` | built-in class A | PCM rate it writes, 352800 by default |
 | `target_rate` | class C | DSD rate it writes, 11289600 by default |
-| `gain_db` | a command | gain in dB added to what the converter writes, to make up for a level it takes away; every figure is read with it |
+| `gain_db` | a command | gain in dB that makes up for a level the converter takes away on purpose. It is checked: what is left is reported as `gain_error_db`. [No figure depends on it](methodology-limits.md#what-the-figures-refer-to) |
 | `source` | class B command | `dsd64` instead of `pcm` |
 | `input_ext` | class A command | `dff` instead of `dsf` |
 | `version` | a command | a command that prints the converter's version; its first line goes into the result |

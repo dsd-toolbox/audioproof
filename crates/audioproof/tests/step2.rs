@@ -8,7 +8,7 @@ use audioproof::device::{
 use audioproof::error::Result;
 use audioproof::gate;
 use audioproof::levels::{db_to_amp, peak_dbfs, ref_dbfs};
-use audioproof::measure::{finish_result, measure_device};
+use audioproof::measure::{finish_result, measure_device, measure_device_jobs};
 use audioproof::modcheck;
 use audioproof::nulltest::{self, ArrayTrack, NullLimits, NullOptions};
 use audioproof::outformat::{self, AudioFormat};
@@ -57,7 +57,7 @@ fn outformat_sinad_bounds_and_wav() {
 fn result_for_gate() -> Value {
     json!({
         "metrics": {
-            "analysis_version": 3, "device_class": "A", "dsd_rate": 2822400,
+            "analysis_version": 4, "device_class": "A", "dsd_rate": 2822400,
             "tone_0dbsacd": {"sinad_db": 120.0, "thd_db": -130.0, "thdn_a_db": -122.0}, "tone_peak": {"sinad_db": 118.0},
             "dynamic_range": {"dr_a_db": 125.0}, "noise": {"a_weighted_dbfs": -140.0, "unweighted_dbfs": -138.0}, "gain_error_db": 0.0,
             "linearity": {"lowest_level_within_0p5_db": -120.0}, "alias_tones": {"worst_image_db": -110.0},
@@ -199,7 +199,7 @@ fn silence_has_no_dynamic_range() {
     assert!(r["not_run"]["levels"]
         .as_str()
         .unwrap()
-        .contains("not in the output at its level"));
+        .contains("the 1 kHz tone at 0 dB SACD is not in the output"));
     // a converter that mutes quiet parts loses the tone as well; at 44.1 kHz no DSD noise is left that would keep it open
     let gated = Shaped {
         inner: ReferenceDevice::new_class_a(2_822_400, 44_100),
@@ -214,6 +214,10 @@ fn silence_has_no_dynamic_range() {
     assert_eq!(r["errors"], json!(["levels"]));
     assert!(r["metrics"]["dynamic_range"]["dr_a_db"].is_null());
     assert_eq!(r["run"]["output_rate"], 44_100);
+    assert!(r["not_run"]["levels"]
+        .as_str()
+        .unwrap()
+        .contains("not in the output at its level"));
     let r = measure(|y| y);
     assert_eq!(r["errors"], json!([]));
     assert!(r["metrics"]["dynamic_range"]["dr_a_db"].as_f64().unwrap() > 140.0);
@@ -1076,33 +1080,408 @@ impl Device for Raised {
     }
 }
 
-/// The gain of a device applies to every figure of its noise. The wide band, the ultrasonic part and the rate table were read
-/// without it, so they stood on another level than the noise in the audio band.
+/// A decoder or converter with noise of its own, whose output is then turned up or down: `db` is not declared.
+struct Turned {
+    inner: ReferenceDevice,
+    db: f64,
+}
+
+impl Turned {
+    /// White noise at -100 dBFS, the same in every run, before the level is turned.
+    fn noisy(mut ys: Vec<Vec<f64>>) -> Vec<Vec<f64>> {
+        let mut rng = audioproof::rng::Pcg64::seed(11);
+        ys.iter_mut()
+            .flatten()
+            .for_each(|v| *v += (rng.random() - 0.5) * 12f64.sqrt() * 1e-5);
+        ys
+    }
+}
+
+impl Device for Turned {
+    fn name(&self) -> &str {
+        "turned"
+    }
+    fn dsd_rate(&self) -> u32 {
+        self.inner.dsd_rate()
+    }
+    fn klass(&self) -> DeviceClass {
+        self.inner.klass()
+    }
+    fn target_rate(&self) -> Option<u32> {
+        self.inner.target_rate()
+    }
+    fn extra_rates(&self) -> &[u32] {
+        if self.klass() == DeviceClass::B {
+            &[5_644_800]
+        } else {
+            &[]
+        }
+    }
+    fn dsd_to_pcm(
+        &self,
+        d: &DsdOut,
+        tag: &str,
+        w: &mut Work,
+        c: &dyn Control,
+    ) -> Result<(Vec<Vec<f64>>, u32)> {
+        let (y, fs) = self.inner.dsd_to_pcm(d, tag, w, c)?;
+        let g = db_to_amp(self.db);
+        Ok((
+            Self::noisy(y)
+                .into_iter()
+                .map(|c| c.iter().map(|v| v * g).collect())
+                .collect(),
+            fs,
+        ))
+    }
+    fn pcm_to_dsd(
+        &self,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        w: &mut Work,
+        c: &dyn Control,
+    ) -> Result<DsdOut> {
+        self.pcm_to_dsd_at(self.dsd_rate(), x, fs, tag, w, c)
+    }
+    fn pcm_to_dsd_at(
+        &self,
+        rate: u32,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        w: &mut Work,
+        c: &dyn Control,
+    ) -> Result<DsdOut> {
+        // a stream of bits cannot be turned down; its reading can, which is the same for every figure
+        Ok(ReferenceDevice::new(rate)
+            .pcm_to_dsd(x, fs, tag, w, c)?
+            .with_gain_db(self.db))
+    }
+    fn dsd_to_dsd(&self, d: &DsdOut, tag: &str, w: &mut Work, c: &dyn Control) -> Result<DsdOut> {
+        Ok(self.inner.dsd_to_dsd(d, tag, w, c)?.with_gain_db(self.db))
+    }
+}
+
+/// Every number below `v`, with its place.
+fn numbers(v: &Value, at: &str, out: &mut Vec<(String, f64)>) {
+    match v {
+        Value::Object(o) => o
+            .iter()
+            .for_each(|(k, v)| numbers(v, &format!("{at}/{k}"), out)),
+        Value::Array(a) => a
+            .iter()
+            .enumerate()
+            .for_each(|(i, v)| numbers(v, &format!("{at}/{i}"), out)),
+        _ => out.extend(v.as_f64().map(|x| (at.to_string(), x))),
+    }
+}
+
+/// A converter gets no better by turning its level down. The same one at -12, 0 and +6 dB has the same figures, all of them: noise
+/// in every band, dynamic range, aliases, images, multitone and the plots. Only the level itself is another.
 #[test]
-fn the_gain_of_a_device_moves_every_noise_figure() {
-    let only = ["noise", "rate_table"].map(String::from);
+fn turning_the_level_down_improves_no_figure() {
+    // every test there is
+    for inner in [
+        ReferenceDevice::new_class_a(2_822_400, 88_200),
+        ReferenceDevice::new(2_822_400),
+        ReferenceDevice::new_class_c(2_822_400, 5_644_800),
+    ] {
+        let class = inner.klass();
+        let (rate, out, target) = (inner.dsd_rate, inner.out_rate, inner.target_rate);
+        let run = |db: f64| {
+            let inner = match class {
+                DeviceClass::A => ReferenceDevice::new_class_a(rate, out),
+                DeviceClass::B => ReferenceDevice::new(rate),
+                DeviceClass::C => ReferenceDevice::new_class_c(rate, target),
+            };
+            let dev = Turned { inner, db };
+            let r = measure_device_jobs(&dev, "tiny", 88_200, None, 4, &NoControl).unwrap();
+            assert_eq!(r["errors"], json!([]), "{class:?} {db}: {}", r["not_run"]);
+            assert!(
+                (r["metrics"]["level"]["measured_db"].as_f64().unwrap() - db).abs() < 0.001,
+                "{class:?} {}",
+                r["metrics"]["level"]
+            );
+            assert_eq!(
+                r["metrics"]["level"]["measured_db"],
+                r["metrics"]["level"]["deviation_db"]
+            );
+            // only a decoder writes words
+            assert_eq!(
+                r["plots"]["noise"]["ref_24bit_tpdf"].is_f64(),
+                class == DeviceClass::A
+            );
+            let mut n = vec![];
+            for part in ["metrics", "plots"] {
+                numbers(&r[part], part, &mut n);
+            }
+            n.retain(|(k, _)| {
+                // where the level itself is the figure
+                !k.contains("/level/")
+                    && !k.ends_with("/level_db")
+                    && !k.ends_with("gain_error_db")
+                    && !k.ends_with("rate_null/gain_db")
+            });
+            n
+        };
+        let base = run(0.0);
+        assert!(
+            base.iter()
+                .any(|(k, _)| k == "metrics/noise/a_weighted_dbfs")
+                && base.len() > 100,
+            "{}",
+            base.len()
+        );
+        for db in [-12.0, 6.0] {
+            let turned = run(db);
+            assert_eq!(turned.len(), base.len(), "{class:?} {db}");
+            for ((k, a), (_, b)) in base.iter().zip(&turned) {
+                // the same samples times a constant: only the last bits differ, which shows in figures of silence alone
+                // the noise of 24-bit words stays where it is in the output, so against the input it moves the other way
+                let b = &(if k.ends_with("ref_24bit_tpdf") {
+                    b + db
+                } else {
+                    *b
+                });
+                let off = (a - b).abs();
+                assert!(
+                    off < 1e-3 || (*a < -250.0 && *b < -250.0),
+                    "{class:?} at {db} dB, {k}: {a} became {b}"
+                );
+            }
+        }
+    }
+}
+
+/// A stand-in made of a function: what a class A decoder does to its samples, or how loud a class B modulator is for an input rate.
+struct Odd {
+    inner: ReferenceDevice,
+    pcm: fn(Vec<f64>) -> Vec<f64>,
+    gain_at: fn(u32) -> f64,
+}
+
+impl Device for Odd {
+    fn name(&self) -> &str {
+        "odd"
+    }
+    fn dsd_rate(&self) -> u32 {
+        self.inner.dsd_rate()
+    }
+    fn klass(&self) -> DeviceClass {
+        self.inner.klass()
+    }
+    fn dsd_to_pcm(
+        &self,
+        d: &DsdOut,
+        tag: &str,
+        w: &mut Work,
+        c: &dyn Control,
+    ) -> Result<(Vec<Vec<f64>>, u32)> {
+        let (y, fs) = self.inner.dsd_to_pcm(d, tag, w, c)?;
+        Ok((y.into_iter().map(self.pcm).collect(), fs))
+    }
+    fn pcm_to_dsd(
+        &self,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        w: &mut Work,
+        c: &dyn Control,
+    ) -> Result<DsdOut> {
+        Ok(self
+            .inner
+            .pcm_to_dsd(x, fs, tag, w, c)?
+            .with_gain_db((self.gain_at)(fs)))
+    }
+}
+
+fn odd_decoder(pcm: fn(Vec<f64>) -> Vec<f64>) -> Odd {
+    Odd {
+        inner: ReferenceDevice::new_class_a(2_822_400, 88_200),
+        pcm,
+        gain_at: |_| 0.0,
+    }
+}
+
+/// White noise with this rms, the same every time.
+fn hiss(y: Vec<f64>, rms: f64) -> Vec<f64> {
+    let mut rng = audioproof::rng::Pcg64::seed(23);
+    y.iter()
+        .map(|v| v + (rng.random() - 0.5) * 12f64.sqrt() * rms)
+        .collect()
+}
+
+/// A converter that turns down only what is quiet has its full level at 0 dB SACD. Its -60 dB tone is 10 dB low, and so is its noise:
+/// it has gained nothing.
+#[test]
+fn turning_quiet_passages_down_gains_no_dynamic_range() {
+    let only = ["levels".to_string()];
+    let dr = |dev: &Odd| {
+        let m = measure_device(dev, "tiny", 88_200, Some(&only), &NoControl).unwrap()["metrics"]
+            .clone();
+        assert!(
+            m["level"]["measured_db"].as_f64().unwrap().abs() < 0.01,
+            "{}",
+            m["level"]
+        );
+        (
+            m["dynamic_range"]["dr_db"].as_f64().unwrap(),
+            m["linearity"]["error_at"]["-66"].as_f64().unwrap(),
+        )
+    };
+    let (plain, straight) = dr(&odd_decoder(|y| hiss(y, 1e-5)));
+    let (expander, bent) = dr(&odd_decoder(|y| {
+        let y = hiss(y, 1e-5);
+        // pieces of 10 ms: 10 dB down when their peak is below -40 dBFS
+        y.chunks(882)
+            .flat_map(|p| {
+                let top = p.iter().fold(0.0f64, |t, v| t.max(v.abs()));
+                let g = if top < 0.01 { db_to_amp(-10.0) } else { 1.0 };
+                p.iter().map(move |v| v * g).collect::<Vec<_>>()
+            })
+            .collect()
+    }));
+    // the tone at 0 dB SACD has -9.03 dBFS rms, the noise -100 dBFS up to 44.1 kHz, of which 20 kHz count
+    let want = -9.03 + 100.0 - 10.0 * (20_000f64 / 44_100.0).log10();
+    assert!((plain - want).abs() < 0.2, "{plain}, calculated {want}");
+    assert!((plain - expander).abs() < 0.1, "{plain} became {expander}");
+    assert!(
+        straight.abs() < 0.1 && (bent + 10.0).abs() < 0.1,
+        "{straight} {bent}"
+    );
+}
+
+/// A modulator that is 12 dB quieter for 44.1 kHz input: the J-Test has that rate, the other tests do not.
+#[test]
+fn the_level_is_read_for_every_input_rate() {
+    let only = ["jtest", "noise"].map(String::from);
+    let run = |gain_at: fn(u32) -> f64| {
+        let dev = Odd {
+            inner: ReferenceDevice::new(2_822_400),
+            pcm: |y| y,
+            gain_at,
+        };
+        let r = measure_device(&dev, "tiny", 88_200, Some(&only), &NoControl).unwrap();
+        assert_eq!(r["errors"], json!([]), "{}", r["not_run"]);
+        let mut n = vec![];
+        numbers(&r["metrics"], "", &mut n);
+        n
+    };
+    let (even, uneven) = (
+        run(|_| 0.0),
+        run(|fs| if fs == 44_100 { -12.0 } else { 0.0 }),
+    );
+    assert!(even.iter().any(|(k, _)| k.starts_with("/jtest/")));
+    for ((k, a), (_, b)) in even.iter().zip(&uneven) {
+        assert!((a - b).abs() < 1e-3, "{k}: {a} became {b}");
+    }
+}
+
+/// Where the level cannot be read, nothing is measured.
+#[test]
+fn a_level_that_cannot_be_read_gives_no_figure() {
+    let only = ["levels", "noise", "alias_tones"].map(String::from);
+    for (what, dev) in [
+        (
+            "45 dB down",
+            odd_decoder(|y| y.iter().map(|v| v * db_to_amp(-45.0)).collect()),
+        ),
+        // the tone has an rms of -9.03 dBFS, the noise lies 15 dB below it
+        (
+            "a tone in noise",
+            odd_decoder(|y| hiss(y, db_to_amp(-24.03))),
+        ),
+        ("silence", odd_decoder(|y| vec![0.0; y.len()])),
+    ] {
+        let r = measure_device(&dev, "tiny", 88_200, Some(&only), &NoControl).unwrap();
+        assert_eq!(
+            r["errors"],
+            json!(["levels", "noise", "alias_tones"]),
+            "{what}"
+        );
+        assert!(
+            r["not_run"]["noise"]
+                .as_str()
+                .unwrap()
+                .contains("not in the output at a level that can be read"),
+            "{what}: {}",
+            r["not_run"]
+        );
+        for k in [
+            "noise",
+            "dynamic_range",
+            "alias_tones",
+            "level",
+            "gain_error_db",
+        ] {
+            assert!(r["metrics"][k].is_null(), "{what}: {k}");
+        }
+    }
+    // 35 dB down is unusual, and it is measured
+    let quiet = odd_decoder(|y| y.iter().map(|v| v * db_to_amp(-35.0)).collect());
+    let r = measure_device(&quiet, "tiny", 88_200, Some(&only), &NoControl).unwrap();
+    assert_eq!(r["errors"], json!([]), "{}", r["not_run"]);
+    assert!((r["metrics"]["level"]["measured_db"].as_f64().unwrap() + 35.0).abs() < 0.001);
+}
+
+/// A declared gain is checked, not believed: what is left of it is reported, and no figure depends on it.
+#[test]
+fn a_wrong_declaration_moves_no_figure() {
+    let only = ["levels", "noise"].map(String::from);
     let run = |db: f64| {
         measure_device(&Raised(db), "tiny", 88_200, Some(&only), &NoControl).unwrap()["metrics"]
             .clone()
     };
-    let (plain, raised) = (run(0.0), run(6.0));
+    let (none, six) = (run(0.0), run(6.0));
+    // the converter writes 0 dB; +6 dB were declared to make up for a loss that is not there
+    let level = |m: &Value, k: &str| m["level"][k].as_f64().unwrap();
+    assert!(
+        level(&six, "measured_db").abs() < 0.001 && (level(&six, "declared_db") + 6.0).abs() < 1e-9
+    );
+    assert!((level(&six, "deviation_db") - 6.0).abs() < 0.001);
+    assert!((six["gain_error_db"].as_f64().unwrap() - 6.0).abs() < 0.001);
     for path in [
         "/noise/a_weighted_dbfs",
         "/noise_wide/96000-192000",
-        "/noise_zero_input",
         "/ultrasonic/density_dbfs_hz/100000",
-        "/ultrasonic/integrated_dbfs/20000-40000",
-        "/rates/DSD128/noise_a_dbfs",
-        "/rates/DSD128/ultrasonic/density_dbfs_hz/100000",
+        "/dynamic_range/dr_a_db",
     ] {
-        let at = |m: &Value| {
-            m.pointer(path)
-                .and_then(Value::as_f64)
-                .unwrap_or_else(|| panic!("{path}: {m}"))
-        };
-        let moved = at(&raised) - at(&plain);
-        assert!((moved - 6.0).abs() < 1e-6, "{path} moved by {moved} dB");
+        let at = |m: &Value| m.pointer(path).and_then(Value::as_f64).unwrap();
+        assert!(
+            (at(&none) - at(&six)).abs() < 1e-3,
+            "{path}: {} {}",
+            at(&none),
+            at(&six)
+        );
     }
+}
+
+/// `gate`: the noisy converter, turned down by 12 dB, is not better in any figure, and its level is a fault.
+#[test]
+fn the_gate_does_not_reward_a_lower_level() {
+    let only = ["levels", "noise", "alias_tones"].map(String::from);
+    let run = |db: f64| {
+        let inner = ReferenceDevice::new_class_a(2_822_400, 88_200);
+        measure_device(
+            &Turned { inner, db },
+            "tiny",
+            88_200,
+            Some(&only),
+            &NoControl,
+        )
+        .unwrap()
+    };
+    let rows = gate::compare(&run(0.0), &run(-12.0), 1.0, &[]).unwrap();
+    let verdict = |label: &str| {
+        rows.iter()
+            .find(|r| r["label"].as_str().unwrap().starts_with(label))
+            .unwrap()["verdict"]
+            .clone()
+    };
+    assert!(rows.iter().all(|r| r["verdict"] != "better"), "{rows:?}");
+    assert_eq!(verdict("Gain error"), "worse");
+    assert!(!gate::passed(&rows));
 }
 
 /// A silent device does not recover from an overload "in 0 ms", and its delay is not the place where the search began.
@@ -1111,6 +1490,20 @@ fn a_silent_device_has_no_delay_and_no_recovery() {
     let only = ["overload", "polarity", "impulse"].map(String::from);
     let silent = shaped(352_800, |y| vec![0.0; y.len()]);
     let r = measure_device(&silent, "tiny", 88_200, Some(&only), &NoControl).unwrap();
+    assert_eq!(r["errors"], json!(["impulse", "polarity", "overload"]));
+    assert!(r["metrics"]["overload_recovery"].is_null() && r["metrics"]["latency"].is_null());
+    assert!(r["not_run"]["overload"]
+        .as_str()
+        .unwrap()
+        .contains("the 1 kHz tone at 0 dB SACD is not in the output"));
+    // a converter that passes the tone and swallows a single impulse gets as far as the impulse, and no further
+    let swallows = shaped(352_800, |y| {
+        let rms = (y.iter().map(|v| v * v).sum::<f64>() / y.len() as f64).sqrt();
+        y.into_iter()
+            .map(|v| if rms < 0.2 { 0.0 } else { v })
+            .collect()
+    });
+    let r = measure_device(&swallows, "tiny", 88_200, Some(&only), &NoControl).unwrap();
     assert_eq!(r["errors"], json!(["impulse", "polarity", "overload"]));
     assert!(r["metrics"]["overload_recovery"].is_null() && r["metrics"]["latency"].is_null());
     assert!(r["not_run"]["overload"]

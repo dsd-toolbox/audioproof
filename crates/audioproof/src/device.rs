@@ -162,6 +162,10 @@ impl DsdOut {
         self.gain = 10f64.powf(db / 20.0);
         self
     }
+    /// Decode this stream `db` louder than before.
+    pub(crate) fn add_gain_db(&mut self, db: f64) {
+        self.gain *= 10f64.powf(db / 20.0);
+    }
     pub fn channels(&self) -> usize {
         self.map.len()
     }
