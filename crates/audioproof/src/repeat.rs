@@ -698,7 +698,7 @@ mod tests {
             .collect();
         json!({"errors": [], "not_run": {},
             "run": {"output_rate": 44_100, "in_rate": 88_200, "source_dsd_rate": null, "profile": "quick", "tests": ["levels"]},
-            "metrics": {"analysis_version": 3, "device_class": "A", "dsd_rate": 2_822_400,
+            "metrics": {"analysis_version": 4, "device_class": "A", "dsd_rate": 2_822_400,
                 "repeatability": {"runs": 8, "figures": f}}})
     }
 
@@ -820,7 +820,7 @@ mod tests {
         }
     }
 
-    /// A decoder that goes wrong in the fifth record it gets (two for each run): it ends with an error, or writes silence.
+    /// A decoder that goes wrong in the fifth record it gets, the noise of the second run: it ends with an error, or writes silence.
     struct Fails(ReferenceDevice, std::sync::atomic::AtomicUsize, bool);
 
     impl Device for Fails {
@@ -861,7 +861,7 @@ mod tests {
         let error = measure(true);
         assert_eq!(
             error["errors"],
-            json!(["noise (realisation 2)", "repeatability"])
+            json!(["noise (realisation 1)", "repeatability"])
         );
         assert!(!check_comparable(&error, &error).is_empty());
         // silence is a figure, far away from the others: the interval becomes so wide that it says nothing

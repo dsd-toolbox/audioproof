@@ -161,7 +161,7 @@ class = "A"
 | `rates` | class A and B | more DSD rates for the rate table; a class B command needs `{rate}` |
 | `out_rate` | built-in class A | PCM rate it writes, 352800 by default |
 | `target_rate` | class C | DSD rate it writes, 11289600 by default |
-| `gain_db` | a command | gain in dB added to what the converter writes, to make up for a level it takes away; every figure is read with it |
+| `gain_db` | a command | gain in dB that makes up for a level the converter takes away on purpose. It is checked: what is left is reported as `gain_error_db`. [No figure depends on it](methodology-limits.md#what-the-figures-refer-to) |
 | `source` | class B command | `dsd64` instead of `pcm` |
 | `input_ext` | class A command | `dff` instead of `dsf` |
 | `version` | a command | a command that prints the converter's version; its first line goes into the result |

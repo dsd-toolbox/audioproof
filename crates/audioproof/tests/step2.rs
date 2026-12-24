@@ -1076,33 +1076,244 @@ impl Device for Raised {
     }
 }
 
-/// The gain of a device applies to every figure of its noise. The wide band, the ultrasonic part and the rate table were read
-/// without it, so they stood on another level than the noise in the audio band.
+/// A decoder or converter with noise of its own, whose output is then turned up or down: `db` is not declared.
+struct Turned {
+    inner: ReferenceDevice,
+    db: f64,
+}
+
+impl Turned {
+    /// White noise at -100 dBFS, the same in every run, before the level is turned.
+    fn noisy(mut ys: Vec<Vec<f64>>) -> Vec<Vec<f64>> {
+        let mut rng = audioproof::rng::Pcg64::seed(11);
+        ys.iter_mut()
+            .flatten()
+            .for_each(|v| *v += (rng.random() - 0.5) * 12f64.sqrt() * 1e-5);
+        ys
+    }
+}
+
+impl Device for Turned {
+    fn name(&self) -> &str {
+        "turned"
+    }
+    fn dsd_rate(&self) -> u32 {
+        self.inner.dsd_rate()
+    }
+    fn klass(&self) -> DeviceClass {
+        self.inner.klass()
+    }
+    fn target_rate(&self) -> Option<u32> {
+        self.inner.target_rate()
+    }
+    fn extra_rates(&self) -> &[u32] {
+        if self.klass() == DeviceClass::B {
+            &[5_644_800]
+        } else {
+            &[]
+        }
+    }
+    fn dsd_to_pcm(
+        &self,
+        d: &DsdOut,
+        tag: &str,
+        w: &mut Work,
+        c: &dyn Control,
+    ) -> Result<(Vec<Vec<f64>>, u32)> {
+        let (y, fs) = self.inner.dsd_to_pcm(d, tag, w, c)?;
+        let g = db_to_amp(self.db);
+        Ok((
+            Self::noisy(y)
+                .into_iter()
+                .map(|c| c.iter().map(|v| v * g).collect())
+                .collect(),
+            fs,
+        ))
+    }
+    fn pcm_to_dsd(
+        &self,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        w: &mut Work,
+        c: &dyn Control,
+    ) -> Result<DsdOut> {
+        self.pcm_to_dsd_at(self.dsd_rate(), x, fs, tag, w, c)
+    }
+    fn pcm_to_dsd_at(
+        &self,
+        rate: u32,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        w: &mut Work,
+        c: &dyn Control,
+    ) -> Result<DsdOut> {
+        // a stream of bits cannot be turned down; its reading can, which is the same for every figure
+        Ok(ReferenceDevice::new(rate)
+            .pcm_to_dsd(x, fs, tag, w, c)?
+            .with_gain_db(self.db))
+    }
+    fn dsd_to_dsd(&self, d: &DsdOut, tag: &str, w: &mut Work, c: &dyn Control) -> Result<DsdOut> {
+        Ok(self.inner.dsd_to_dsd(d, tag, w, c)?.with_gain_db(self.db))
+    }
+}
+
+/// Every number below `v`, with its place.
+fn numbers(v: &Value, at: &str, out: &mut Vec<(String, f64)>) {
+    match v {
+        Value::Object(o) => o
+            .iter()
+            .for_each(|(k, v)| numbers(v, &format!("{at}/{k}"), out)),
+        Value::Array(a) => a
+            .iter()
+            .enumerate()
+            .for_each(|(i, v)| numbers(v, &format!("{at}/{i}"), out)),
+        _ => out.extend(v.as_f64().map(|x| (at.to_string(), x))),
+    }
+}
+
+/// A converter gets no better by turning its level down. The same one at -12, 0 and +6 dB has the same figures, all of them: noise
+/// in every band, dynamic range, aliases, images, multitone and the plots. Only the level itself is another.
 #[test]
-fn the_gain_of_a_device_moves_every_noise_figure() {
-    let only = ["noise", "rate_table"].map(String::from);
+fn turning_the_level_down_improves_no_figure() {
+    for (inner, only) in [
+        (
+            ReferenceDevice::new_class_a(2_822_400, 88_200),
+            vec![
+                "levels",
+                "noise",
+                "alias_tones",
+                "multitone",
+                "jtest",
+                "overload",
+            ],
+        ),
+        (
+            ReferenceDevice::new(2_822_400),
+            vec!["levels", "noise", "image_rejection", "rate_table"],
+        ),
+        (
+            ReferenceDevice::new_class_c(2_822_400, 5_644_800),
+            vec!["levels", "noise"],
+        ),
+    ] {
+        let class = inner.klass();
+        let only: Vec<String> = only.into_iter().map(String::from).collect();
+        let (rate, out, target) = (inner.dsd_rate, inner.out_rate, inner.target_rate);
+        let run = |db: f64| {
+            let inner = match class {
+                DeviceClass::A => ReferenceDevice::new_class_a(rate, out),
+                DeviceClass::B => ReferenceDevice::new(rate),
+                DeviceClass::C => ReferenceDevice::new_class_c(rate, target),
+            };
+            let r = measure_device(
+                &Turned { inner, db },
+                "tiny",
+                88_200,
+                Some(&only),
+                &NoControl,
+            )
+            .unwrap();
+            assert_eq!(r["errors"], json!([]), "{class:?} {db}: {}", r["not_run"]);
+            assert!(
+                (r["metrics"]["level"]["measured_db"].as_f64().unwrap() - db).abs() < 0.001,
+                "{class:?} {}",
+                r["metrics"]["level"]
+            );
+            assert_eq!(
+                r["metrics"]["level"]["measured_db"],
+                r["metrics"]["level"]["deviation_db"]
+            );
+            let mut n = vec![];
+            for part in ["metrics", "plots"] {
+                numbers(&r[part], part, &mut n);
+            }
+            n.retain(|(k, _)| {
+                !k.contains("/level/") && !k.contains("level_db") && !k.contains("gain_error_db")
+            });
+            n
+        };
+        let base = run(0.0);
+        assert!(
+            base.iter()
+                .any(|(k, _)| k == "metrics/noise/a_weighted_dbfs")
+                && base.len() > 100,
+            "{}",
+            base.len()
+        );
+        for db in [-12.0, 6.0] {
+            let turned = run(db);
+            assert_eq!(turned.len(), base.len(), "{class:?} {db}");
+            for ((k, a), (_, b)) in base.iter().zip(&turned) {
+                // the same samples times a constant: only the last bits differ, which shows in figures of silence alone
+                let off = (a - b).abs();
+                assert!(
+                    off < 1e-3 || (*a < -250.0 && *b < -250.0),
+                    "{class:?} at {db} dB, {k}: {a} became {b}"
+                );
+            }
+        }
+    }
+}
+
+/// A declared gain is checked, not believed: what is left of it is reported, and no figure depends on it.
+#[test]
+fn a_wrong_declaration_moves_no_figure() {
+    let only = ["levels", "noise"].map(String::from);
     let run = |db: f64| {
         measure_device(&Raised(db), "tiny", 88_200, Some(&only), &NoControl).unwrap()["metrics"]
             .clone()
     };
-    let (plain, raised) = (run(0.0), run(6.0));
+    let (none, six) = (run(0.0), run(6.0));
+    // the converter writes 0 dB; +6 dB were declared to make up for a loss that is not there
+    let level = |m: &Value, k: &str| m["level"][k].as_f64().unwrap();
+    assert!(
+        level(&six, "measured_db").abs() < 0.001 && (level(&six, "declared_db") + 6.0).abs() < 1e-9
+    );
+    assert!((level(&six, "deviation_db") - 6.0).abs() < 0.001);
+    assert!((six["gain_error_db"].as_f64().unwrap() - 6.0).abs() < 0.001);
     for path in [
         "/noise/a_weighted_dbfs",
         "/noise_wide/96000-192000",
-        "/noise_zero_input",
         "/ultrasonic/density_dbfs_hz/100000",
-        "/ultrasonic/integrated_dbfs/20000-40000",
-        "/rates/DSD128/noise_a_dbfs",
-        "/rates/DSD128/ultrasonic/density_dbfs_hz/100000",
+        "/dynamic_range/dr_a_db",
     ] {
-        let at = |m: &Value| {
-            m.pointer(path)
-                .and_then(Value::as_f64)
-                .unwrap_or_else(|| panic!("{path}: {m}"))
-        };
-        let moved = at(&raised) - at(&plain);
-        assert!((moved - 6.0).abs() < 1e-6, "{path} moved by {moved} dB");
+        let at = |m: &Value| m.pointer(path).and_then(Value::as_f64).unwrap();
+        assert!(
+            (at(&none) - at(&six)).abs() < 1e-3,
+            "{path}: {} {}",
+            at(&none),
+            at(&six)
+        );
     }
+}
+
+/// `gate`: the noisy converter, turned down by 12 dB, is not better in any figure, and its level is a fault.
+#[test]
+fn the_gate_does_not_reward_a_lower_level() {
+    let only = ["levels", "noise", "alias_tones"].map(String::from);
+    let run = |db: f64| {
+        let inner = ReferenceDevice::new_class_a(2_822_400, 88_200);
+        measure_device(
+            &Turned { inner, db },
+            "tiny",
+            88_200,
+            Some(&only),
+            &NoControl,
+        )
+        .unwrap()
+    };
+    let rows = gate::compare(&run(0.0), &run(-12.0), 1.0, &[]).unwrap();
+    let verdict = |label: &str| {
+        rows.iter()
+            .find(|r| r["label"].as_str().unwrap().starts_with(label))
+            .unwrap()["verdict"]
+            .clone()
+    };
+    assert!(rows.iter().all(|r| r["verdict"] != "better"), "{rows:?}");
+    assert_eq!(verdict("Gain error"), "worse");
+    assert!(!gate::passed(&rows));
 }
 
 /// A silent device does not recover from an overload "in 0 ms", and its delay is not the place where the search began.

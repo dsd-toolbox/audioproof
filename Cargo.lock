@@ -54,7 +54,7 @@ dependencies = [
 
 [[package]]
 name = "audioproof"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "clap",
  "dsd-signal",
@@ -164,7 +164,7 @@ dependencies = [
 
 [[package]]
 name = "dsd-signal"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "num-complex",
  "realfft",

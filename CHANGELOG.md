@@ -4,20 +4,11 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
-### Added
-
-- Repeatability intervals: `quick`, `measure` and `run` take `--repeat N` (8 or more; `repeat = 8` in a suite file). The dither seed, tone phase, sub-sample offset and record start change from run to run, and the table gives each figure as `x +- y dB`. Without the option nothing changes.
-- `compare OLD NEW` compares two such results. It marks a difference only when the intervals do not overlap. It ends with status 1 when a figure is worse, and 2 when one could not be compared.
-- `stimuli` makes the test signals of the quick profile again and compares their SHA-256 with the published list. The 40 PCM files are byte for byte those of 0.1.4; the 40 DSD files have a new list, because the Rust version's modulator writes other bits.
-- `matrix` measures a decoder with test signals from SoX-DSD and a plain 5th-order loop as well as the built-in modulator, and a modulator through SoX-DSD and ffmpeg as well as the built-in decoder. A tool that is not installed is named, and the run is incomplete, with status 1; `--without` leaves its rows out.
-
-### Changed
-
-- The error for a tone at a wrong level says what `gain_db` is for: a converter that lowers the level on purpose needs it in the suite file.
-
-## 0.2.0 - 2026-12-24
+## 0.2.1 - 2026-12-24
 
 The first release of the Rust version, and the first one called audioproof. It has programs for Linux (x86-64 and ARM) and Windows.
+
+There is a tag `v0.2.0`, but no release of it: a converter that turned the level down got better noise and dynamic range figures than it deserved.
 
 **Read this if you used an earlier version.**
 
@@ -43,9 +34,14 @@ The first release of the Rust version, and the first one called audioproof. It h
 - `audio-verify`: is a FLAC decoder bit-exact, and does it survive damaged files? A built-in set of files, flipped bits, cut ends and random damage are compared with a strict reader in the program, which `flac-decode` also offers alone. `flac` 1.5.0 passes it. A [GitHub Action](docs/audio-verify/action.md) runs it in the CI of a decoder.
 - For release checks: `null` takes one DSD file through two or more decoders, also converters that write DSD; `signals` writes the test signals; `modcheck --source dsd64` and `source = "dsd64"` in a suite judge converters that take DSD and write DSD. `--only` takes names with spaces or commas between them.
 - `modcheck --stimuli DIR` keeps the input files, and `modcheck --compare A.json B.json` says whether two results hold the same output bits for the same input, for example from two machines. Results hold the hash of every input.
+- Repeatability intervals: `quick`, `measure` and `run` take `--repeat N` (8 or more; `repeat = 8` in a suite file). The dither seed, tone phase, sub-sample offset and record start change from run to run, and the table gives each figure as `x +- y dB`. Without the option nothing changes.
+- `compare OLD NEW` compares two such results. It marks a difference only when the intervals do not overlap. It ends with status 1 when a figure is worse, and 2 when one could not be compared.
+- `stimuli` makes the test signals of the quick profile again and compares their SHA-256 with the published list. The 40 PCM files are byte for byte those of 0.1.4; the 40 DSD files have a new list, because the Rust version's modulator writes other bits.
+- `matrix` measures a decoder with test signals from SoX-DSD and a plain 5th-order loop as well as the built-in modulator, and a modulator through SoX-DSD and ffmpeg as well as the built-in decoder. A tool that is not installed is named, and the run is incomplete, with status 1; `--without` leaves its rows out.
 
 ### Fixed
 
+- **Every figure refers to the level of the input.** A converter that writes 12 dB lower had noise, aliases and images 12 dB lower and a dynamic range up to 12 dB higher, against levels that were fixed. The level is measured first now and taken out of the whole output, for class A, B and C and every band. It stands in every result as `metrics.level`. `gain_db` is a declaration that is checked, and no figure depends on it. A converter at the level of its input keeps its figures. The analysis version is 4, and `gate` does not compare results of different versions.
 - **Class C, built-in converter:** it cut every sample at the peak level music may have, and with it DSD64's own ultrasonic noise. Its SINAD at 0 dB SACD read 61 dB instead of 147 dB, and a quiet signal could get a click. The stored results of the Python version have the same fault. `rate_null`, which compares a converter with this one, was limited by it as well.
 - `measure` ends with status 1 when a test failed, for example because the converter did not start. It ended with 0.
 - A suite file is read strictly: an unknown key, a value of the wrong kind or a key without an effect on that device is refused with a sentence. They were ignored, and `gain_db = 3` counted as 0 because it is a whole number. The same goes for options of `measure`, `quick` and `null` that do nothing for the device at hand. `gain_db` of a built-in device is refused as well; `null --suite` used it, `run` never did.

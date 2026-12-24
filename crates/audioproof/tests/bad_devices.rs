@@ -14,11 +14,12 @@ use std::path::Path;
 use std::process::Command;
 
 /// `good` first: it proves that the rest fails for its fault and not for the way it is called.
-const KINDS: [&str; 9] = [
+const KINDS: [&str; 10] = [
     "good",
     "delayed",
     "silent",
     "half",
+    "quieter",
     "wrongrate",
     "mono",
     "short",
@@ -31,6 +32,13 @@ fn spoil(kind: &str, mut x: Vec<Vec<f64>>, rate: u32) -> Option<Vec<Vec<f64>>> {
     match kind {
         "silent" => x.iter_mut().for_each(|c| c.fill(0.0)),
         "half" => x.iter_mut().flatten().for_each(|v| *v *= 0.5),
+        // noise of its own at -100 dBFS, and then all of it turned down by 12 dB, so that the noise looks 12 dB better
+        "quieter" => {
+            let mut rng = audioproof::rng::Pcg64::seed(17);
+            x.iter_mut()
+                .flatten()
+                .for_each(|v| *v = 0.25 * (*v + (rng.random() - 0.5) * 3.5e-5));
+        }
         // the second channel is lost; a mono file is lost altogether
         "mono" => x.truncate(x.len() / 2),
         "short" => x.iter_mut().for_each(|c| c.truncate(c.len() / 20)),
@@ -134,7 +142,7 @@ fn table(
             .then(|| format!("{name}, {kind}: status {code:?}, {want} expected: {tail}"))
     };
     let mut wrong = vec![];
-    // three at a time: all nine at once would need much memory, one by one takes long
+    // three at a time: all ten at once would need much memory, one by one takes long
     for some in KINDS.chunks(3) {
         std::thread::scope(|s| {
             let jobs: Vec<_> = some.iter().map(|kind| s.spawn(|| one(kind))).collect();
@@ -148,8 +156,8 @@ fn words(w: &[&str]) -> Vec<String> {
     w.iter().map(|s| s.to_string()).collect()
 }
 
-/// `measure` and `quick` describe a device, so half the level is a figure there and no fault: `gate` and `modcheck` judge it.
-const DESCRIBED: [&str; 3] = ["good", "delayed", "half"];
+/// `measure` and `quick` describe a device, so a lower level is a figure there and no fault: `gate` and `modcheck` judge it.
+const DESCRIBED: [&str; 4] = ["good", "delayed", "half", "quieter"];
 
 #[test]
 fn measure_class_a() {
