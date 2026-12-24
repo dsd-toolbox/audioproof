@@ -110,6 +110,13 @@ fn cplx(re: &[f64], im: &[f64]) -> Vec<Complex64> {
 #[test]
 fn windows() {
     let v = Vectors::load();
+    // 0.5 + 0.5 cos: bit for bit on Linux, where the reference was made. The cosine of another system may differ by one unit in
+    // the last place, at most 1.1e-16, and the rounding after it once more. Windows and macOS were 1.1e-16 off.
+    let one_cosine = if cfg!(target_os = "linux") {
+        (0.0, Some(0))
+    } else {
+        (2.3e-16, None)
+    };
     for c in v.of("hann") {
         check(
             "hann",
@@ -118,8 +125,8 @@ fn windows() {
                 c["args"]["sym"].as_bool().unwrap(),
             ),
             &v.out(c, "y"),
-            0.0,
-            Some(0),
+            one_cosine.0,
+            one_cosine.1,
         );
     }
     for c in v.of("get_window_hann") {
@@ -131,8 +138,8 @@ fn windows() {
                 true,
             ),
             &v.out(c, "y"),
-            0.0,
-            Some(0),
+            one_cosine.0,
+            one_cosine.1,
         );
     }
     for c in v.of("tukey") {
@@ -140,8 +147,8 @@ fn windows() {
             "tukey",
             &tukey(c["args"]["n"].as_u64().unwrap() as usize, 0.2, true),
             &v.out(c, "y"),
-            0.0,
-            Some(0),
+            one_cosine.0,
+            one_cosine.1,
         );
     }
     for c in v.of("kaiser") {
@@ -351,11 +358,16 @@ fn spectral() {
             .zip(v.out(c, "h_im"))
             .map(|(a, b)| a.hypot(b))
             .collect();
-        let (mx, rmx) = (
-            mag.iter().cloned().fold(0.0, f64::max),
-            rm.iter().cloned().fold(0.0, f64::max),
-        );
-        assert!(((mx - rmx) / rmx).abs() < 1e-15, "max |h| {mx} vs {rmx}");
+        let top = |m: &[f64]| (0..m.len()).max_by(|&i, &j| m[i].total_cmp(&m[j])).unwrap();
+        let k = top(&mag);
+        let (mx, rmx) = (mag[k], rm[top(&rm)]);
+        let lim = if cfg!(target_os = "linux") {
+            1e-15 * rmx
+        } else {
+            // of both parts together
+            1.5 * bound[k]
+        };
+        assert!((mx - rmx).abs() < lim, "max |h| {mx} vs {rmx}");
     }
 }
 
@@ -391,7 +403,14 @@ fn peaks_and_misc() {
             "fminbound {}: x {} vs {} nfev {} vs {}",
             a["fn"], r.x, a["x"], r.nfev, a["nfev"]
         );
-        assert!((r.x - a["x"].as_f64().unwrap()).abs() < 1e-12);
+        // near a minimum the function is flat, so the last place of a sine moves the point found; the search itself promises no
+        // more than this. Linux has the sine of the reference. macOS was 2.2e-11 off.
+        let lim = if cfg!(target_os = "linux") {
+            1e-12
+        } else {
+            2.2e-16f64.sqrt() * r.x.abs() + a["xatol"].as_f64().unwrap() / 3.0
+        };
+        assert!((r.x - a["x"].as_f64().unwrap()).abs() < lim);
         assert_eq!(r.nfev as u64, a["nfev"].as_u64().unwrap());
     }
     for c in v.of("lstsq3") {

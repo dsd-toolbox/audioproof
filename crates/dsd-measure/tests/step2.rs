@@ -1058,8 +1058,8 @@ fn the_gain_of_a_device_moves_every_noise_figure() {
     let (plain, raised) = (run(0.0), run(6.0));
     for path in [
         "/noise/a_weighted_dbfs",
-        "/noise_wide/unweighted_dbfs",
-        "/noise_zero_input/unweighted_dbfs",
+        "/noise_wide/96000-192000",
+        "/noise_zero_input",
         "/ultrasonic/density_dbfs_hz/100000",
         "/ultrasonic/integrated_dbfs/20000-40000",
         "/rates/DSD128/noise_a_dbfs",

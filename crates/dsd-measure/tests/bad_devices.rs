@@ -76,7 +76,7 @@ fn bad_converter() {
     } else {
         // the built-in modulator does not recover from a full-scale burst; a real one has a limiter for that, and so has this one
         for v in x.iter_mut().flatten().filter(|v| v.abs() > 0.72) {
-            *v = 0.5 * v.signum();
+            *v = 0.1 * v.signum();
         }
         let rate = if kind == "wrongrate" { rate / 2 } else { rate };
         let d = ReferenceDevice::new(rate)
@@ -161,6 +161,23 @@ fn measure_class_a() {
             "--out",
         ];
         [words(&a), words(&[out.to_str().unwrap()])].concat()
+    });
+}
+
+#[test]
+fn quick() {
+    table("quick", "0", &DESCRIBED, &|cmd, dir| {
+        let a = [
+            "quick",
+            "x",
+            "--command",
+            cmd,
+            "--profile",
+            "tiny",
+            "--out",
+            dir.to_str().unwrap(),
+        ];
+        words(&a)
     });
 }
 

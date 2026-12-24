@@ -93,6 +93,13 @@ class = "A"
 
 A converter that takes DSD and writes DSD can be measured as class B with `source = "dsd64"`: `{input}` is then a DSD64 file made by the reference modulator, so its figures include that first stage. To measure it alone, use class C.
 
+On Windows, put a command with a path between three single quotes. In a text with double quotes, TOML reads `\` as the start of a special character:
+
+<!-- docs-run: skip="an example, not a command" -->
+```toml
+command = '''"C:\Program Files\My Decoder\decode.exe" {input} {output}'''
+```
+
 Each device writes a folder named after it. Every character of the name except letters, digits, `-` and `_` becomes `-`, and two names that would share a folder are refused, also when they differ only in capitals. A suite file is a program: its commands run with your rights.
 
 ## See also
