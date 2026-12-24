@@ -510,40 +510,20 @@ fn compute_floor(dsd_rate: u32, in_rate: u32, ctl: &dyn Control) -> Result<Value
     );
     alone.insert("dr_db".into(), json!(pyround(g(&d60, "dr_db"), 2)));
     alone.insert("dr_a_db".into(), json!(pyround(g(&d60, "dr_a_db"), 2)));
-    // decoder alias rejection: loud tones just above multiples of the output rate must not fold in band
-    let mut terms = vec![];
-    for k in [1.0, 2.0, 3.0] {
-        for d in [-5000.0, 5000.0] {
-            terms.push(2.0 * PI * (k * rf + d));
-        }
-    }
+    // decoder alias rejection: loud tones around the multiples of the output rate must not fold into the audio band
     let fs = dsd_rate as f64;
     let ups = move |k: usize| {
         let t = k as f64 / fs;
-        let mut s = 0.0;
-        for c in &terms {
-            s += 0.1 * (c * t).sin();
-        }
-        s
+        ALIAS_TONES
+            .iter()
+            .map(|(m, d)| ALIAS_AMP * (2.0 * PI * (m * REF_FS as f64 + d) * t).sin())
+            .sum()
     };
     let yu = decode_ideal(nd, dsd_rate, REF_FS, ups)?;
-    let pu = an::power_spectrum(
-        slice(&yu, -(NFFT as isize) - 3000, -3000),
-        NFFT,
-        an::Win::Bh7,
-    );
-    drop(yu);
     let inband = an::band_mask(NFFT, rf, 20.0, 20000.0);
-    let rms_in: f64 = pu
-        .iter()
-        .zip(&inband)
-        .filter(|(_, &b)| b)
-        .map(|(v, _)| v)
-        .sum();
-    alone.insert(
-        "alias_rejection_db".into(),
-        json!(pyround(an::db(rms_in / (0.1f64.powi(2) / 2.0)), 1)),
-    );
+    let worst = alias_rejection_db(slice(&yu, -(NFFT as isize) - 3000, -3000));
+    drop(yu);
+    alone.insert("alias_rejection_db".into(), json!(pyround(worst, 1)));
     let nbins = inband.iter().filter(|&&b| b).count() as f64;
     let lobe = g(&d60, "noise_dbfs") - an::SINE_REF_DB + an::db((2 * an::LOBE + 1) as f64 / nbins)
         - (ref_dbfs() - 3.0103);
@@ -582,5 +562,93 @@ pub fn limit_for(klass: char, floor: &Value) -> &Value {
         &floor["chain"]
     } else {
         &floor["decoder_alone"]
+    }
+}
+
+/// The test tones of the alias rejection: a multiple of the output rate, and the distance from it in Hz. Every tone folds to a
+/// frequency of its own. They once came in pairs at +5 and -5 kHz, which fold to the same frequency with opposite signs and
+/// cancelled each other for the most part.
+const ALIAS_TONES: [(f64, f64); 6] = [
+    (1.0, -5000.0),
+    (1.0, 7000.0),
+    (2.0, -9000.0),
+    (2.0, 11000.0),
+    (3.0, -13000.0),
+    (3.0, 15000.0),
+];
+const ALIAS_AMP: f64 = 0.1;
+
+/// The worst of [`ALIAS_TONES`] in a decoded record, in dB against the tone that went in.
+fn alias_rejection_db(y: &[f64]) -> f64 {
+    let p = an::power_spectrum(y, NFFT, an::Win::Bh7);
+    ALIAS_TONES
+        .iter()
+        .map(|(_, d)| {
+            let k = an::tone_bin(d.abs(), NFFT, REF_FS as f64);
+            an::db(an::lobe_power(&p, k, an::LOBE) / (ALIAS_AMP * ALIAS_AMP / 2.0))
+        })
+        .fold(f64::MIN, f64::max)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Known answer: folded tones of known size, with the sign folding gives them. The worst one is the answer, whatever the
+    /// others do.
+    #[test]
+    fn the_alias_rejection_is_that_of_the_worst_tone() {
+        let sizes = [-90.0, -101.0, -97.0, -120.0, -99.0, -105.0];
+        let y: Vec<f64> = (0..NFFT)
+            .map(|k| {
+                let t = k as f64 / REF_FS as f64;
+                ALIAS_TONES
+                    .iter()
+                    .zip(sizes)
+                    .map(|((_, d), db)| {
+                        ALIAS_AMP * 10f64.powf(db / 20.0) * (2.0 * PI * d * t).sin()
+                    })
+                    .sum()
+            })
+            .collect();
+        let got = alias_rejection_db(&y);
+        assert!((got + 90.0).abs() < 0.01, "{got}");
+    }
+
+    /// The measured rejection of the built-in decoder against the one calculated from its filters: the size of every stage's
+    /// response at the tone, which folds from stage to stage.
+    #[test]
+    fn the_alias_rejection_is_what_the_taps_give() {
+        for rate in [2_822_400u32, 5_644_800] {
+            let keep = crate::decode::keep_edge(REF_FS, 20_000.0);
+            let calculated = ALIAS_TONES
+                .iter()
+                .map(|(m, d)| {
+                    let mut f = m * REF_FS as f64 + d;
+                    let (mut fs, mut size) = (rate, 1.0f64);
+                    for q in crate::decode::stage_plan(rate, REF_FS).unwrap() {
+                        let (taps, next) =
+                            crate::decode::decimator(fs, q, keep, crate::decode::ATTEN_DB).unwrap();
+                        let (mut re, mut im) = (0.0, 0.0);
+                        for (n, h) in taps.iter().enumerate() {
+                            let w = 2.0 * PI * f * n as f64 / fs as f64;
+                            re += h * w.cos();
+                            im += h * w.sin();
+                        }
+                        size *= re.hypot(im);
+                        fs = next;
+                        f -= (f / fs as f64).round() * fs as f64;
+                    }
+                    20.0 * size.log10()
+                })
+                .fold(f64::MIN, f64::max);
+            let r = reference_floor(rate, &crate::control::NoControl).unwrap();
+            let got = r["decoder_alone"]["alias_rejection_db"].as_f64().unwrap();
+            println!("{rate}: measured {got:.1} dB, calculated {calculated:.2} dB");
+            assert!(
+                (got - calculated).abs() < 0.5,
+                "{rate}: {got}, calculated {calculated}"
+            );
+        }
     }
 }

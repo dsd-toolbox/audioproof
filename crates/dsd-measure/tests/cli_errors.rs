@@ -477,3 +477,32 @@ fn a_rate_of_zero_is_refused_not_divided_by() {
         );
     }
 }
+
+/// `null --gate` ends with status 1 for a file that is the same but louder, and with 0 when that is allowed.
+#[test]
+fn the_null_gate_fails_a_louder_file() {
+    use dsd_measure::wav::{write_wav, Subtype};
+    let dir = tempfile::tempdir().unwrap();
+    let x: Vec<f64> = (0..4 * 44_100)
+        .map(|k| 0.3 * (k as f64 * 0.1).sin() + 0.1 * (k as f64 * 0.7).sin())
+        .collect();
+    let (a, b) = (dir.path().join("a.wav"), dir.path().join("b.wav"));
+    write_wav(&a, std::slice::from_ref(&x), 44_100, Subtype::Float64).unwrap();
+    write_wav(
+        &b,
+        &[x.iter().map(|v| v * 1.01).collect()],
+        44_100,
+        Subtype::Float64,
+    )
+    .unwrap();
+    let (a, b) = (a.to_str().unwrap(), b.to_str().unwrap());
+    assert_eq!(run(&["null", a, a, "--gate"]).0, Some(0));
+    assert_eq!(run(&["null", a, b]).0, Some(0));
+    let (code, err) = run(&["null", a, b, "--gate"]);
+    assert!(code == Some(1) && err.contains("gain"), "{code:?} {err}");
+    assert_eq!(
+        run(&["null", a, b, "--gate", "--max-gain-db", "0.1"]).0,
+        Some(0)
+    );
+    assert_eq!(run(&["null", a, b, "--max-gain-db", "0.1"]).0, Some(2));
+}

@@ -313,6 +313,10 @@ pub trait Device: Sync {
     fn output_format(&self) -> Option<AudioFormat> {
         None
     }
+    /// Class B: the rate of the DSD it is fed instead of PCM.
+    fn source_dsd_rate(&self) -> Option<u32> {
+        None
+    }
     /// Class B: convert `x[channel][sample]` at `fs` to DSD files under `work`.
     fn pcm_to_dsd(
         &self,
@@ -699,6 +703,9 @@ impl Device for CliDevice {
     }
     fn gain_db(&self) -> f64 {
         self.gain_db
+    }
+    fn source_dsd_rate(&self) -> Option<u32> {
+        self.source_dsd
     }
     fn extra_rates(&self) -> &[u32] {
         &self.rates

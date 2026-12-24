@@ -48,6 +48,74 @@ pub struct NullOptions {
     pub gain_match: bool,
     pub diff_gain_db: f64,
     pub band_hz: f64,
+    /// Judge the result against these limits (`limits` in the result). Without them it is described, not judged.
+    pub limits: Option<NullLimits>,
+}
+
+/// What two outputs may differ in and still pass. The comparison takes gain, delay and polarity away before it looks at the
+/// rest, so they need limits of their own. The defaults are for two builds that should do the same.
+#[derive(Clone, Debug)]
+pub struct NullLimits {
+    /// Largest fitted gain, up or down, in dB.
+    pub gain_db: f64,
+    /// Largest delay, either way, in microseconds.
+    pub delay_us: f64,
+    /// May the polarity be inverted?
+    pub inverted: bool,
+    /// Smallest null depth in the audio band, in dB.
+    pub depth_db: f64,
+}
+
+impl Default for NullLimits {
+    fn default() -> Self {
+        Self {
+            gain_db: SAME_GAIN_DB,
+            delay_us: 0.001,
+            inverted: false,
+            depth_db: 100.0,
+        }
+    }
+}
+
+/// A fitted gain up to this is the arithmetic of the fit, not a gain.
+const SAME_GAIN_DB: f64 = 1e-6;
+
+/// Hold a result of [`compare`] against limits: every limit that is exceeded, in words, and `pass`.
+pub fn judge(channels: &[Value], trust: &Value, lim: &NullLimits) -> Value {
+    let mut exceeded = vec![];
+    if trust["untrustworthy"] != false {
+        exceeded.push("the alignment cannot be trusted".to_string());
+    }
+    for c in channels {
+        let n = &c["channel"];
+        let of = |k: &str| c[k].as_f64().unwrap_or(f64::NAN);
+        let (gain, delay, depth) = (of("gain_db"), of("delay_us"), of("null_depth_db"));
+        // a figure that is missing exceeds its limit: nothing measured is never a pass
+        let over = |v: f64, most: f64| v.is_nan() || v > most;
+        if over(gain.abs(), lim.gain_db) {
+            exceeded.push(format!(
+                "channel {n}: gain {gain:.6} dB, at most {} dB",
+                lim.gain_db
+            ));
+        }
+        if over(delay.abs(), lim.delay_us) {
+            exceeded.push(format!(
+                "channel {n}: delay {delay:.4} us, at most {} us",
+                lim.delay_us
+            ));
+        }
+        if c["polarity_inverted"] != false && !lim.inverted {
+            exceeded.push(format!("channel {n}: the polarity is inverted"));
+        }
+        if over(-depth, -lim.depth_db) {
+            exceeded.push(format!(
+                "channel {n}: null depth {depth:.1} dB, at least {} dB",
+                lim.depth_db
+            ));
+        }
+    }
+    json!({"max_gain_db": lim.gain_db, "max_delay_us": lim.delay_us, "inverted_allowed": lim.inverted, "min_depth_db": lim.depth_db,
+        "pass": exceeded.is_empty(), "exceeded": exceeded})
 }
 
 impl Default for NullOptions {
@@ -63,6 +131,7 @@ impl Default for NullOptions {
             gain_match: true,
             diff_gain_db: 0.0,
             band_hz: 20000.0,
+            limits: None,
         }
     }
 }
@@ -471,7 +540,20 @@ pub fn verdict(channels: &[Value], trust: &Value) -> Value {
         })
         .unwrap();
     let depth = worst["null_depth_db"].as_f64().unwrap();
-    let (tid, text) = tier(depth);
+    let (mut tid, mut text) = tier(depth);
+    let same = |c: &Value| {
+        c["polarity_inverted"] == false
+            && c["gain_db"]
+                .as_f64()
+                .is_some_and(|g| g.abs() <= SAME_GAIN_DB)
+    };
+    if tid == "identical" && !channels.iter().all(same) {
+        // the shape is the same, the output is not
+        (tid, text) = (
+            "d100",
+            "the same signal, but not at the same level or polarity",
+        );
+    }
     let head = if tid == "identical" {
         "Identical after alignment: the difference is zero to floating-point rounding.".to_string()
     } else {
@@ -489,10 +571,10 @@ pub fn verdict(channels: &[Value], trust: &Value) -> Value {
             ));
         }
         let g = c["gain_db"].as_f64().unwrap_or(0.0);
-        if g.abs() >= 0.095 {
+        if g.abs() >= 0.0005 {
             let dir = if g < 0.0 { "above" } else { "below" };
             details.push(format!(
-                "Channel {}: the fitted gain of device B is {:.2} dB {dir} that of device A.",
+                "Channel {}: the fitted gain of device B is {:.3} dB {dir} that of device A.",
                 c["channel"],
                 g.abs()
             ));
@@ -602,8 +684,15 @@ pub fn compare(
         ));
     }
     let total = n1 - n0;
+    let mut thirds = third_octave_bands(fmax, 17.0);
+    // the last whole band can end below the audio band's edge (17.96 kHz at 44.1 and 48 kHz): what is left is a band as well
+    if let Some(&(_, _, top)) = thirds.last() {
+        if top < band_hi {
+            thirds.push(((top * fmax).sqrt(), top, fmax));
+        }
+    }
     let mut bands = Vec::new();
-    for (c, lo, hi) in third_octave_bands(fmax, 17.0) {
+    for (c, lo, hi) in thirds {
         if lo < band_hi && band_hi < hi {
             bands.push(((lo * band_hi).sqrt(), lo, band_hi));
             bands.push(((band_hi * hi).sqrt(), band_hi, hi));
@@ -815,7 +904,8 @@ pub fn compare(
         "min_correlation_limit": MIN_CORRELATION,
     });
     let v = verdict(&out_ch, &trust);
-    Ok(json!({
+    let limits = opts.limits.as_ref().map(|l| judge(&out_ch, &trust, l));
+    let mut res = json!({
         "common_rate": fc,
         "trust": trust,
         "verdict": v,
@@ -827,5 +917,9 @@ pub fn compare(
         "nfft": nfft,
         "bin_hz": fcf / nfft as f64,
         "channels": out_ch,
-    }))
+    });
+    if let Some(l) = limits {
+        res["limits"] = l;
+    }
+    Ok(res)
 }

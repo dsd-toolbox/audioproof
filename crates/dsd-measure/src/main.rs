@@ -169,6 +169,11 @@ fn cli_base() -> Command {
                 .arg(Arg::new("max-delay").long("max-delay").value_parser(clap::value_parser!(f64)).default_value("0.5"))
                 .arg(Arg::new("polarity").long("polarity").value_parser(["auto", "keep"]).default_value("auto"))
                 .arg(Arg::new("gain").long("gain").value_parser(["match", "none"]).default_value("match"))
+                .arg(Arg::new("gate").long("gate").action(ArgAction::SetTrue).help("Judge the result: status 1 when gain, delay, polarity or depth is beyond its limit. The limits are for two builds that should do the same"))
+                .arg(Arg::new("max-gain-db").long("max-gain-db").requires("gate").value_parser(clap::value_parser!(f64)).help("With --gate: largest gain between the two [default: 0.000001]"))
+                .arg(Arg::new("max-offset-us").long("max-offset-us").requires("gate").value_parser(clap::value_parser!(f64)).help("With --gate: largest delay between the two in microseconds [default: 0.001]"))
+                .arg(Arg::new("min-depth-db").long("min-depth-db").requires("gate").value_parser(clap::value_parser!(f64)).help("With --gate: smallest null depth in the audio band [default: 100]"))
+                .arg(Arg::new("allow-inverted").long("allow-inverted").requires("gate").action(ArgAction::SetTrue).help("With --gate: inverted polarity passes"))
                 .arg(Arg::new("diff-wav").long("diff-wav"))
                 .arg(Arg::new("diff-gain-db").long("diff-gain-db").value_parser(clap::value_parser!(f64)).default_value("0"))
                 .arg(Arg::new("out").short('o').long("out")),
@@ -217,7 +222,8 @@ fn cli_base() -> Command {
                 .about("Release gate: fail when a new result is worse than an old one beyond repeatability")
                 .arg(Arg::new("old").required(true))
                 .arg(Arg::new("new").required(true))
-                .arg(Arg::new("scale").long("scale").value_parser(clap::value_parser!(f64)).default_value("1"))
+                .arg(Arg::new("scale").long("scale").value_parser(clap::value_parser!(f64)).default_value("1").help("Widen (above 1) or narrow the repeatability of every figure"))
+                .arg(Arg::new("accept").long("accept").action(ArgAction::Append).value_name("FIGURE").help("A figure that may be missing, for example alias_tones.worst_image_db; may be given more than once"))
                 .arg(Arg::new("json").long("json")),
         )
         .subcommand(
@@ -626,7 +632,24 @@ fn cmd_null_dsd(
             p["verdict"]["headline"].as_str().unwrap_or("")
         );
     }
-    Ok(ExitCode::SUCCESS)
+    let pairs = res["pairs"].as_array().unwrap();
+    Ok(null_status(
+        pairs
+            .iter()
+            .map(|p| (p["b"].as_str().unwrap_or(""), &p["result"])),
+    ))
+}
+
+/// With `--gate`: name every limit that is exceeded, and end with status 1 when there is one.
+fn null_status<'a>(results: impl Iterator<Item = (&'a str, &'a Value)>) -> ExitCode {
+    let mut bad = false;
+    for (name, r) in results {
+        for e in r["limits"]["exceeded"].as_array().into_iter().flatten() {
+            eprintln!("FAIL {name}: {}", e.as_str().unwrap_or(""));
+            bad = true;
+        }
+    }
+    ExitCode::from(bad as u8)
 }
 
 #[allow(clippy::too_many_arguments)] // one argument per CLI option
@@ -1074,7 +1097,16 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             jobs(s),
         ),
         Some(("null", s)) => {
+            let strict = nulltest::NullLimits::default();
+            let limit = |id: &str, d: f64| s.get_one::<f64>(id).copied().unwrap_or(d);
+            let limits = s.get_flag("gate").then(|| nulltest::NullLimits {
+                gain_db: limit("max-gain-db", strict.gain_db),
+                delay_us: limit("max-offset-us", strict.delay_us),
+                depth_db: limit("min-depth-db", strict.depth_db),
+                inverted: s.get_flag("allow-inverted"),
+            });
             let opts = nulltest::NullOptions {
+                limits,
                 trim_start: *s.get_one::<f64>("trim-start").unwrap(),
                 trim_end: *s.get_one::<f64>("trim-end").unwrap(),
                 start: *s.get_one::<f64>("start").unwrap(),
@@ -1132,7 +1164,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 &[("A", &fa, 0.0), ("B", &fb, g_b)],
             );
             write_json(&res, s.get_one::<String>("out"))?;
-            Ok(ExitCode::SUCCESS)
+            Ok(null_status([("B against A", &res)].into_iter()))
         }
         Some(("signals", s)) => {
             let klass = match s.get_one::<String>("class").unwrap().as_str() {
@@ -1243,8 +1275,12 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             let old_p = Path::new(s.get_one::<String>("old").unwrap());
             let new_p = Path::new(s.get_one::<String>("new").unwrap());
             let scale = *s.get_one::<f64>("scale").unwrap();
-            let mo = gate::load_metrics(old_p)?;
-            let mn = gate::load_metrics(new_p)?;
+            let mo = gate::load_result(old_p)?;
+            let mn = gate::load_result(new_p)?;
+            let accept: Vec<String> = s
+                .get_many::<String>("accept")
+                .map(|v| v.cloned().collect())
+                .unwrap_or_default();
             let bad = gate::check_same_conditions(&mo, &mn);
             if !bad.is_empty() {
                 return Err(Error::Invalid(format!(
@@ -1252,7 +1288,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                     bad.join("; ")
                 )));
             }
-            let rows = gate::compare(&mo, &mn, scale);
+            let rows = gate::compare(&mo, &mn, scale, &accept)?;
             let old_name = old_p.file_name().and_then(|x| x.to_str()).unwrap_or("old");
             let new_name = new_p.file_name().and_then(|x| x.to_str()).unwrap_or("new");
             println!("{}", gate::format_table(&rows, old_name, new_name));
