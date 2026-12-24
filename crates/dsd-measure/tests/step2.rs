@@ -252,6 +252,41 @@ fn rate_table_runs_extra_rate() {
     let _ = signals::sine(1000.0, -6.0, 44100.0, 10, 0.0);
 }
 
+/// The rows of a class B device are at their own rate: every row once held the figures of the device's main rate.
+#[test]
+fn class_b_rate_table_is_at_the_extra_rate() {
+    let dev = ReferenceDevice::new(2822400).with_rates(vec![5644800]);
+    let r = measure_device(
+        &dev,
+        "tiny",
+        88200,
+        Some(&["rate_table".to_string()]),
+        &NoControl,
+    )
+    .unwrap();
+    assert!(r["errors"].as_array().unwrap().is_empty(), "{r}");
+    let row = &r["metrics"]["rates"]["DSD128"];
+    // DSD64 reads about -147 dB; Python 0.1.4 read -175.8 dB at DSD128
+    assert!(row["thdn_db"].as_f64().unwrap() < -170.0, "{row}");
+    // the wider analysis band of a rate above DSD64
+    assert_eq!(row["ultrasonic"]["bin_hz"], 5.38330078125, "{row}");
+}
+
+/// A device that cannot change its rate says so instead of measuring at another one.
+#[test]
+fn a_device_with_one_rate_refuses_another() {
+    let dev = dsd_measure::device::CliDevice {
+        name: "one rate".into(),
+        command: "true".into(),
+        dsd_rate: 2822400,
+        gain_db: 0.0,
+    };
+    let mut work = Work::new(None).unwrap();
+    let r = dev.pcm_to_dsd_at(5644800, &[vec![0.0; 10]], 88200, "t", &mut work, &NoControl);
+    let e = r.err().unwrap().to_string();
+    assert!(e.contains("at 2822400 Hz only, not at 5644800 Hz"), "{e}");
+}
+
 /// The step of a decoder at an output rate other than the input's times a whole number. The edges were once looked for at
 /// the class B grid's places: 3 of 8 were found, none on an edge, and the overshoot read 6e9 %. The figures are Python's.
 #[test]

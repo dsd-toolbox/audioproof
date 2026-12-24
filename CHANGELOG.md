@@ -24,6 +24,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 ### Fixed
 
 - `modcheck --reference` could not pass in the Rust version: the two rows on the difference between channels were never measured. The built-in modulator's one stream stands for both channels again.
+- The rate table of a class B device in the Rust version (`--rates`, suite key `rates`) measured every row at the device's main rate: the DSD128 and DSD256 rows held DSD64 figures. No release had this fault.
 - Class C in the Rust version: the null of a rate converter is against the reference conversion of its input, and the noise with the DSD idle pattern is measured through the converter.
 
 ## 0.1.4 - 2026-12-18
