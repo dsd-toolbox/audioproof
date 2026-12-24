@@ -43,7 +43,7 @@ jobs:
         run: cargo build --release --locked --manifest-path examples/flac-decoder/Cargo.toml --target-dir target
       - name: audio-verify action with a right decoder
         if: ${{ matrix.os == 'ubuntu-24.04' }}
-        uses: ./.github/actions/audio-verify
+        uses: $/.github/actions/audio-verify
         with:
           command: target/release/flac-decoder {input} {output}
       - name: Full profile against the recorded reference results
