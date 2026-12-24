@@ -650,7 +650,6 @@ fn figures(p: &Plan, a: &Analysis, proof: f64, target: Option<&Target>) -> Resul
             json!({
                 "input_dbfs": l,
                 "referred_to_input_gain_db": gain_db,
-                "input_dbfs": l,
                 "orders": each,
                 "sum": with(level(sum / gain, floor / gain), json!({"below_tone_db": if fund > 0.0 && sum > 0.0 { json!(db(sum / fund)) } else { Value::Null }})),
                 "strongest_above_floor": strongest,
@@ -925,22 +924,25 @@ pub fn table(r: &Value) -> String {
             .filter(|l| l["level_dbfs"].is_null())
             .count();
         let l = &p["linearity"];
-        let at = |k: &str| match l[k].as_f64() {
-            Some(x) => format!("{x:.0} dBFS"),
-            None => "never".into(),
+        let behind = match (
+            l["falls_behind_above_dbfs"].as_f64(),
+            l["falls_behind_below_dbfs"].as_f64(),
+        ) {
+            (None, None) => "nowhere".to_string(),
+            (Some(a), None) => format!("from {a:.0} dBFS up"),
+            (None, Some(b)) => format!("at {b:.0} dBFS and below"),
+            (Some(a), Some(b)) => format!("from {a:.0} dBFS up, and at {b:.0} dBFS and below"),
         };
         line(
             "linearity",
             format!(
-                "largest level error {} dB{}; more than 0.1 dB behind from {} up, and at {} and below",
+                "largest level error {} dB{}; more than 0.1 dB behind {behind}",
                 num(&json!(worst), 3),
                 if silent_levels > 0 {
                     format!(" (and no output at {silent_levels} levels)")
                 } else {
                     String::new()
-                },
-                at("falls_behind_above_dbfs"),
-                at("falls_behind_below_dbfs")
+                }
             ),
         );
         for h in p["harmonics"].as_array().into_iter().flatten() {

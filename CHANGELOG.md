@@ -17,7 +17,7 @@ Measuring PCM: rate converters, stages that keep the rate, and files that have t
 ### Fixed
 
 - A converter that hangs or crashes at the first tone is run once. Before, every test started it again and waited for the time limit.
-- `modcheck --reference` could not pass in the Rust version: the two rows on the difference between channels were never measured. The built-in modulator's one stream stands for both channels again.
+- `modcheck --reference` could not pass in the Rust version: the two rows on the difference between channels were never measured. The built-in modulator's one stream stands for both channels again. Its results now record the bits of two channels, so `modcheck --compare` calls a `--reference` result of 0.2.1 different from one of 0.3.0, although the bits are the same.
 
 ## 0.2.1 - 2026-12-24
 
