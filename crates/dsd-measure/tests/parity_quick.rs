@@ -292,3 +292,34 @@ fn parity_full_class_b_rates() {
     let dev = ReferenceDevice::new(2822400).with_rates(vec![5644800, 11289600]);
     compare_full("B", &dev, true);
 }
+
+/// How far the THD row of the rate table moves at DSD256: eight runs with the input scaled by 1 + k * 1e-12, the way the
+/// quick runs of Python were recorded. `SPREAD_AT_RATE` has the result.
+#[test]
+#[ignore = "diagnostic: where SPREAD_AT_RATE comes from"]
+fn thd_spread_at_dsd256() {
+    use dsd_measure::{analyse, floor, levels, signals};
+    let fs = 352800.0;
+    let f0 = signals::coherent_freq(1000.0, fs, 1 << 18);
+    let n = (2.2 * 88200.0) as usize;
+    let mut x = signals::sine(f0, levels::ref_dbfs(), 88200.0, n, 0.0);
+    x.extend(signals::sine(f0, levels::ref_dbfs() - 60.0, 88200.0, n, 0.0));
+    let run = |k: usize| {
+        let scale = 1.0 + k as f64 * 1e-12;
+        let (y, _) = floor::encode_decode_h(&x, 88200, 11289600, None, scale, 352800, 20000.0, &NoControl).unwrap();
+        let y = &y[y.len() / 2 - (1 << 18)..y.len() / 2];
+        let m = analyse::tone_metrics(y, fs, f0, 1 << 18, (20.0, 20000.0), 9, None);
+        m["thd_db"].as_f64().unwrap()
+    };
+    let mut all = vec![];
+    for half in [0, 4] {
+        std::thread::scope(|s| {
+            let t: Vec<_> = (half..half + 4).map(|k| {
+                let run = &run;
+                s.spawn(move || run(k))
+            }).collect();
+            all.extend(t.into_iter().map(|t| t.join().unwrap()));
+        });
+    }
+    println!("THD at DSD256: {all:?}");
+}
