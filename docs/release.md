@@ -27,7 +27,7 @@ The final tag starts `release.yml` on GitHub. It runs the whole test suite on ea
 - `SHA256SUMS` for all of them, and build provenance: `gh attestation verify FILE --repo dsd-toolbox/audioproof`
 - the section of this version from the changelog, and below it "Tested before release": what was run on this commit, counted from the job records
 
-The same run pushes the [FLAC reference image](reference-tools.md#the-flac-reference-image) to `ghcr.io/dsd-toolbox/audio-verify-flac`, with build provenance. It does so before anybody looks at the draft, and the release does not wait for it. GitHub makes a new package private: after the first push, an owner of the organisation sets it to public once, in the settings of the package.
+The same run builds a container image from the unpacked Linux x86-64 file, runs it on a good and a broken FLAC file, and only then pushes it to `ghcr.io/dsd-toolbox/audioproof` with the token of that run (the right to write packages exists in that one job), with build provenance. The tags are the version and `X.Y`, and `latest` only when this is the newest final release. It does so before anybody looks at the draft, and the release does not wait for it. Base: `ubi9/ubi-micro`, pinned by digest. GitHub makes a new package private: after the first push, an owner of the organisation sets it to public once, in the settings of the package, and links it to this repository.
 
 Look at the draft, download one file and check its sum, then publish it. macOS builds from source. Nothing is uploaded to crates.io.
 

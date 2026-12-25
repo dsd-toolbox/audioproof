@@ -40,6 +40,18 @@ target/release/audioproof quick mydecoder --class A --command "mydecoder {input}
 
 The command runs with your rights, so use only commands and suite files you trust.
 
+## Container image
+
+From 0.4.0 each release also has a small image of the Linux x86-64 program, built by the release workflow from the same file, with build provenance: `ghcr.io/dsd-toolbox/audioproof`. Pin it by digest, which the job summary of the release run shows; `podman inspect` prints it after a pull. The image runs as a user without rights and holds the program and its licence texts only.
+
+<!-- docs-run: skip="needs a published image and a container engine" -->
+```sh
+podman run --rm ghcr.io/dsd-toolbox/audioproof:0.4.0 --version
+podman run --rm -v "$PWD:/data:z" ghcr.io/dsd-toolbox/audioproof:0.4.0 flac-decode /data/in.flac /tmp/out.wav
+```
+
+In GitHub Actions, a step runs the same with `docker run --rm -v "$PWD:/data" ghcr.io/dsd-toolbox/audioproof:0.4.0 audio-verify ...`; give the image as `name@sha256:digest` there too, so a moved tag cannot change your check.
+
 ## How it works
 
 The tool makes its own test signals, feeds them to the converter and analyses what comes back. No music is involved.

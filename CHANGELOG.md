@@ -6,7 +6,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Added
 
-- The [FLAC reference image](docs/reference-tools.md#the-flac-reference-image), with `flac` 1.5.0 and the IETF decoder testbench, is published with each release as `ghcr.io/dsd-toolbox/audio-verify-flac`, for Linux on x86-64.
+- A container image of the Linux x86-64 program, `ghcr.io/dsd-toolbox/audioproof`, built by the release workflow from the release file, with build provenance, for each release from 0.4.0.
 
 ## 0.3.0 - 2026-12-24
 

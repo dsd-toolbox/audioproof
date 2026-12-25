@@ -41,21 +41,10 @@ The build stops when a download or one corpus file differs from its recorded SHA
 <!-- docs-run: skip="needs a container engine and large downloads" -->
 ```sh
 podman build -t audio-verify-flac -f containers/audio-verify/Containerfile containers/audio-verify
-sh containers/audio-verify/check-image.sh podman audio-verify-flac
+podman run --rm audio-verify-flac --version
 ```
 
-Without a container engine, `sh containers/audio-verify/build-reference.sh FOLDER` puts the same programs and files into an empty folder.
-
-From the release after 0.3.0 on, each release also publishes the image for Linux on x86-64 as `ghcr.io/dsd-toolbox/audio-verify-flac`. Its tag is the version of audioproof, and there is no `latest`. This takes the 64 common files out of it, for [`--corpus`](audio-verify/README.md):
-
-<!-- docs-run: skip="needs a container engine and a published image" -->
-```sh
-docker create --name audio-verify-flac ghcr.io/dsd-toolbox/audio-verify-flac:VERSION
-docker cp audio-verify-flac:/opt/corpus/flac-test-files/subset corpus
-docker rm audio-verify-flac
-```
-
-`gh attestation verify oci://ghcr.io/dsd-toolbox/audio-verify-flac:VERSION --repo dsd-toolbox/audioproof` checks where it was built. The source of the GPL programs is in the image, in `/opt/flac/share/source`.
+Without a container engine, `sh containers/audio-verify/build-reference.sh FOLDER` puts the same programs and files into an empty folder. The image is not published.
 
 ## A check with a tone
 

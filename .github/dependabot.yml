@@ -7,7 +7,7 @@ updates:
     cooldown:
       default-days: 7
   - package-ecosystem: docker
-    directory: /containers/audio-verify
+    directory: /containers/audioproof
     schedule:
       interval: weekly
     cooldown:
