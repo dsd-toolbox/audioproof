@@ -14,7 +14,7 @@ use crate::dsd::{DsdFile, DsdWriter, Kind};
 use crate::encodefile::encode_to_file;
 use crate::error::{Error, Result};
 use crate::levels::ref_dbfs;
-use crate::signals::sine;
+use crate::signals::sine_piece;
 use std::path::Path;
 
 /// Bits between two turned bits, and the length of the response that can be seen, at DSD64: 23 ms.
@@ -26,6 +26,8 @@ const TONE_RATES: [u32; 2] = [88_200, 96_000];
 
 /// Bits that are read and written at a time; whole bytes.
 const PIECE: usize = 1 << 22;
+/// Samples of the tone that are made at a time.
+const TONE_PIECE: usize = 1 << 16;
 
 /// Which bits are turned round for one output rate.
 #[derive(Clone, Debug, PartialEq)]
@@ -75,16 +77,18 @@ impl Plan {
         false
     }
     /// Write the two streams: `plain`, and `turned`, which is the same with the bits turned round. The answer is those bits as they
-    /// are in `plain`. The files are written in pieces, so the memory does not grow with the DSD rate.
+    /// are in `plain`. The tone and both files are made in pieces: the memory does not grow with the length of the streams.
     pub fn write(&self, plain: &Path, turned: &Path, ctl: &dyn Control) -> Result<Vec<i8>> {
         let fs = TONE_RATES
             .into_iter()
             .find(|r| self.dsd_rate % *r == 0)
             .ok_or_else(|| Error::Invalid(format!("{} Hz is no DSD rate", self.dsd_rate)))?;
         let n = self.len().div_ceil((self.dsd_rate / fs) as usize);
-        let x = sine(1000.0, ref_dbfs() + UNDER_DB, fs as f64, n, 0.0);
-        let src = || -> Box<dyn Iterator<Item = Vec<f64>> + '_> {
-            Box::new(x.chunks(1 << 16).map(|p| p.to_vec()))
+        let src = || -> Box<dyn Iterator<Item = Vec<f64>>> {
+            Box::new((0..n).step_by(TONE_PIECE).map(move |from| {
+                let to = (from + TONE_PIECE).min(n);
+                sine_piece(1000.0, ref_dbfs() + UNDER_DB, fs as f64, from..to, 0.0)
+            }))
         };
         encode_to_file(&src, n, fs, self.dsd_rate, Kind::Dsf, plain, ctl)?;
         let f = DsdFile::open(plain)?;
