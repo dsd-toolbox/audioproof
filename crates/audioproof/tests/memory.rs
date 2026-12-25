@@ -205,6 +205,54 @@ fn analysis_peak_memory_does_not_grow_with_file_length() {
     );
 }
 
+/// The child for the impulse test of a DSD decoder: its streams are 15 times as long at DSD256 to 44.1 kHz as at DSD64.
+#[test]
+fn child_impulse() {
+    let Ok(rate) = std::env::var("AUDIOPROOF_MEM_DSD_RATE") else {
+        return;
+    };
+    let dev = audioproof::device::ReferenceDevice::new_class_a(rate.parse().unwrap(), 44_100);
+    let only = ["impulse".to_string()];
+    let ctl = &audioproof::control::NoControl;
+    let r = audioproof::measure::measure_device(&dev, "tiny", 88_200, Some(&only), ctl).unwrap();
+    println!(
+        "CHILD rate={rate} measurable={} HWM_KB={}",
+        r["metrics"]["impulse"]["measurable"],
+        hwm_kb()
+    );
+}
+
+#[test]
+fn the_impulse_test_does_not_hold_its_streams_in_memory() {
+    let exe = std::env::current_exe().unwrap();
+    let peak = |rate: u32| -> u64 {
+        let out = Command::new(&exe)
+            .args(["child_impulse", "--exact", "--nocapture"])
+            .env("AUDIOPROOF_MEM_DSD_RATE", rate.to_string())
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        let line = text.lines().find(|l| l.starts_with("CHILD"));
+        let line =
+            line.unwrap_or_else(|| panic!("{text} {}", String::from_utf8_lossy(&out.stderr)));
+        println!("{line}");
+        assert!(line.contains("measurable=true"), "{line}");
+        line.rsplit("HWM_KB=")
+            .next()
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap()
+    };
+    let (low, high) = (peak(2_822_400), peak(11_289_600));
+    println!(
+        "peak RSS of the impulse test: {} MB at DSD64, {} MB at DSD256",
+        low / 1024,
+        high / 1024
+    );
+    assert!(high < 500 * 1024, "{low} {high}");
+}
+
 /// The child for PCM files: write `secs` seconds of 16-bit stereo 44.1 kHz WAV (a piece at a time), run the content analysis, print the peak RSS.
 #[test]
 fn child_pcm() {

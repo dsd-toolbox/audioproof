@@ -28,6 +28,7 @@ use serde_json::{json, Map, Value};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::f64::consts::PI;
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -484,7 +485,7 @@ pub struct Chain<'a> {
     /// Which draw of the test signals goes through the device.
     pub(crate) real: Realisation,
     /// The device delay, measured once for all tests of a run.
-    lat: Arc<Mutex<Option<f64>>>,
+    lat: SharedDelay,
     /// The level of the device at each pair of rates, measured once for all tests of a run.
     levels: Levels,
     pub ntf: Map<String, Value>,
@@ -551,15 +552,16 @@ impl<'a> Chain<'a> {
         Ok((ys, decode_rate))
     }
 
-    /// Bits as they are through a class A device: the first channel of the answer, with the level the device gives it.
-    fn play_bits(&mut self, bits: &[i8], tag: &str) -> Result<Vec<f64>> {
-        let p = self.work.path(&format!("{tag}_in.dsf"));
-        crate::dsd::write_file(&p, Kind::Dsf, &[bits.to_vec()], self.dsd_rate)?;
-        let dsd = DsdOut::from_one(DsdFile::open(&p)?);
-        let (ys, _) = self.play_dsd(&dsd, tag, REF_FS as u32, 20000.0)?;
-        ys.into_iter()
-            .next()
-            .ok_or_else(|| Error::Format("the output has no channel".into()))
+    /// A DSF file as it is through a class A device: the first channel of the answer with the level the device gives it, and its rate.
+    /// The file is deleted.
+    fn play_file(&mut self, p: &Path, tag: &str) -> Result<(Vec<f64>, u32)> {
+        let dsd = DsdOut::from_one(DsdFile::open(p)?);
+        let (ys, fs) = self.play_dsd(&dsd, tag, REF_FS as u32, 20000.0)?;
+        let y = ys.into_iter().next();
+        Ok((
+            y.ok_or_else(|| Error::Format("the output has no channel".into()))?,
+            fs,
+        ))
     }
 
     /// PCM `x[channel]` at `in_rate` through the device (and reference modulator for A/C, or reference decoder for B).
@@ -730,10 +732,16 @@ impl<'a> Chain<'a> {
 
     /// The device delay in seconds: the peak of one impulse in dithered silence.
     pub fn latency(&mut self) -> Result<f64> {
+        Ok(self.delay_and_rate()?.0)
+    }
+
+    /// The delay, and the rate the device writes. A test that finds the delay known has played nothing yet, so its own `out_rate`
+    /// can be empty.
+    fn delay_and_rate(&mut self) -> Result<(f64, u32)> {
         let shared = self.lat.clone();
         let mut known = shared.lock().unwrap(); // a second test that needs it waits for the first
-        if let Some(l) = *known {
-            return Ok(l);
+        if let Some(k) = *known {
+            return Ok(k);
         }
         let ir = self.in_rate;
         let (n, at) = ((1.2 * ir as f64) as usize, (0.3 * ir as f64) as usize);
@@ -754,8 +762,8 @@ impl<'a> Chain<'a> {
             ));
         }
         let l = best as f64 / fs as f64 - at as f64 / ir as f64;
-        *known = Some(l);
-        Ok(l)
+        *known = Some((l, fs));
+        Ok((l, fs))
     }
 }
 
@@ -764,6 +772,9 @@ fn refer(ys: &mut [Vec<f64>], level_db: f64) {
     let g = 10f64.powf(-level_db / 20.0);
     ys.iter_mut().flatten().for_each(|v| *v *= g);
 }
+
+/// The delay of the device in seconds and the rate of the output it was read from, for all tests of a run.
+type SharedDelay = Arc<Mutex<Option<(f64, u32)>>>;
 
 /// The floor of each modulator design (DSD rate, order, gain, input rate), made once for all tests of a run.
 pub(crate) type DesignFloors =
@@ -1132,7 +1143,7 @@ impl Ctx<'_, '_> {
 
     /// Class A: from single bits turned round in the DSD, see [`crate::onebit`].
     fn one_bit(&mut self, lat: f64, not_run: &mut Map<String, Value>) -> T {
-        let (dsd, fs) = (self.ch.dsd_rate, self.ch.out_rate.unwrap_or(REF_FS as u32));
+        let (dsd, fs) = (self.ch.dsd_rate, self.ch.delay_and_rate()?.1);
         let plan = match onebit::Plan::new(dsd, fs) {
             Ok(p) => p,
             Err(e) => {
@@ -1140,10 +1151,21 @@ impl Ctx<'_, '_> {
                 return Ok(());
             }
         };
-        let stream = plan.stream()?;
-        let plain = self.ch.play_bits(&stream, "onebit_plain")?;
-        let turned = self.ch.play_bits(&plan.turned(&stream), "onebit_turned")?;
-        let r = match onebit::response(&plan, &stream, &plain, &turned, lat) {
+        let [a, b] = ["onebit_plain", "onebit_turned"]
+            .map(|t| (self.ch.work.path(&format!("{t}_in.dsf")), t));
+        let bits = plan.write(&a.0, &b.0, self.ctl)?;
+        let (plain, fa) = self.ch.play_file(&a.0, a.1)?;
+        let (turned, fb) = self.ch.play_file(&b.0, b.1)?;
+        if (fa, fb) != (fs, fs) {
+            not_run.insert(
+                "impulse".into(),
+                json!(format!(
+                    "the output rate changes from run to run: {fs}, {fa} and {fb} Hz"
+                )),
+            );
+            return Ok(());
+        }
+        let r = match onebit::response(&plan, &bits, &plain, &turned, lat) {
             Ok(r) => r,
             Err(e) => {
                 not_run.insert("impulse".into(), json!(e.to_string()));
@@ -2439,7 +2461,7 @@ fn run_step(
     in_rate: u32,
     name: &str,
     real: Realisation,
-    lat: &Arc<Mutex<Option<f64>>>,
+    lat: &SharedDelay,
     levels: &Levels,
     floors: &DesignFloors,
     ctl: &dyn Control,
@@ -2699,6 +2721,28 @@ mod tests {
         let last = |k: &str| v[k].as_array().unwrap().last().unwrap().as_f64().unwrap();
         assert_eq!(last("f"), 4999.0);
         assert!(last("db") > -50.0, "{}", last("db"));
+    }
+
+    /// Another test may have measured the delay before the impulse test starts. The output rate has to be the one of the device then
+    /// as well, not the 352.8 kHz that stands for "not known".
+    #[test]
+    fn the_filter_figures_do_not_depend_on_which_test_runs_first() {
+        let dev = crate::device::ReferenceDevice::new_class_a(2_822_400, 88_200);
+        let prof = Profile::named("tiny").unwrap();
+        let (lat, levels, floors) = (Arc::default(), Levels::default(), DesignFloors::default());
+        let impulse = || {
+            let real = Realisation::default();
+            let c = &crate::control::NoControl;
+            let s = run_step(
+                &dev, "tiny", &prof, 88_200, "impulse", real, &lat, &levels, &floors, c,
+            );
+            let s = s.unwrap();
+            (s.m, s.not_run)
+        };
+        let (first, second) = (impulse(), impulse());
+        assert!(lat.lock().unwrap().is_some());
+        assert_eq!(first.0["impulse"]["measurable"], true, "{first:?}");
+        assert_eq!(first, second);
     }
 
     #[test]

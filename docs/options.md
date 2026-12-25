@@ -100,7 +100,7 @@ Use a signal that does not repeat. A steady tone that lost whole periods looks t
 
 ## The published test signals
 
-The program carries the SHA-256 of every file the quick profile feeds a class A and a class B device at DSD64 ([the list](../crates/audioproof/data/stimuli.sha256): 42 WAV and 41 DSF files).
+The program carries the SHA-256 of every file the quick profile feeds a class A and a class B device at DSD64 ([the list](../crates/audioproof/data/stimuli.sha256): 42 WAV and 42 DSF files).
 
 <!-- docs-run: skip="needs a built audioproof" -->
 ```sh
@@ -109,7 +109,7 @@ audioproof signals A --class A
 audioproof signals B --class B
 ```
 
-The first command makes the files, compares them with the list and deletes them. The other two write them into the folders `A` and `B`, about 70 MB each; `sha256sum -c` reads the list from the folder above.
+The first command makes the files, compares them with the list and deletes them. The other two write them into the folders `A` and `B`, about 70 MB each (class A: the files of the impulse test, `onebit_*`, are those for a converter with a 44.1 kHz output); `sha256sum -c` reads the list from the folder above.
 
 - **PCM files** have to be the same. 40 of them are byte for byte those of the Python version 0.1.4; the two others are the tones that show the level of the converter.
 - **DSD files** are the bits of the reference modulator, which is chaotic: one part in 10^14 at its input writes another stream with the same statistics. Another processor or system may write other bits. A difference is reported, and fails only with `--strict-dsd`.

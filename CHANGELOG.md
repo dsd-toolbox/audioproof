@@ -27,6 +27,8 @@ Only ringing, filter corners and group delay changed. Every other figure is calc
 - **Breaking: `pre_ringing_samples` and `post_ringing_samples` count output samples for class A.** They counted samples at 352.8 kHz.
 - **Breaking: no figure and no plot where nothing could be measured.** The figures in `impulse`, `group_delay_us` and `filter_summary` are then null, for class A, B and C. They held numbers beside `"measurable": false`, and `filter_summary` had no mark at all. A program that reads them has to expect null.
 - For class A, `impulse.peak_index` and `reference_chain_ntf.impulse` are gone from `results.json`: they described the old test signal.
+- The published test signals of class A: `impulse.dsf` is replaced by `onebit_plain.dsf` and `onebit_turned.dsf`. `audioproof stimuli --check` with a list of 0.3.0 reports that as a difference.
+- The impulse test of class A plays another signal, twice: up to 12 seconds of DSD64 for an output rate of the 44.1 kHz family and 27 seconds for the 48 kHz family; at DSD256 up to 24 and 109 seconds.
 - A class A converter whose output does not follow single bits, or changes by itself from run to run, has no impulse figures: `not_run` says why. The exit status changes only if you ask for the test with `--only`.
 
 No command, option or exit status was removed or changed.

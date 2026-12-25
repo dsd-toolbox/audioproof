@@ -9,9 +9,13 @@
 //! readings differ is the error, and it holds whatever makes them differ: the word length, dither, or a converter that is not
 //! linear.
 
+use crate::control::Control;
+use crate::dsd::{DsdFile, DsdWriter, Kind};
+use crate::encodefile::encode_to_file;
 use crate::error::{Error, Result};
 use crate::levels::ref_dbfs;
 use crate::signals::sine;
+use std::path::Path;
 
 /// Bits between two turned bits, and the length of the response that can be seen, at DSD64: 23 ms.
 const SPACING: usize = 1 << 16;
@@ -19,6 +23,9 @@ const SPACING: usize = 1 << 16;
 const UNDER_DB: f64 = -40.0;
 /// PCM rate of that tone. Every DSD rate of both families is a multiple of its own.
 const TONE_RATES: [u32; 2] = [88_200, 96_000];
+
+/// Bits that are read and written at a time; whole bytes.
+const PIECE: usize = 1 << 22;
 
 /// Which bits are turned round for one output rate.
 #[derive(Clone, Debug, PartialEq)]
@@ -67,25 +74,37 @@ impl Plan {
     pub fn is_empty(&self) -> bool {
         false
     }
-    /// The stream under the turned bits.
-    pub fn stream(&self) -> Result<Vec<i8>> {
+    /// Write the two streams: `plain`, and `turned`, which is the same with the bits turned round. The answer is those bits as they
+    /// are in `plain`. The files are written in pieces, so the memory does not grow with the DSD rate.
+    pub fn write(&self, plain: &Path, turned: &Path, ctl: &dyn Control) -> Result<Vec<i8>> {
         let fs = TONE_RATES
             .into_iter()
             .find(|r| self.dsd_rate % *r == 0)
             .ok_or_else(|| Error::Invalid(format!("{} Hz is no DSD rate", self.dsd_rate)))?;
         let n = self.len().div_ceil((self.dsd_rate / fs) as usize);
         let x = sine(1000.0, ref_dbfs() + UNDER_DB, fs as f64, n, 0.0);
-        let (mut bits, _) = crate::modulator::encode(&x, fs, self.dsd_rate, None, 1.0)?;
-        bits.truncate(self.len());
-        Ok(bits)
-    }
-    /// The same stream with the bits turned round.
-    pub fn turned(&self, stream: &[i8]) -> Vec<i8> {
-        let mut t = stream.to_vec();
-        for p in self.places() {
-            t[p] = -t[p];
+        let src = || -> Box<dyn Iterator<Item = Vec<f64>> + '_> {
+            Box::new(x.chunks(1 << 16).map(|p| p.to_vec()))
+        };
+        encode_to_file(&src, n, fs, self.dsd_rate, Kind::Dsf, plain, ctl)?;
+        let f = DsdFile::open(plain)?;
+        let mut w = DsdWriter::create(turned, Kind::Dsf, 1, self.dsd_rate, f.samples)?;
+        let mut places = self.places().peekable();
+        let mut was = Vec::with_capacity(self.bits * self.repeats);
+        for from in (0..f.samples).step_by(PIECE) {
+            if ctl.cancelled() {
+                return Err(Error::Cancelled);
+            }
+            let to = (from + PIECE).min(f.samples);
+            let mut b = f.bits(0, from, to)?;
+            while let Some(p) = places.next_if(|p| *p < to) {
+                was.push(b[p - from]);
+                b[p - from] = -b[p - from];
+            }
+            w.write(&[&b])?;
         }
-        t
+        w.finish()?;
+        Ok(was)
     }
 }
 
@@ -125,10 +144,11 @@ impl Response {
     }
 }
 
-/// The response from the two outputs. `delay_s` is the delay of the converter.
+/// The response from the two outputs, both at the output rate of the plan. `bits` is the answer of [`Plan::write`], `delay_s` the
+/// delay of the converter.
 pub fn response(
     plan: &Plan,
-    stream: &[i8],
+    bits: &[i8],
     plain: &[f64],
     turned: &[f64],
     delay_s: f64,
@@ -139,8 +159,11 @@ pub fn response(
     let have = plain.len().min(turned.len()) as isize;
     // for every point of the grid: mean, sum of the squared distances from it, number
     let mut acc = vec![(0.0f64, 0.0f64, 0u32); n];
-    for p in plan.places() {
-        let sign = -2.0 * stream[p] as f64;
+    if bits.len() != plan.bits * plan.repeats {
+        return Err(Error::Invalid("these bits belong to another plan".into()));
+    }
+    for (p, bit) in plan.places().zip(bits) {
+        let sign = -2.0 * *bit as f64;
         // output sample `s * out_step` lies at DSD sample `s * bits`
         let first = -(-(p as isize + from)).div_euclid(plan.bits as isize); // rounded up
         for s in first.. {
@@ -185,12 +208,18 @@ pub fn response(
     // Where nothing comes through, two roundings without dither are the same, and their difference is exactly zero. Over the whole
     // grid the error would look far smaller than it is in the response, so it is taken there.
     let mut error = scatter(0, n - 1);
+    // a value that is not a number would pass every comparison below
+    if !error.is_finite() || h.iter().any(|v| !v.is_finite()) {
+        return Err(Error::Invalid(
+            "the output has values that are not finite, or too large to calculate with".into(),
+        ));
+    }
     for _ in 0..3 {
         let (a, b) = within(error);
         error = error.max(scatter(a, b));
     }
     let peak = h.iter().fold(0.0f64, |m, v| m.max(v.abs()));
-    if peak == 0.0 || peak.is_nan() || peak < 8.0 * error {
+    if peak == 0.0 || peak < 8.0 * error {
         return Err(Error::Invalid(
             "single bits do not come through this converter: its output does not follow them, or changes by itself from run to run"
                 .into(),

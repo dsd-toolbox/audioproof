@@ -1,6 +1,8 @@
 //! `onebit`: the impulse response of a DSD decoder, against filters whose response is known.
 
 use audioproof::analyse::{group_delay_us, impulse_metrics, response_from_impulse};
+use audioproof::control::NoControl;
+use audioproof::dsd::DsdFile;
 use audioproof::onebit::{response, Plan, Response};
 use audioproof::rng::Pcg64;
 
@@ -51,12 +53,27 @@ fn round(y: &mut [f64], bits: i32) {
 
 fn measure(f: &[f64], out: u32, spoil: impl Fn(usize, &mut Vec<f64>)) -> Result<Response, String> {
     let plan = Plan::new(2_822_400, out).unwrap();
-    let s = plan.stream().unwrap();
-    let mut a = decode(&s, f, 2_822_400, out);
-    let mut b = decode(&plan.turned(&s), f, 2_822_400, out);
+    let dir = tempfile::tempdir().unwrap();
+    let [p, t] = ["plain.dsf", "turned.dsf"].map(|n| dir.path().join(n));
+    let bits = plan.write(&p, &t, &NoControl).unwrap();
+    let read = |p| {
+        let d = DsdFile::open(p).unwrap();
+        d.bits(0, 0, d.samples).unwrap()
+    };
+    let (p, t) = (read(&p), read(&t));
+    // the bits that were turned, and no other
+    let turned: Vec<i8> = p
+        .iter()
+        .zip(&t)
+        .filter(|(a, b)| a != b)
+        .map(|(a, _)| *a)
+        .collect();
+    assert!(turned == bits && !bits.is_empty() && p.len() == t.len());
+    let mut a = decode(&p, f, 2_822_400, out);
+    let mut b = decode(&t, f, 2_822_400, out);
     spoil(0, &mut a);
     spoil(1, &mut b);
-    response(&plan, &s, &a, &b, (f.len() / 2) as f64 / 2_822_400.0).map_err(|e| e.to_string())
+    response(&plan, &bits, &a, &b, (f.len() / 2) as f64 / 2_822_400.0).map_err(|e| e.to_string())
 }
 
 /// The value of the measured response `i` bits after the bit.
@@ -175,6 +192,20 @@ fn a_converter_that_cannot_be_measured_is_refused() {
         .err()
         .unwrap();
     assert!(e.contains("ends before"), "{e}");
+    // one value that is not a number, and values whose squares are too large
+    for spoil in [f64::NAN, f64::INFINITY, 1e200] {
+        let e = measure(&f, 88_200, |i, y| {
+            if i == 1 {
+                y.iter_mut()
+                    .skip(200_000)
+                    .take(4000)
+                    .for_each(|v| *v += spoil);
+            }
+        })
+        .err()
+        .unwrap();
+        assert!(e.contains("not finite"), "{spoil}: {e}");
+    }
     assert!(Plan::new(2_822_400, 0).is_err() && Plan::new(2_822_400, 44_101).is_err());
 }
 
