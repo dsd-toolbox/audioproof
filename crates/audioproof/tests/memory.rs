@@ -205,19 +205,25 @@ fn analysis_peak_memory_does_not_grow_with_file_length() {
     );
 }
 
-/// The child for the impulse test of a DSD decoder: its streams are 15 times as long at DSD256 to 44.1 kHz as at DSD64.
+/// The child for the impulse test of a DSD decoder. Its streams are longest at DSD256 to 48 kHz: 109 s, against 24 s to 44.1 kHz.
 #[test]
 fn child_impulse() {
     let Ok(rate) = std::env::var("AUDIOPROOF_MEM_DSD_RATE") else {
         return;
     };
-    let dev = audioproof::device::ReferenceDevice::new_class_a(rate.parse().unwrap(), 44_100);
+    let out: u32 = std::env::var("AUDIOPROOF_MEM_OUT_RATE")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let dev = audioproof::device::ReferenceDevice::new_class_a(rate.parse().unwrap(), out);
     let only = ["impulse".to_string()];
     let ctl = &audioproof::control::NoControl;
+    let t = std::time::Instant::now();
     let r = audioproof::measure::measure_device(&dev, "tiny", 88_200, Some(&only), ctl).unwrap();
     println!(
-        "CHILD rate={rate} measurable={} HWM_KB={}",
+        "CHILD rate={rate} out={out} measurable={} wall_s={:.1} HWM_KB={}",
         r["metrics"]["impulse"]["measurable"],
+        t.elapsed().as_secs_f64(),
         hwm_kb()
     );
 }
@@ -225,10 +231,11 @@ fn child_impulse() {
 #[test]
 fn the_impulse_test_does_not_hold_its_streams_in_memory() {
     let exe = std::env::current_exe().unwrap();
-    let peak = |rate: u32| -> u64 {
+    let peak = |rate: u32, out_rate: u32| -> u64 {
         let out = Command::new(&exe)
             .args(["child_impulse", "--exact", "--nocapture"])
             .env("AUDIOPROOF_MEM_DSD_RATE", rate.to_string())
+            .env("AUDIOPROOF_MEM_OUT_RATE", out_rate.to_string())
             .output()
             .unwrap();
         let text = String::from_utf8_lossy(&out.stdout);
@@ -244,13 +251,73 @@ fn the_impulse_test_does_not_hold_its_streams_in_memory() {
             .parse()
             .unwrap()
     };
-    let (low, high) = (peak(2_822_400), peak(11_289_600));
+    let low = peak(2_822_400, 44_100);
+    let (high, longest) = (peak(11_289_600, 44_100), peak(11_289_600, 48_000));
     println!(
-        "peak RSS of the impulse test: {} MB at DSD64, {} MB at DSD256",
+        "peak RSS of the impulse test: {} MB at DSD64, {} MB at DSD256, {} MB at DSD256 to 48 kHz",
         low / 1024,
-        high / 1024
+        high / 1024,
+        longest / 1024
     );
-    assert!(high < 500 * 1024, "{low} {high}");
+    assert!(high.max(longest) < 500 * 1024, "{low} {high} {longest}");
+}
+
+/// The child for the two streams of the impulse test alone: write them for DSD256 and print the peak RSS.
+#[test]
+fn child_onebit_streams() {
+    let Ok(out) = std::env::var("AUDIOPROOF_MEM_STREAMS_OUT_RATE") else {
+        return;
+    };
+    let plan = audioproof::onebit::Plan::new(11_289_600, out.parse().unwrap()).unwrap();
+    let dir = std::env::temp_dir().join(format!("dsdm-mem-onebit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let t = std::time::Instant::now();
+    let r = plan.write(
+        &dir.join("plain.dsf"),
+        &dir.join("turned.dsf"),
+        &audioproof::control::NoControl,
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+    r.unwrap();
+    println!(
+        "CHILD out={out} bits={} wall_s={:.1} HWM_KB={}",
+        plan.len(),
+        t.elapsed().as_secs_f64(),
+        hwm_kb()
+    );
+}
+
+/// The streams last 24 s for an output of 44.1 kHz and 109 s for 48 kHz.
+#[test]
+fn writing_the_impulse_streams_does_not_grow_with_their_length() {
+    let exe = std::env::current_exe().unwrap();
+    let peaks = [44_100u32, 48_000].map(|rate| -> u64 {
+        let out = Command::new(&exe)
+            .args(["child_onebit_streams", "--exact", "--nocapture"])
+            .env("AUDIOPROOF_MEM_STREAMS_OUT_RATE", rate.to_string())
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        let line = text.lines().find(|l| l.starts_with("CHILD"));
+        let line =
+            line.unwrap_or_else(|| panic!("{text} {}", String::from_utf8_lossy(&out.stderr)));
+        println!("{line}");
+        line.rsplit("HWM_KB=")
+            .next()
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap()
+    });
+    println!(
+        "peak RSS writing the impulse streams for DSD256: {} MB for 44.1 kHz, {} MB for 48 kHz",
+        peaks[0] / 1024,
+        peaks[1] / 1024
+    );
+    assert!(
+        peaks[1] as f64 <= peaks[0] as f64 * 1.15 + 20.0 * 1024.0,
+        "peak grew with length: {peaks:?}"
+    );
 }
 
 /// The child for PCM files: write `secs` seconds of 16-bit stereo 44.1 kHz WAV (a piece at a time), run the content analysis, print the peak RSS.
