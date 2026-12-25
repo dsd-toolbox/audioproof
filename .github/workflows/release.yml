@@ -159,13 +159,12 @@ jobs:
           [ "$newest_minor" = "$version" ] && tags="$tags $minor"
           [ "$newest" = "$version" ] && tags="$tags latest"
           echo "tags: $tags"
+          echo "more=${tags#"$version"}" >> "$GITHUB_OUTPUT"
           docker load -i audioproof-image.tar.gz
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          for tag in $tags; do
-            docker tag audioproof "$IMAGE:$tag"
-            docker push "$IMAGE:$tag"
-          done
-          docker logout ghcr.io
+          # only the version tag first: X.Y and latest follow when the attestation is in the registry
+          docker tag audioproof "$IMAGE:$version"
+          docker push "$IMAGE:$version"
           digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:$version" | sed -n "s|^$IMAGE@||p")
           [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest for $IMAGE:$version: $digest"; exit 1; }
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
@@ -175,6 +174,19 @@ jobs:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
+          create-storage-record: false
+      - name: The other tags, and the end of the login
+        env:
+          MORE: ${{ steps.push.outputs.more }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          for tag in $MORE; do
+            docker tag audioproof "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done
+      - name: Logout
+        if: ${{ always() }}
+        run: docker logout ghcr.io
 
   # What was run on this commit, counted from the job records, for the release page. It only reads, and it holds no release up.
   tested:

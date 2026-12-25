@@ -18,6 +18,8 @@ podman run --rm -v /srv/audio:/data:ro,z ghcr.io/dsd-toolbox/audioproof:0.4.0 id
 - **Converters and decoders.** `--command` starts a program inside the container, and the image has no converter or decoder. Mount yours, or use the program from the [release page](https://github.com/dsd-toolbox/audioproof/releases) instead.
 - **GitHub Actions.** A step on a Linux x86-64 runner runs the same commands with `docker` in place of `podman`.
 
+Check the provenance: `gh attestation verify oci://ghcr.io/dsd-toolbox/audioproof:0.4.0 --repo dsd-toolbox/audioproof`.
+
 ## Pin the image
 
 Give the image as `ghcr.io/dsd-toolbox/audioproof@sha256:` and the digest, so that a moved tag cannot change your check. The job summary of the release run shows the digest, and `podman inspect` prints it after a pull.
