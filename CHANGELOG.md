@@ -4,6 +4,10 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
+### Changed
+
+- The impulse test of class A writes its streams with memory that does not grow with their length: at DSD256 to 48 kHz the writing takes 241 MiB, where it took 324. No figure changes.
+
 ## 0.4.0 - 2026-12-25
 
 **Stored results have to be measured again.** The analysis version is 5. `gate` and `compare` refuse a result of an older version, with status 1: "analysis version differs". If your CI compares with a stored result:
