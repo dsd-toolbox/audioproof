@@ -4,13 +4,31 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
-**Analysis version 5.** `gate` and `compare` refuse to compare with results of older versions: measure the old build again.
+## 0.4.0 - 2026-12-25
+
+**Stored results have to be measured again.** The analysis version is 5. `gate` and `compare` refuse a result of an older version, with status 1: "analysis version differs". If your CI compares with a stored result:
+
+1. Take the version of your converter that the stored result belongs to.
+2. Measure it with 0.4.0, with the same command and options as before.
+3. Store the new `results.json` in place of the old one.
+
+Only ringing, filter corners and group delay changed. Every other figure is calculated as in 0.3.0, so your limits for THD+N, SINAD, noise and the rest stay as they are.
+
+### Added
+
+- A [container image](docs/container.md) of the Linux x86-64 program, `ghcr.io/dsd-toolbox/audioproof`, built by the release workflow from the release file, with build provenance, for each release from 0.4.0.
+- `impulse.ringing` in `results.json`, for class A: the ringing at -60, -80 and -100 dB, as far down as the output can be read.
+- `filter_summary.measurable`, as `impulse` and `group_delay_us` have it.
+- Library: the module `onebit`, the impulse response of a DSD decoder without the noise of the DSD stream.
 
 ### Changed
 
-- **Ringing, filter corners and group delay of a DSD to PCM converter are read without the noise of the test signal**, from single bits turned round in a DSD stream. Before, at output rates of 88.2 kHz and more, they were mostly noise. Now they are exact to the word length of the output, down to about -116 dB for 24 bits, and also measured at 48, 96 and 192 kHz. `impulse.ringing` has the lengths at -60, -80 and -100 dB.
-- `pre_ringing_samples` and `post_ringing_samples` count output samples for class A. They counted samples at 352.8 kHz.
-- **No figure and no plot where nothing could be measured.** `impulse`, `group_delay_us` and `filter_summary` are null then. They held numbers beside `"measurable": false`, and `filter_summary` had no mark at all.
+- **Ringing, filter corners and group delay of a DSD to PCM converter (class A) are read without the noise of the test signal**, from single bits turned round in a DSD stream ([method](docs/accuracy.md#the-filter-of-a-dsd-decoder)). Before, at output rates of 88.2 kHz and more, they were mostly noise. Now they can be read down to about -116 dB with a 24-bit output, also at 48, 96 and 192 kHz.
+- **Breaking: `pre_ringing_samples` and `post_ringing_samples` count output samples for class A.** They counted samples at 352.8 kHz.
+- **Breaking: no figure and no plot where nothing could be measured.** The figures in `impulse`, `group_delay_us` and `filter_summary` are then null, for class A, B and C. They held numbers beside `"measurable": false`, and `filter_summary` had no mark at all. A program that reads them has to expect null.
+- A class A converter whose output does not follow single bits, or changes by itself from run to run, has no impulse figures: `not_run` says why. The exit status changes only if you ask for the test with `--only`.
+
+No command, option or exit status was removed or changed.
 
 ## 0.3.0 - 2026-12-24
 

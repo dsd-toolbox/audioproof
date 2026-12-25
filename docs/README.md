@@ -10,6 +10,7 @@ The documentation index for audioproof, the tool that checks the audio quality o
 
 - [Command line options](options.md): every command and the suite file.
 - [audio-verify](audio-verify/README.md): is a FLAC decoder bit-exact? With a [GitHub Action](audio-verify/action.md), the [results](audio-verify/results.md) so far and the [disclosure policy](audio-verify/disclosure-policy.md).
+- [Container image](container.md): the program for Linux x86-64 in a container, from 0.4.0.
 - [Library API](../crates/audioproof/API.md): for programs that use the crate.
 - [DSD512 and DSD1024](high-rates.md): the modulator check for the high DSD rates and its limits.
 
