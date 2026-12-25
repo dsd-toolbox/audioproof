@@ -22,7 +22,14 @@ Check the provenance: `gh attestation verify oci://ghcr.io/dsd-toolbox/audioproo
 
 ## Pin the image
 
-Give the image as `ghcr.io/dsd-toolbox/audioproof@sha256:` and the digest, so that a moved tag cannot change your check. The job summary of the release run shows the digest, and `podman inspect` prints it after a pull.
+Give the image by its digest, so that a moved tag cannot change your check. For 0.4.0:
+
+<!-- docs-run: skip="needs a published image and a container engine" -->
+```sh
+podman run --rm ghcr.io/dsd-toolbox/audioproof@sha256:e0826b8405aec2d030671f0bffa7a1e356cf89426aa2c3f0b4df1cd6a21ce81e --version
+```
+
+For another version, the job summary of its release run shows the digest, and `podman inspect` prints it after a pull.
 
 ## See also
 
