@@ -13,7 +13,7 @@ audioproof is a Rust library and command line tool that checks the audio quality
 
 ## Platforms
 
-The [release page](https://github.com/dsd-toolbox/audioproof/releases) has programs for Linux x86-64, Linux on ARM (both with glibc 2.34 or newer) and Windows x86-64, with checksums. The Windows program is not signed. On macOS, build it from source.
+The [release page](https://github.com/dsd-toolbox/audioproof/releases) has programs for Linux x86-64, Linux on ARM (both with glibc 2.34 or newer) and Windows x86-64, with checksums. The Windows program is not signed. From 0.4.0 there is also a [container image](docs/container.md) for Linux x86-64. On macOS, build it from source.
 
 This project was called dsd-measure until December 2026. The releases up to v0.1.4 have that name; they are the older Python version, which is no longer maintained. **They write tone levels 3.01 dB too low** in `results.json` and `results.csv`; [the changelog](CHANGELOG.md) names the figures and how to correct them. THD, SINAD, dynamic range and noise are not affected.
 
@@ -39,18 +39,6 @@ target/release/audioproof quick mydecoder --class A --command "mydecoder {input}
 ```
 
 The command runs with your rights, so use only commands and suite files you trust.
-
-## Container image
-
-From 0.4.0 each release also has a small image of the Linux x86-64 program, built by the release workflow from the same file, with build provenance: `ghcr.io/dsd-toolbox/audioproof`. Pin it by digest, which the job summary of the release run shows; `podman inspect` prints it after a pull. The image runs as a user without rights and holds the program and its licence texts only.
-
-<!-- docs-run: skip="needs a published image and a container engine" -->
-```sh
-podman run --rm ghcr.io/dsd-toolbox/audioproof:0.4.0 --version
-podman run --rm -v "$PWD:/data:z" ghcr.io/dsd-toolbox/audioproof:0.4.0 flac-decode /data/in.flac /tmp/out.wav
-```
-
-In GitHub Actions, a step runs the same with `docker run --rm -v "$PWD:/data" ghcr.io/dsd-toolbox/audioproof:0.4.0 audio-verify ...`; give the image as `name@sha256:digest` there too, so a moved tag cannot change your check.
 
 ## How it works
 

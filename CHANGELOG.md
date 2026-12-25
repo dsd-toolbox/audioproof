@@ -6,7 +6,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Added
 
-- A container image of the Linux x86-64 program, `ghcr.io/dsd-toolbox/audioproof`, built by the release workflow from the release file, with build provenance, for each release from 0.4.0.
+- A [container image](docs/container.md) of the Linux x86-64 program, `ghcr.io/dsd-toolbox/audioproof`, built by the release workflow from the release file, with build provenance, for each release from 0.4.0.
 
 ## 0.3.0 - 2026-12-24
 
