@@ -14,7 +14,7 @@ A release candidate tag, for example `v0.2.0-rc1`, starts the release gate. The 
 4. **Five minutes of fuzzing** for each file reader.
 5. **The documentation:** page layout, links, facts and the markers of the command blocks.
 
-**Projects that use audioproof are told and asked.** With the release candidate, an issue "How to prepare for X.Y.Z" says what changes and which commit to test. The projects that are known to use audioproof run their tests with it and answer there. The final tag waits for their answers, or until the time the issue names.
+**Projects that use audioproof are told and asked.** With the release candidate, an issue "How to prepare for X.Y.Z" says what changes and which commit to test. The projects that are known to use audioproof run their tests with it and answer there. The projects that are known are our own, so this is a test and not a waiting period: the final tag waits for their results and names no time for answers from others. The release is published as soon as its draft is checked. A fault that somebody reports later goes into the next version.
 
 For that, the changelog section has to say what they need: new and changed functions and options, new error codes and exit statuses, changed defaults, a new analysis version, and what does **not** change. An entry that breaks a caller starts with "**Breaking".
 
