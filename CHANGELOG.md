@@ -26,6 +26,7 @@ Only ringing, filter corners and group delay changed. Every other figure is calc
 - **Ringing, filter corners and group delay of a DSD to PCM converter (class A) are read without the noise of the test signal**, from single bits turned round in a DSD stream ([method](docs/accuracy.md#the-filter-of-a-dsd-decoder)). Before, at output rates of 88.2 kHz and more, they were mostly noise. Now they can be read down to about -116 dB with a 24-bit output, also at 48, 96 and 192 kHz.
 - **Breaking: `pre_ringing_samples` and `post_ringing_samples` count output samples for class A.** They counted samples at 352.8 kHz.
 - **Breaking: no figure and no plot where nothing could be measured.** The figures in `impulse`, `group_delay_us` and `filter_summary` are then null, for class A, B and C. They held numbers beside `"measurable": false`, and `filter_summary` had no mark at all. A program that reads them has to expect null.
+- For class A, `impulse.peak_index` and `reference_chain_ntf.impulse` are gone from `results.json`: they described the old test signal.
 - A class A converter whose output does not follow single bits, or changes by itself from run to run, has no impulse figures: `not_run` says why. The exit status changes only if you ask for the test with `--only`.
 
 No command, option or exit status was removed or changed.
