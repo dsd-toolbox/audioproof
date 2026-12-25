@@ -13,7 +13,7 @@ audioproof is a Rust library and command line tool that checks the audio quality
 
 ## Platforms
 
-The [release page](https://github.com/dsd-toolbox/audioproof/releases) has programs for Linux x86-64, Linux on ARM (both with glibc 2.34 or newer) and Windows x86-64, with checksums. The Windows program is not signed. On macOS, build it from source.
+The [release page](https://github.com/dsd-toolbox/audioproof/releases) has programs for Linux x86-64, Linux on ARM (both with glibc 2.34 or newer) and Windows x86-64, with checksums. The Windows program is not signed. From 0.4.0 there is also a [container image](docs/container.md) for Linux x86-64. On macOS, build it from source.
 
 This project was called dsd-measure until December 2026. The releases up to v0.1.4 have that name; they are the older Python version, which is no longer maintained. **They write tone levels 3.01 dB too low** in `results.json` and `results.csv`; [the changelog](CHANGELOG.md) names the figures and how to correct them. THD, SINAD, dynamic range and noise are not affected.
 

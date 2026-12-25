@@ -1,0 +1,18 @@
+# The audioproof command line in a small Red Hat image: the program of the release file for Linux on x86-64, and nothing else.
+# The release workflow builds this from the unpacked release file in `root/`, so the program in the image is the program in the file.
+# The base is pinned by digest, and Dependabot follows it. The labels are given by the workflow at build time.
+FROM registry.access.redhat.com/ubi9/ubi-micro@sha256:1e9b608b3cc00106edbb51b396c9cc4abd7f390b1bec3dbff769afd14ec12d03
+ARG VERSION
+ARG REVISION
+LABEL org.opencontainers.image.title="audioproof" \
+      org.opencontainers.image.description="Deterministic measurements for DSD and PCM converters, and checks of FLAC decoders" \
+      org.opencontainers.image.licenses="MIT OR Apache-2.0" \
+      org.opencontainers.image.source="https://github.com/dsd-toolbox/audioproof" \
+      org.opencontainers.image.url="https://github.com/dsd-toolbox/audioproof" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${REVISION}"
+COPY --chmod=0755 root/audioproof /usr/local/bin/audioproof
+COPY root/LICENSE-MIT root/LICENSE-APACHE root/NOTICE root/THIRD-PARTY-LICENSES /usr/share/licenses/audioproof/
+USER 65534:65534
+WORKDIR /tmp
+ENTRYPOINT ["/usr/local/bin/audioproof"]

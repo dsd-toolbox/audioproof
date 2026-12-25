@@ -34,7 +34,7 @@ A decoder that crashes often can make the system write a memory dump each time. 
 
 The reference reader is written from the format description (RFC 9639). The official FLAC program, version 1.5.0, passes all 1791 cases of a run with the 64 common files of the [IETF decoder testbench](../reference-tools.md#the-flac-reference-image) as `--corpus`. The tests plant one wrong sample, a crash, a hang and a refused file, and each is found.
 
-One file may hold 2^28 samples, all channels counted; it then takes about 1 GiB of memory, and a small damaged file can claim that much. FLAC is the only codec so far. Lossy codecs and resamplers within measured limits are planned.
+One file may hold 2^28 samples, all channels counted; it then takes about 1 GiB of memory, and a small damaged file can claim that much. FLAC is the only codec. Opus and WavPack are not planned: they are built when a project asks for them.
 
 ## See also
 
