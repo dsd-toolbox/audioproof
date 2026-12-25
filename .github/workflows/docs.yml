@@ -9,6 +9,7 @@
 #   - touched (pull requests): a change to code, options or behaviour also changes the docs, or
 #     the pull request says "Docs: none needed — <reason>".
 #   - facts: the marked facts regions (the install line) equal their sources. Read-only.
+#   - blocks: every command block is marked to run or skipped with a reason; nothing is run.
 #   - commands (weekly and by hand): the marked command blocks of README.md and docs/ run in a
 #     fresh container against the published release; the rest are skipped with a reason, and an
 #     unmarked block fails.
@@ -55,6 +56,23 @@ jobs:
     uses: dsd-toolbox/dsd-toolbox/.github/workflows/docs-facts.yml@33e1b0308e4bb9890701d5e3bb857c9ce9fe110f  # 2026-11-24, docs tools v2
     with:
       tools-ref: 33e1b0308e4bb9890701d5e3bb857c9ce9fe110f
+
+  # Only the markers of the command blocks; `commands` below runs the blocks once a week.
+  blocks:
+    name: command blocks are marked
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: dsd-toolbox/dsd-toolbox
+          ref: 33e1b0308e4bb9890701d5e3bb857c9ce9fe110f
+          path: .docs-tools
+          persist-credentials: false
+      - run: python3 -I .docs-tools/tools/docs/docs_run.py list --fail-unmarked
 
   # The README and install blocks use the published release, so not on pull requests: between a
   # version bump and its tag the docs name the previous release, which exists.
