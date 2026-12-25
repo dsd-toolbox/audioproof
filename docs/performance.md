@@ -44,13 +44,15 @@ Files are read, converted and analysed in pieces, so the peak hardly moves when 
 audioproof --stats modulate in.wav out.dsf 11289600
 ```
 
-The other paths, from the tests in `crates/audioproof/tests/memory.rs`. The tests fail when the longer run needs over 15 % plus 20 MiB more than the shorter one; the impulse test may need 500 MiB, because at DSD256 its output is longer as well.
+The other paths, from the tests in `crates/audioproof/tests/memory.rs`. The tests fail when the longer run needs over 15 % plus 20 MiB more than the shorter one; the whole impulse test may need 500 MiB, because at DSD256 its output is longer as well. The built-in decoder has no 48 kHz output, so a small decoder in the test makes that row.
 
 | Path | Shorter run | Longer run |
 |---|---:|---:|
 | Encode to DSD256 | 174 MiB at 4 s | 183 MiB at 16 s |
 | Write a DSD256 file and analyse it | 184 MiB at 8 s | 185 MiB at 32 s |
-| Impulse test of a DSD decoder, 44.1 kHz output | 164 MiB at DSD64 | 243 MiB at DSD256 |
+| Impulse test of a DSD decoder, 44.1 kHz output | 184 MiB at DSD64, 12 s | 243 MiB at DSD256, 24 s |
+| The same, 48 kHz output | not measured | 239 MiB at DSD256, 109 s |
+| Writing the two DSD256 streams of that test | 241 MiB at 24 s | 241 MiB at 109 s |
 | Analyse a stereo WAV file | 35 MiB at 30 s | 34 MiB at 600 s |
 | `modulate` to DSD64 | 203 MiB at 60 s | 204 MiB at 300 s |
 

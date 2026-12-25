@@ -255,7 +255,10 @@ impl audioproof::device::Device for To48 {
                     None => (0, HALF - from * 1176),
                 };
                 let bits = dsd.bits(ch, first, (to * 1176 + HALF).min(n))?;
-                x[skip..].iter_mut().zip(&bits).for_each(|(x, b)| *x = *b as f32);
+                x[skip..]
+                    .iter_mut()
+                    .zip(&bits)
+                    .for_each(|(x, b)| *x = *b as f32);
                 for g in 0..to - from {
                     for (at, h) in &filters {
                         let mut sums = [0f32; 16]; // side by side, for speed
