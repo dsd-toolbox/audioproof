@@ -205,6 +205,77 @@ fn analysis_peak_memory_does_not_grow_with_file_length() {
     );
 }
 
+/// A DSD256 to 48 kHz decoder, which the built-in one is not: a windowed sinc over the bits, worked in pieces, so that it
+/// holds little beside its output.
+struct To48;
+impl audioproof::device::Device for To48 {
+    fn name(&self) -> &str {
+        "DSD256 to 48 kHz"
+    }
+    fn dsd_rate(&self) -> u32 {
+        11_289_600
+    }
+    fn klass(&self) -> audioproof::device::DeviceClass {
+        audioproof::device::DeviceClass::A
+    }
+    fn dsd_to_pcm(
+        &self,
+        dsd: &audioproof::device::DsdOut,
+        _tag: &str,
+        _work: &mut audioproof::device::Work,
+        _ctl: &dyn audioproof::control::Control,
+    ) -> Result<(Vec<Vec<f64>>, u32)> {
+        // 5 output samples last 1176 bits
+        const HALF: usize = 2352;
+        const GROUPS: usize = 1024;
+        let filters: Vec<(usize, Vec<f32>)> = (0..5)
+            .map(|q| {
+                let (at, rest) = (q * 1176 / 5, (q * 1176 % 5) as f64 / 5.0);
+                let h: Vec<f64> = (0..2 * HALF)
+                    .map(|i| {
+                        let t = i as f64 - HALF as f64 - rest;
+                        let x = 2.0 * std::f64::consts::PI * 20_000.0 / 11_289_600.0 * t;
+                        let w = (std::f64::consts::PI * t / (2 * HALF + 2) as f64).cos();
+                        w * w * if x == 0.0 { 1.0 } else { x.sin() / x }
+                    })
+                    .collect();
+                let sum: f64 = h.iter().sum();
+                (at, h.iter().map(|v| (v / sum) as f32).collect())
+            })
+            .collect();
+        let decode = |ch: usize| -> Result<Vec<f64>> {
+            let n = dsd.samples();
+            let mut y = Vec::with_capacity(n / 1176 * 5);
+            for from in (0..n / 1176).step_by(GROUPS) {
+                let to = (from + GROUPS).min(n / 1176);
+                // the bits from HALF before the first group to HALF after the last; silence outside the stream
+                let mut x = vec![0f32; (to - from) * 1176 + 2 * HALF];
+                let (first, skip) = match (from * 1176).checked_sub(HALF) {
+                    Some(b) => (b, 0),
+                    None => (0, HALF - from * 1176),
+                };
+                let bits = dsd.bits(ch, first, (to * 1176 + HALF).min(n))?;
+                x[skip..].iter_mut().zip(&bits).for_each(|(x, b)| *x = *b as f32);
+                for g in 0..to - from {
+                    for (at, h) in &filters {
+                        let mut sums = [0f32; 16]; // side by side, for speed
+                        let x = &x[g * 1176 + at..][..2 * HALF];
+                        for (x, h) in x.chunks_exact(16).zip(h.chunks_exact(16)) {
+                            for i in 0..16 {
+                                sums[i] += x[i] * h[i];
+                            }
+                        }
+                        y.push(sums.iter().map(|v| *v as f64).sum());
+                    }
+                }
+            }
+            Ok(y)
+        };
+        let y = (0..dsd.channels()).map(decode).collect::<Result<_>>()?;
+        Ok((y, 48_000))
+    }
+}
+
 /// The child for the impulse test of a DSD decoder. Its streams are longest at DSD256 to 48 kHz: 109 s, against 24 s to 44.1 kHz.
 #[test]
 fn child_impulse() {
@@ -215,17 +286,25 @@ fn child_impulse() {
         .unwrap()
         .parse()
         .unwrap();
-    let dev = audioproof::device::ReferenceDevice::new_class_a(rate.parse().unwrap(), out);
+    let rate: u32 = rate.parse().unwrap();
+    let built_in = audioproof::device::ReferenceDevice::new_class_a(rate, out);
+    let dev: &dyn audioproof::device::Device = match (rate, out) {
+        (11_289_600, 48_000) => &To48,
+        _ => &built_in,
+    };
     let only = ["impulse".to_string()];
     let ctl = &audioproof::control::NoControl;
     let t = std::time::Instant::now();
-    let r = audioproof::measure::measure_device(&dev, "tiny", 88_200, Some(&only), ctl).unwrap();
+    let r = audioproof::measure::measure_device(dev, "tiny", 88_200, Some(&only), ctl).unwrap();
     println!(
         "CHILD rate={rate} out={out} measurable={} wall_s={:.1} HWM_KB={}",
         r["metrics"]["impulse"]["measurable"],
         t.elapsed().as_secs_f64(),
         hwm_kb()
     );
+    if !r["not_run"].as_object().unwrap().is_empty() {
+        println!("{}", r["not_run"]);
+    }
 }
 
 #[test]
