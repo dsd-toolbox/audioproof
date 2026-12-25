@@ -26,6 +26,7 @@ pub mod measure;
 pub mod modcheck;
 pub mod modulator;
 pub mod nulltest;
+pub mod onebit;
 pub mod outformat;
 pub mod pcm;
 pub mod pcm_stage;

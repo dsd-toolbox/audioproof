@@ -68,8 +68,23 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     (
         "ABC",
         "/analysis_version",
-        "4 since every figure refers to the level of the input; these converters are at that level, so no figure moved",
+        "4 since every figure refers to the level of the input: these converters are at that level, so no figure moved; 5 since the \
+         impulse response of class A is read without the noise of the stream",
     ),
+    (
+        "A",
+        "/impulse/",
+        "read from single bits since version 5; the recorded ones are read through noise. tests/onebit.rs holds the new ones against \
+         filters whose response is known",
+    ),
+    ("A", "/filter_summary/", "as above"),
+    ("A", "/group_delay_us/", "as above"),
+    (
+        "C",
+        "/group_delay_us/",
+        "null since version 5: the recorded 57, 67 and -27 us are the noise of the stream, and are marked as not measurable",
+    ),
+    ("BC", "/filter_summary/measurable", "newer than the recorded runs"),
     ("ABC", "/level/", "the level itself, stated since then"),
     (
         "ABC",
@@ -275,7 +290,7 @@ const VERSION_3: [&str; 5] = [
 
 /// Figures of the full profile that Python 0.1.4 did not have, or that name the version: (part of the key, reason).
 const NEWER: &[(&str, &str)] = &[
-    ("/analysis_version", "2 in 0.1.4, 4 now"),
+    ("/analysis_version", "2 in 0.1.4, 5 now"),
     (
         "/level/",
         "the level of the converter, stated since version 4",

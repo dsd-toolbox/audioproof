@@ -8,11 +8,7 @@ use std::collections::BTreeSet;
 fn published(class: &str) -> Table {
     let mut t = parse(PUBLISHED).unwrap();
     t.retain(|n, _| n.starts_with(class));
-    assert_eq!(
-        t.len(),
-        if class.starts_with('A') { 41 } else { 42 },
-        "{class}"
-    );
+    assert_eq!(t.len(), 42, "{class}");
     t
 }
 

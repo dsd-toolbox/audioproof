@@ -258,7 +258,40 @@ These figures are for one set of coefficients. The range over other last bits is
 
 The multitone range of the 0.1.1 reference chain was published as 150.7 dB. With 12 seeds the same 0.1.1 chain reads 151.0 to 153.7 dB (mean 152.4 dB): 150.7 dB was one draw from the low end, and a tolerance of 1 dB around it was narrower than the figure repeats.
 
-### Intervals in a result
+### The filter of a DSD decoder
+
+Impulse response, ringing, filter corners and group delay of a class A device. A DSD stream is far too noisy to read a filter through, so the noise has to go first:
+
+1. A DSD stream with a quiet tone is decoded.
+2. In the same stream, single bits far apart are turned round, and it is decoded again.
+3. One output is taken from the other. Everything is gone but the answer to those bits.
+
+The bits lie at every possible distance from the output samples, so the response is read in steps of the DSD rate, whatever the output rate is. Every point is read at least four times. The scatter of these readings is the error of the figure, and it includes the word length and any dither.
+
+| Output, against a filter with a known response | Lowest level that can be read, below the peak |
+|---|---:|
+| 24 bits | -116 dB |
+| 24 bits with random dither | -111 dB |
+| 16 bits with random dither | -63 dB |
+
+The error the measurement states is within 5 % of the real one in these three cases. Ringing, corners and group delay of a known filter come out right from a 24-bit output ([tests](../crates/audioproof/tests/onebit.rs)).
+
+**Compared with a second program** that somebody else wrote for the same idea, both at 88.2 kHz with 24 bits:
+
+| Converter | Figure | Second program | audioproof |
+|---|---|---:|---:|
+| sacdfs 0.9.0 | ringing at -60, -80, -100 dB, in output samples | 26.2, 35.1, 42.1 | 26.16, 35.09, 42.13 |
+| | corners at -0.1, -3, -60 dB, in Hz | 40843, 42648, 46494 | 40843, 42649, 46496 |
+| ffmpeg 9.0.2 | ringing at -60, -80, -100 dB, in output samples | 12.9, 15.2, 16.3 | 12.97, 15.22, 16.34 |
+| | corners at -0.1, -3, -60 dB, in Hz | 37242, 41355, 49611 | 37242, 41355, 49613 |
+
+Group delay is given against the peak of the response, and the peak lies on the grid of the DSD rate. When the true middle is between two points, all values are off by the same amount, up to half a step: 0.18 microseconds at DSD64. Only the difference between two frequencies says something about the converter.
+
+**Up to version 0.3.0** these figures were read through the noise. The ringing of that converter read 390 samples on average, with a standard deviation of 988 over 12 test signals.
+
+A converter is refused, with the reason, when its output does not follow single bits or changes by itself from run to run.
+
+## Intervals in a result
 
 `--repeat 8` measures the spread for the converter under test instead of taking it from the table above ([how to use it](options.md#repeatability-intervals)). Run 0 has the usual signals. In every later run the dither has another seed, the tones start at another phase and between two samples of the usual ones, and the record starts 10 ms later than in the run before, after dithered silence. The J-Test is a fixed pattern of samples, so only its record start changes; the multitone is moved in time as a whole, which keeps its crest factor.
 
@@ -328,10 +361,10 @@ The program that ran the ensemble was part of the Python version. It is in the h
 - **THD below the noise.** THD counts the noise inside each harmonic's 21-bin lobe; a THD figure more than about 15 dB below THD+N is the noise in those lobes, not a harmonic. With noise equal to the harmonic a single record's THD is uncertain by about 0.3 dB for any method.
 - **Statistics.** One 2^18-point record gives THD+N to +-0.07 dB (1 sigma) for noise-only floors; noise over 20 Hz to 20 kHz with 8 averages to +-0.02 dB (2^18) or +-0.013 dB (2^20); noise density at 1 kHz only to +-0.3 dB (a few hundred bins). Multitone residuals are single-bin statistics.
 - **Band edges.** The 20 Hz edge is smeared by the window by about +-5 Hz: a noise block closer than 5 Hz to the edge is partly counted.
-- **Output rate.** The impulse, filter and group-delay measurements need an output rate on the 44.1 kHz grid (44.1, 88.2, 176.4, 352.8 kHz): at 48 kHz-family rates they report "not run" with the reason, as the multitone does. A class B device may take a 48 kHz-family input: the reference decoder's output rates divide the DSD rate, so its impulse and step records are decoded at the smallest 44.1 kHz-family rate at or above the input rate (88.2 kHz for 48 kHz, 176.4 kHz for 96 kHz, 352.8 kHz for 192 kHz). The impulses and step edges are placed on input samples that fall on decoder samples exactly (every 80 input samples), so nothing is resampled. Through the reference modulator behind a resampler the in-band response read this way agrees with the 88.2 kHz input within 0.01 dB from 20 Hz to 20 kHz (checked in the test suite). At 96 and 192 kHz inputs the decoded record carries the DSD stream's ultrasonic noise, so the filter rows are marked not measurable by the rule in the next item, as they are at 176.4 and 352.8 kHz.
-- **Wide-band outputs.** A record at 88.2 kHz or more carries the DSD stream's own ultrasonic noise. When that noise is above the -60 dB ringing threshold of the impulse record (the reference decoder at 88.2 kHz and more), the filter type, ringing, cut-off and group delay print "not measurable" instead of a number read from noise. The stopband figure does not depend on the impulse record.
+- **Output rate.** For a class C device the impulse, filter and group-delay measurements need the 44.1 kHz grid, as the multitone does for all classes; elsewhere they report "not run" with the reason. A class A device is measured at every usual rate of both families. A class B device may take a 48 kHz-family input: the reference decoder's output rates divide the DSD rate, so its impulse and step records are decoded at the smallest 44.1 kHz-family rate at or above the input rate (88.2 kHz for 48 kHz, 176.4 kHz for 96 kHz, 352.8 kHz for 192 kHz). The impulses and step edges are placed on input samples that fall on decoder samples exactly (every 80 input samples), so nothing is resampled. Through the reference modulator behind a resampler the in-band response read this way agrees with the 88.2 kHz input within 0.01 dB from 20 Hz to 20 kHz (checked in the test suite). At 96 and 192 kHz inputs the decoded record carries the DSD stream's ultrasonic noise, so the filter rows are marked not measurable by the rule in the next item, as they are at 176.4 and 352.8 kHz.
+- **Wide-band outputs.** For class B and C the impulse record carries the ultrasonic noise of the DSD stream. When that noise is above the -60 dB ringing threshold, there is no figure for filter type, ringing, cut-off and group delay, and no plot. Class A has another method ([above](#the-filter-of-a-dsd-decoder)).
 - **Stopband.** The tones start 20 kHz below the output rate and rise in 2 kHz steps while they fit under the 352.8 kHz test signal (up to about 158 kHz), so every image lands at or below 20 kHz: six tones up to 88.2 kHz, two at 176.4 kHz, none at 192 kHz or more ("not run"). The figure is the worst image, "or deeper": it contains the device's noise.
-- **Device delay.** Every time-domain test (impulse, step, overload, polarity) first finds the device's delay from one impulse and shifts its windows by it, so a late device reads like an aligned one (tested with 300, 1000 and 3000 samples, inverted and not). The delay is the peak of the probe, in whole output samples; a device whose first output is not the impulse peak (a start-up click larger than the impulse after 0.1 s) is not handled. An imported signal set made before the probe existed runs with a delay of zero and says so.
+- **Device delay.** Every time-domain test (impulse, step, overload, polarity) first finds the device's delay from one impulse and shifts its windows by it, so a late device reads like an aligned one (tested with 300, 1000 and 3000 samples, inverted and not). The delay is the peak of the probe, in whole output samples; a device whose first output is not the impulse peak (a start-up click larger than the impulse after 0.1 s) is not handled. A class A device that is more than about 30 ms late and cuts its output to the length of the input gets no impulse figures: the answer to the last bit is missing, and `not_run` says so. An imported signal set made before the probe existed runs with a delay of zero and says so.
 - **Rectangular-window figures** (the multitone) need whole periods and nothing non-periodic outside the band; the measurement decodes to a rate where that holds and reports "not run" otherwise.
 - **Third-party tools** have their own floors: SoX's integer pipeline limits it near -175 dB (the DSD128 chain reads 1 dB worse in SoX).
 - **Stored float32** has its own floor: a -6 dBFS tone stored as float32 reads -162.5 dB THD+N, and a 24-bit TPDF-dithered one -144.9 dB (16-bit: -96.8 dB): a 24-bit stimulus would sit above the -147 dB reference floor, which is why the stimulus files are 32-bit.
