@@ -10,8 +10,8 @@ authors:
 license: Apache-2.0
 repository-code: "https://github.com/dsd-toolbox/audioproof"
 url: "https://github.com/dsd-toolbox/audioproof"
-version: "0.3.0"
-date-released: "2026-12-24"
+version: "0.4.0"
+date-released: "2026-12-25"
 keywords:
   - DSD
   - SACD
