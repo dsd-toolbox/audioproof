@@ -135,6 +135,8 @@ The sine-fit and notch methods use the exact stimulus frequency and a Kaiser-wei
 
 ## Other tools
 
+The current version beside SoX and ffmpeg: [comparison](tool-comparison.md). The table below is the older one, of the Python version.
+
 Error against the known answer (dB) on the same synthetic files, from each analyser and tool:
 
 | Metric | Case | Truth | audioproof | Sine-fit analyser | SoX | ffmpeg |
@@ -408,7 +410,7 @@ No fault was found in the level, THD+N, SINAD, noise, dynamic range, A-weighting
 
 ## Run it again
 
-These figures come from the Python version and its containers, and nothing runs them any more. `cargo test --release --workspace --locked` holds the Rust version against the recorded results and against calculated values. The old validation scripts are at commit `9bf11baa8789`.
+These figures come from the Python version and its containers, and nothing runs them any more. The [comparison with SoX and ffmpeg](tool-comparison.md) of the current version has a command of its own. `cargo test --release --workspace --locked` holds the Rust version against the recorded results and against calculated values. The old validation scripts are at commit `9bf11baa8789`.
 
 ## See also
 

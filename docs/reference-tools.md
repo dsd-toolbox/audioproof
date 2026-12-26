@@ -27,6 +27,8 @@ audioproof never copies code from these tools. Each tool is built in its own con
 
 The container files that built these versions went with the Python version. They are at commit `9bf11baa8789`, in `containers/`, with the wrapper `tools/reftool.sh`.
 
+The [comparison with SoX and ffmpeg](tool-comparison.md) is current: `scripts/compare-tools.sh` builds SoX 14.4.2 and ffmpeg 8.1.4 from source.
+
 ## The FLAC reference image
 
 `containers/audio-verify` is current. It builds an image with what a check of a FLAC decoder needs:

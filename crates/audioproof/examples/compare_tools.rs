@@ -182,10 +182,7 @@ fn known_files(folder: &Path) -> Res<Vec<Case>> {
         "tone-noise.wav",
         LIMIT_NOISE,
         x,
-        vec![
-            (Reading::Level, Some(-6.0)),
-            (Reading::Thdn, Some(thdn)),
-        ],
+        vec![(Reading::Level, Some(-6.0)), (Reading::Thdn, Some(thdn))],
     )?;
     for (name, file, rms, seed) in [
         (
@@ -404,6 +401,30 @@ fn row(cells: &[&str], base: f64, readings: &[f64], limit: f64) -> bool {
     readings.iter().all(|v| (v - base).abs() <= limit)
 }
 
+/// What audioproof, SoX and ffmpeg read from each file, in the order of its readings; the files are read at the same time.
+fn read_all(cases: &[Case], sox_program: &str, ffmpeg_program: &str) -> Res<Vec<Vec<[f64; 3]>>> {
+    let read = &|c: &Case| -> Res<Vec<[f64; 3]>> {
+        let one = |&(what, _): &(Reading, Option<f64>)| {
+            Ok([
+                audioproof(&c.path, what)?,
+                sox(sox_program, &c.path, what)?,
+                ffmpeg(ffmpeg_program, &c.path, what)?,
+            ])
+        };
+        c.readings.iter().map(one).collect()
+    };
+    std::thread::scope(|s| {
+        let threads: Vec<_> = cases
+            .iter()
+            .map(|c| s.spawn(move || read(c).map_err(|e| e.to_string())))
+            .collect();
+        threads
+            .into_iter()
+            .map(|t| Ok(t.join().expect("a reading panicked")?))
+            .collect()
+    })
+}
+
 fn compare(sox_program: &str, ffmpeg_program: &str, folder: &Path) -> Res<bool> {
     println!("audioproof {}", env!("CARGO_PKG_VERSION"));
     let version = first_line(sox_program, "--version")?;
@@ -413,13 +434,8 @@ fn compare(sox_program: &str, ffmpeg_program: &str, folder: &Path) -> Res<bool> 
     let mut too_far = vec![];
     println!("| File | Reading | Known answer, dB | audioproof | SoX | ffmpeg |");
     println!("|---|---|---:|---:|---:|---:|");
-    for c in &known {
-        for &(what, want) in &c.readings {
-            let readings = [
-                audioproof(&c.path, what)?,
-                sox(sox_program, &c.path, what)?,
-                ffmpeg(ffmpeg_program, &c.path, what)?,
-            ];
+    for (c, all) in known.iter().zip(read_all(&known, sox_program, ffmpeg_program)?) {
+        for (&(what, want), readings) in c.readings.iter().zip(all) {
             let want = want.ok_or("a file without an answer")?;
             if !row(&[c.name, what.name()], want, &readings, c.limit) {
                 too_far.push(format!("{}, {}", c.name, what.name()));
@@ -428,13 +444,8 @@ fn compare(sox_program: &str, ffmpeg_program: &str, folder: &Path) -> Res<bool> 
     }
     println!("\n| File | Reading | audioproof, dB | SoX | ffmpeg |");
     println!("|---|---|---:|---:|---:|");
-    for c in &chain {
-        for &(what, _) in &c.readings {
-            let ours = audioproof(&c.path, what)?;
-            let theirs = [
-                sox(sox_program, &c.path, what)?,
-                ffmpeg(ffmpeg_program, &c.path, what)?,
-            ];
+    for (c, all) in chain.iter().zip(read_all(&chain, sox_program, ffmpeg_program)?) {
+        for (&(what, _), [ours, theirs @ ..]) in c.readings.iter().zip(all) {
             if !row(&[c.name, what.name()], ours, &theirs, c.limit) {
                 too_far.push(format!("{}, {}", c.name, what.name()));
             }
@@ -442,7 +453,11 @@ fn compare(sox_program: &str, ffmpeg_program: &str, folder: &Path) -> Res<bool> 
     }
     println!("\n| File | THD+N by SoX, 5.9 s, dB | lowest of 8 records | highest |");
     println!("|---|---:|---:|---:|");
-    for c in known.iter().filter(|c| c.path.ends_with("tone-noise.wav")).chain(&chain) {
+    for c in known
+        .iter()
+        .filter(|c| c.path.ends_with("tone-noise.wav"))
+        .chain(&chain)
+    {
         let whole = sox(sox_program, &c.path, Reading::Thdn)?;
         let (low, high) = records(&c.path)?;
         if !row(&[c.name], whole, &[low, high], LIMIT_RECORD) {

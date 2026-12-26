@@ -1,0 +1,116 @@
+[audioproof](../README.md) › [Documentation](README.md) › Comparison with SoX and ffmpeg
+
+# Comparison with SoX and ffmpeg
+
+The same files read by audioproof, SoX and ffmpeg, with every difference, also where audioproof is the one that is off. SoX and ffmpeg share no code with audioproof: each uses its own filters and its own level meter.
+
+Made on 2026-12-26 with the code after audioproof 0.4.0, SoX 14.4.2 and ffmpeg 8.1.4.
+
+## The result
+
+- **Pure tones and an offset:** all three give the known answer within 0.001 dB, down to harmonics at -140 dB.
+- **White noise:** all three are within 0.035 dB of the known answer. Part of that is chance.
+- **The built-in chain:** the three agree within 0.06 dB.
+- **One short record is less exact.** A report takes THD+N from one record of 0.74 s. For a tone at -60 dB SACD through the built-in chain, such a record is up to 0.43 dB off.
+
+## Signals with a known answer
+
+The last three columns are the reading minus the known answer, in dB. THD+N is against the tone, levels are dBFS, and an offset of 1 is 0 dB.
+
+| File | Reading | Known answer, dB | audioproof | SoX | ffmpeg |
+|---|---|---:|---:|---:|---:|
+| tone -6 dBFS, harmonics -100 and -106 dB | tone level | -6.000 | +0.000 | +0.000 | -0.000 |
+| tone -6 dBFS, harmonics -100 and -106 dB | THD+N | -99.027 | +0.000 | -0.000 | -0.001 |
+| tone -6 dBFS, harmonics -120 and -126 dB | tone level | -6.000 | +0.000 | +0.000 | -0.000 |
+| tone -6 dBFS, harmonics -120 and -126 dB | THD+N | -119.027 | +0.000 | -0.000 | -0.001 |
+| tone -6 dBFS, harmonics -140 and -146 dB | tone level | -6.000 | +0.000 | +0.000 | -0.000 |
+| tone -6 dBFS, harmonics -140 and -146 dB | THD+N | -139.027 | +0.000 | -0.000 | -0.001 |
+| tone -60 dBFS, harmonics -90 and -96 dB | tone level | -60.000 | +0.000 | +0.000 | -0.000 |
+| tone -60 dBFS, harmonics -90 and -96 dB | THD+N | -89.027 | +0.000 | +0.000 | -0.001 |
+| tone -6 dBFS and white noise | tone level | -6.000 | -0.000 | -0.000 | -0.000 |
+| tone -6 dBFS and white noise | THD+N | -114.428 | -0.008 | -0.025 | -0.014 |
+| white noise, rms 1e-4 | level, no filter | -76.990 | +0.005 | +0.003 | +0.003 |
+| white noise, rms 1e-4 | noise, 20 Hz to 20 kHz | -80.428 | -0.007 | -0.003 | -0.001 |
+| white noise, rms 1e-4 | noise, 20 to 40 kHz | -80.424 | +0.009 | +0.001 | +0.002 |
+| white noise, rms 3e-6 | level, no filter | -107.447 | +0.003 | -0.003 | -0.003 |
+| white noise, rms 3e-6 | noise, 20 Hz to 20 kHz | -110.886 | +0.016 | +0.024 | +0.027 |
+| white noise, rms 3e-6 | noise, 20 to 40 kHz | -110.881 | -0.008 | -0.035 | -0.034 |
+| white noise, rms 1e-7 | level, no filter | -136.990 | -0.006 | -0.005 | -0.005 |
+| white noise, rms 1e-7 | noise, 20 Hz to 20 kHz | -140.428 | -0.009 | -0.005 | -0.004 |
+| white noise, rms 1e-7 | noise, 20 to 40 kHz | -140.424 | +0.001 | -0.021 | -0.022 |
+| offset 0.001 under a tone | offset | -60.000 | -0.000 | +0.000 | +0.000 |
+
+- **Noise has a part of chance.** The known answer is that of endless noise. The power of 5.9 s of it varies by 0.013 dB (one standard deviation).
+- **SoX and ffmpeg share a small error in a noise band.** Their filters are not infinitely steep, and that takes up to 0.01 dB from the band of 20 to 40 kHz.
+- **audioproof differs from the other two by up to 0.03 dB in noise.** Its window counts some parts of the stretch more than others. SoX and ffmpeg count every sample the same.
+
+## The built-in chain
+
+A 1 kHz tone through the built-in modulator to DSD64 and through the built-in decoder to 88.2 kHz. There is no known answer, so the last two columns are the difference from audioproof.
+
+| File | Reading | audioproof, dB | SoX | ffmpeg |
+|---|---|---:|---:|---:|
+| built-in chain, DSD64, 0 dB SACD | tone level | -6.021 | -0.000 | -0.000 |
+| built-in chain, DSD64, 0 dB SACD | THD+N | -146.944 | -0.023 | -0.002 |
+| built-in chain, DSD64, 0 dB SACD | noise, 20 to 40 kHz | -67.091 | -0.013 | -0.009 |
+| built-in chain, DSD64, -60 dB SACD | tone level | -66.021 | +0.000 | -0.000 |
+| built-in chain, DSD64, -60 dB SACD | THD+N | -87.678 | -0.053 | -0.038 |
+| built-in chain, DSD64, -60 dB SACD | noise, 20 to 40 kHz | -68.129 | +0.023 | +0.023 |
+
+## One record, as in a report
+
+The tables above use 5.9 s. A report takes THD+N from one record of 0.74 s, so its noise differs more from record to record. Here audioproof reads eight such records in a row. The last two columns are the difference from what SoX reads over the whole stretch.
+
+| File | THD+N by SoX, 5.9 s, dB | lowest of 8 records | highest |
+|---|---:|---:|---:|
+| tone -6 dBFS and white noise | -114.453 | -0.077 | +0.019 |
+| built-in chain, DSD64, 0 dB SACD | -146.967 | -0.052 | +0.272 |
+| built-in chain, DSD64, -60 dB SACD | -87.731 | -0.376 | +0.429 |
+
+Compare two THD+N figures near the noise only when they differ by more than this, or measure with [`--repeat 8`](options.md#repeatability-intervals).
+
+## How each program reads
+
+All read the same samples of the same 64-bit WAV file at 88.2 kHz: 5.9 s, starting 5 s into the file.
+
+| Program | Band | Tone taken out | Level |
+|---|---|---|---|
+| audioproof | lines of a spectrum | 21 lines round the tone | sum of the lines |
+| SoX | `sinc` | `sinc`, 60 Hz wide, twice | `stat` |
+| ffmpeg | `asubcut` and `firequalizer` | `bandreject`, 20 Hz wide | `astats` |
+
+Two traps for your own comparison:
+
+- **ffmpeg's `asupercut` is not steep enough for decoded DSD.** With it as the 20 kHz limit, THD+N of the chain read 3.4 dB too high, because noise above 20 kHz came through.
+- **SoX's `stats` shows two decimals only.** `stat -s 2.147483648` gives the same level in billionths of full scale.
+
+## Repeat it
+
+<!-- docs-run: skip="needs a Rust toolchain, a C compiler and large downloads" -->
+```sh
+sh scripts/compare-tools.sh
+```
+
+It downloads the source of both programs, checks the SHA-256, builds them, and prints the tables. It ends with status 1 when a difference is above its limit:
+
+| What | Limit |
+|---|---:|
+| tones and offset | 0.002 dB |
+| files with white noise | 0.05 dB |
+| the chain | 0.1 dB |
+| one record of 0.74 s | 0.6 dB |
+
+It runs once a week, and with every change to the analysers ([continuous integration](ci.md)).
+
+## What it does not show
+
+- **Other figures.** Intermodulation, jitter, A-weighting and the filter figures are not compared here. [Known answers](known-answers.md) has their tests.
+- **A professional analyser.** None has read these files.
+
+## See also
+
+- [Known answers](known-answers.md)
+- [Accuracy](accuracy.md): the older comparison, made with the Python version.
+- [Reference tools](reference-tools.md)
+
+Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
