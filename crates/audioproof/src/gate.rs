@@ -107,7 +107,15 @@ pub fn check_same_conditions(old: &Value, new: &Value) -> Vec<String> {
         ("run", "profile", "profile"),
         ("run", "tests", "list of tests"),
     ] {
-        match (old[part].get(k), new[part].get(k)) {
+        let read = |r: &Value| -> Option<Value> {
+            let mut v = r[part].get(k)?.clone();
+            // no figure compared here comes from the stress test, which older results do not have
+            if let (true, Some(list)) = (k == "tests", v.as_array_mut()) {
+                list.retain(|t| t != "stress");
+            }
+            Some(v)
+        };
+        match (read(old), read(new)) {
             (None, None) => out.push(format!(
                 "{what} is not recorded in the old result and the new result"
             )),

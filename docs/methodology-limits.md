@@ -21,7 +21,7 @@ What audioproof can and cannot claim today, in plain words. A hostile methodolog
 6. Independent validation. Every check so far was made by the authors with their own tools. There is no outside analyser, no Audio Precision, REW, Multitone Analyzer or DeltaWave reading, and no outside reviewer yet.
 7. That anyone gets the same numbers on any machine. A run is deterministic on the same package versions. `audioproof stimuli` compares every test signal of the quick profile with a [published list](options.md#the-published-test-signals); PCM signals must match, the reference modulator's bitstream is reported. A platform that has not been checked is not claimed.
 8. That a difference smaller than a measured repeatability interval is an improvement or a regression. A result has intervals only when it was measured with `--repeat` ([options](options.md#repeatability-intervals)); `compare` then says which figures differ, not which converter is better.
-9. Anything about idle tones, limit cycles, modulator stability, polarity, filter type or ultrasonic safety. These are measured or listed, and not concluded.
+9. Anything about idle tones, limit cycles, modulator stability (except the [faults of the stress test](options.md#the-stress-test)), polarity, filter type or ultrasonic safety. These are measured or listed, and not concluded.
 10. Anything about hardware DACs, native DSD playback or music. The signals are synthetic; the null test reads one recording and says how far apart two decoders are on it, not which is right.
 
 ## What is not covered by the figures
@@ -70,6 +70,18 @@ What follows from it:
 
 - For dsd2pcm 0.2.0, first filter, the stored DR(A) is 0.1 dB above the highest of the 24 values. Its THD and SINAD lie inside.
 - For the converter of sacdfs 0.9.0, measured on 2026-12-24 with 12 test signals in five settings, the stored SINAD is 0.06 to 0.17 dB above the median. Two of the five values lie inside the range of the 12, three are 0.02 to 0.04 dB above it. Both stored image levels lie inside, 0.6 and 2.4 dB below the median.
+
+## Noise during a loud signal
+
+The [stress test](options.md#the-stress-test) reads the noise while a signal plays at full scale, without a reference. Its signals repeat every 50 ms, so all their energy lies at multiples of 20 Hz. What the output has between these lines, 20 Hz to 20 kHz, does not come from the signal: it is noise. This has limits:
+
+- **Limiting is not seen as noise.** A limiter that does the same in every repeat adds distortion that repeats too, and that falls on the lines. It shows in `level_change_db` only, the level on the lines against the input.
+- **A modulator can fall into step with the signal.** Its noise then repeats as well and falls on the lines. A very low noise figure during a loud signal can mean that, and is no sign of quality.
+- **What changes slowly looks like noise.** A gain that still moves puts energy beside the lines.
+- **The noise at the lines is not read.** It is taken to be like the noise beside them.
+- **Recovery is followed for one second,** from 20 ms after the end of the loud signal, because the filters ring there. A converter that needs longer reads "does not come back".
+- **The delay of the converter is measured at one PCM rate.** If it differs at another, the recovery time there is wrong by the difference.
+- **Class C gets its loud signals from a simple modulator** that survives them. It repeats the same bits every 50 ms, so its own noise falls on the lines. The level is compared with what these bits hold.
 
 ## Null test passbands
 

@@ -38,6 +38,7 @@ pub mod rng;
 pub mod signals;
 pub mod stereo;
 pub mod stimuli;
+pub mod stress;
 pub mod verify;
 pub mod wav;
 
