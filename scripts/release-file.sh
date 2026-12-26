@@ -30,6 +30,7 @@ esac
 
 cargo build --release --locked -p audioproof
 program=${CARGO_TARGET_DIR:-target}/release/audioproof$exe
+[ -f "$program" ] || { echo "error: there is no $program" >&2; exit 1; }
 if grep -aqF -e "$registry" "$program"; then
   echo "error: $registry is still in the program" >&2; exit 1
 fi

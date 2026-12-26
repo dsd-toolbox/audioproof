@@ -6,7 +6,7 @@
 scripts/release-file.sh writes one beside every archive. It names the crates that `cargo tree` names for the system it runs on (the
 ones in the program and the ones that only help to compile it), each with its version, licence, and the SHA-256 of its package from
 Cargo.lock; which crate needs which; and the compiler and, on Red Hat systems, the packages the linker takes files from.
-It has no time and no random number in it, so the same build gives the same text.
+It has no time and no random number in it (its serial number is made from its content), so the same build gives the same text.
 """
 
 import hashlib
@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 
 PROGRAM = "audioproof"
@@ -91,6 +92,8 @@ def main():
         "components": [component(p, "library", sums.get((p["name"], p["version"]))) for p in rest],
         "dependencies": [{"ref": ref, "dependsOn": needs[ref]} for ref in sorted(needs)],
     }
+    # optional in CycloneDX, but actions/attest takes no file without it
+    bom["serialNumber"] = f"urn:uuid:{uuid.uuid5(uuid.NAMESPACE_URL, json.dumps(bom, sort_keys=True))}"
     sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     print(json.dumps(bom, indent=1))
 

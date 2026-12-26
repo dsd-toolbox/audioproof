@@ -92,6 +92,9 @@ jobs:
         with:
           name: x86_64-unknown-linux-gnu
           path: dist
+      - name: The bill of materials has the fields that actions/attest asks for
+        # the job `release` attests it, and a dry run does not get there
+        run: jq -e '.bomFormat == "CycloneDX" and .serialNumber and .specVersion' dist/*.cdx.json
       - name: Unpack the release file
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
