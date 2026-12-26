@@ -31,6 +31,7 @@ What audioproof can and cannot claim today, in plain words. A hostile methodolog
 - **Ultrasonic content** is not scored by SINAD, which integrates 20 Hz to 20 kHz with a brick wall. A decoder that passes all the shaped noise reads well in band.
 - **Repeatability.** Without `--repeat` every figure is one deterministic run: one dither seed, tone phase and record. With it, the interval covers these and the sub-sample offset, and nothing else ([accuracy](accuracy.md#intervals-in-a-result)). How far the signal alone moves a figure is [below](#the-chance-part-of-a-single-run).
 - **Ringing, group delay and filter corners of a class A device** are read from single bits that are turned round in a DSD stream ([how](accuracy.md#the-filter-of-a-dsd-decoder)). That finds what a linear converter does at a low level. A limiter, or a filter that changes with the music, is not seen. When the output is too noisy to read -60 dB, there is no figure and no plot, and `impulse` says why.
+- **The second channel.** One channel is measured unless you ask for two. Without [`--channels 2`](options.md#two-channels) only the crosstalk test looks at both: order, gain, delay, polarity and length.
 - **Near the tone.** Energy within 13.5 Hz of the tone is not counted (the notch), which hides skirt noise close to the carrier.
 
 ## What the figures refer to

@@ -110,7 +110,7 @@ These apply to every FFT-based result unless a row says otherwise.
 | Analysis format | 64-bit float internally. In-band analysis runs at 352.8 kHz for every DSD rate (class B decodes to 352.8 kHz; class A uses the DUT's own output rate), so coherent bins are the same for all rates (1 kHz is bin 743 of 2^18 at 352.8 kHz) |
 | Ultrasonic analysis | The reference decoder runs again at 705.6 kHz (DSD64 and DSD128) or 1411.2 kHz (DSD256 and up), which reaches 192 kHz and beyond; an output rate of 352.8 kHz only reaches 176.4 kHz |
 | DUT input (class B) | 32-bit integer WAV at 88.2 kHz by default, because 24-bit TPDF dither (about -146.7 dBFS over 20 kHz) would mask the floors of DSD128 and DSD256; the J-Test stays 24-bit at 44.1 kHz. A PCM reference line (the same signal at 24-bit and 88.2 kHz, equal bin width) is drawn in noise plots |
-| Test files | Mono files, one channel per file, so channels stay independent; test 14 (crosstalk) uses a stereo pair |
+| Test files | Mono files, one channel per file, so channels stay independent; test 14 (crosstalk) uses a stereo pair, and `--channels 2` feeds stereo in every test |
 | Test tones | Coherent: an integer number of cycles in the FFT length, so no window leakage for the stimulus |
 | Window | 7-term Blackman-Harris (main lobe 7 bins each side, sidelobes below -180 dB) for spectra; rectangular only for the multitone, where every tone is on a bin |
 | FFT length | 2^18 points (262144) at 352.8 kHz for tone spectra; the same bin width (1.3458 Hz) at every other output rate. Noise: 2^20 points when the record is long enough (full profile), otherwise 2^18; J-Test 2^18; ultrasonic noise 2^18 at 705.6 kHz or 1411.2 kHz; stated per test |
@@ -118,7 +118,7 @@ These apply to every FFT-based result unless a row says otherwise.
 | Measurement bandwidth | 20 Hz to 20 kHz (the AES17 band edge), with 22.05 kHz and 40 kHz variants for wide-band noise |
 | Weighting | Unweighted and A-weighted (IEC 61672 curve) both reported where the metric is a noise figure |
 | Spectrum plots | dBFS. No smoothing is applied to metrics. To keep SVG files small, a plot may reduce the raw bins to about 2000 points: power-averaged in 1/48-octave buckets for noise plots, peak-held for tone spectra |
-| Channels | Mono. Every test feeds and analyses one channel, except crosstalk and channel match, which use a stereo pair. A device's second channel is not measured separately; use the stereo tests to see a difference between channels |
+| Channels | Mono. Every test feeds and analyses one channel, except crosstalk and channel match, which use a stereo pair. [`--channels 2`](options.md#two-channels) measures the second channel as well |
 | Settling | A record is analysed over its last N points (N is the FFT length, about 0.74 s at 352.8 kHz); whatever comes earlier is settling and is not analysed. Noise and J-Test also drop the first 0.5 s. There are no ramps: every stimulus starts at once. The padding of the last block of a DSF or DFF file is the DSD idle pattern, not zeros, so a decoder that converts whole blocks sees no burst at the end |
 | Duration | By profile. Quick: 1.5 s per level or frequency step, 2 s for the IMD and 15 kHz tones, 6 s noise, 12 s J-Test, 5 s stability holds. Full: 2.5 s per step, 4 s for the IMD and 15 kHz tones, 15 s noise, 24 s J-Test, 60 s stability holds. Each record holds at least one analysis window after settling. A full run takes minutes |
 
@@ -238,6 +238,7 @@ Each entry gives the signal, the analysis, the metric, the plot and why it is me
 
 - **Signal:** stereo; a coherent 1 kHz sine at 0 dB SACD on one channel and silence on the other, repeated at 100 Hz, 1 kHz, 10 kHz and 20 kHz, and with the channels swapped.
 - **Analysis:** FFT 2^18; the level at the tone frequency in the silent channel relative to the driven channel.
+- **Check first:** one short stereo record shows whether the channels are in order and have the same gain, delay, polarity and end ([limits](options.md#two-channels)). A fault fails the test.
 - **Metric:** crosstalk (dB) per frequency and direction; channel gain difference (dB) at 1 kHz; channel phase difference (degrees) at 1 kHz and 20 kHz.
 - **Plot:** crosstalk against frequency, left to right and right to left, y -160 to -60 dB; a table for the matching figures.
 - **Why:** it gives the sense of stereo separation and shows channel imbalance.
@@ -299,7 +300,7 @@ Some tests have a full method (the target) and a reduced method that version 0.1
 | 9 THD+N vs level, 13 Linearity | 3 dB steps, 10 s per step, all DSD rates | 3 dB steps from -6 dBFS to -126 dBFS, 2.5 s per step (full profile; 6 dB and 1.5 s in the quick profile), one record, DSD64; the peak level is a separate record |
 | 10 IMD sweep | CCIF pairs at 1 kHz spacing from 10 to 19.5 kHz, SMPTE from -60 to 0 dB SACD | six CCIF pairs and five SMPTE levels, as listed |
 | Durations | 10 s per tone, 60 s stability holds | 1.5 to 4 s per tone, 5 to 60 s holds (profile table above) |
-| Channels | both channels, worst reported | one channel; the stereo pair only in test 14 |
+| Channels | both channels, worst reported | one channel, and the stereo pair in test 14; both channels, less good one reported, with `--channels 2` |
 | Settling and ramps | first 0.5 s and last 0.1 s discarded, raised-cosine ramps | the last FFT-length window of each record; no ramps (the table row above) |
 | 11 Multitone | 3 s silence and a 2 s ramp; a second multitone at the peak level for class B | 1 s silence, whole periods, no ramp; 0 dB SACD only |
 | 7 Dynamic range, 16 Gain | the measured tone level; the output rms | the level of a 1 kHz tone at 0 dB SACD, measured in a record of its own; the tone's lobe power. Until 0.2.0 the nominal level was used, and a gain error shifted DR by the same amount |

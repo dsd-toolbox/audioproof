@@ -635,13 +635,16 @@ pub(crate) fn rows_table(rows: &[Value]) -> String {
         "Figure (dB)", SIDES[0], SIDES[1], "difference"
     )];
     for r in rows {
+        // a difference that prints as 0.00 names no channel
+        let d = r["difference_db"].as_f64();
+        let shown = d.is_none_or(|d| d.abs() >= 0.005);
         lines.push(format!(
             "{:<38}  {:>9}  {:>9}  {:>10}  {}",
             r["label"].as_str().unwrap_or(""),
             num(&r["left"], false),
             num(&r["right"], false),
             num(&r["difference_db"], true),
-            r["worse"].as_str().unwrap_or("-")
+            r["worse"].as_str().filter(|_| shown).unwrap_or("-")
         ));
     }
     lines.join("\n")
