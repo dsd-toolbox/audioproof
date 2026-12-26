@@ -41,7 +41,7 @@ The last three columns are the reading minus the known answer, in dB. THD+N is a
 | offset 0.001 under a tone | offset | -60.000 | -0.000 | +0.000 | +0.000 |
 
 - **Noise has a part of chance.** The known answer is that of endless noise. The power of 5.9 s of it varies by 0.013 dB (one standard deviation).
-- **SoX and ffmpeg share a small error in a noise band.** Their filters are not infinitely steep, and that takes up to 0.01 dB from the band of 20 to 40 kHz.
+- **SoX reads the band of 20 to 40 kHz slightly low.** Its filters need 150 Hz at each end of the band. By calculation that takes about 0.01 dB of white noise.
 - **audioproof differs from the other two by up to 0.03 dB in noise.** Its window counts some parts of the stretch more than others. SoX and ffmpeg count every sample the same.
 
 ## The built-in chain

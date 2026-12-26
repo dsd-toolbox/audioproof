@@ -434,7 +434,10 @@ fn compare(sox_program: &str, ffmpeg_program: &str, folder: &Path) -> Res<bool> 
     let mut too_far = vec![];
     println!("| File | Reading | Known answer, dB | audioproof | SoX | ffmpeg |");
     println!("|---|---|---:|---:|---:|---:|");
-    for (c, all) in known.iter().zip(read_all(&known, sox_program, ffmpeg_program)?) {
+    for (c, all) in known
+        .iter()
+        .zip(read_all(&known, sox_program, ffmpeg_program)?)
+    {
         for (&(what, want), readings) in c.readings.iter().zip(all) {
             let want = want.ok_or("a file without an answer")?;
             if !row(&[c.name, what.name()], want, &readings, c.limit) {
@@ -444,7 +447,10 @@ fn compare(sox_program: &str, ffmpeg_program: &str, folder: &Path) -> Res<bool> 
     }
     println!("\n| File | Reading | audioproof, dB | SoX | ffmpeg |");
     println!("|---|---|---:|---:|---:|");
-    for (c, all) in chain.iter().zip(read_all(&chain, sox_program, ffmpeg_program)?) {
+    for (c, all) in chain
+        .iter()
+        .zip(read_all(&chain, sox_program, ffmpeg_program)?)
+    {
         for (&(what, _), [ours, theirs @ ..]) in c.readings.iter().zip(all) {
             if !row(&[c.name, what.name()], ours, &theirs, c.limit) {
                 too_far.push(format!("{}, {}", c.name, what.name()));
