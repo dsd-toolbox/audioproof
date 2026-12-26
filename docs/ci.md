@@ -17,6 +17,7 @@ Which check runs where, and what it proves.
 | `docs` on GitHub | GitHub pull request, after a merge, weekly | page layout, links, facts and the markers of the command blocks; weekly also external links and the marked commands themselves |
 | `release` on GitHub | release tag, by hand | every test on Linux x86-64, Linux on ARM and Windows, and the [release files](release.md#the-files) and the container image |
 | `macOS` on GitHub | nightly | every test on macOS |
+| `macOS retry` on GitHub | every two hours | starts the newest `macOS` run again if GitHub had no Mac for it, up to 10 attempts; a run whose tests failed is not repeated |
 | CodeQL | GitHub pull request, tag, nightly | security analysis |
 
 The tests of peak memory and of the number of threads read `/proc`, so they run on Linux only.
