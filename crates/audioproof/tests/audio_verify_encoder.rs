@@ -57,8 +57,13 @@ fn read_wav(b: &[u8], fault: &str) -> Option<Wav> {
         tag => (tag, width),
     };
     let known = tag == 1 || (fault == "takes-anything" && tag == 3);
-    let known = known && [8, 16, 24, 32].contains(&width) && [8, 12, 16, 20, 24, 32].contains(&bits);
-    let most = if fault == "takes-anything" { 1 << 20 } else { (1 << 20) - 1 };
+    let known =
+        known && [8, 16, 24, 32].contains(&width) && [8, 12, 16, 20, 24, 32].contains(&bits);
+    let most = if fault == "takes-anything" {
+        1 << 20
+    } else {
+        (1 << 20) - 1
+    };
     if !known || bits > width || !(1..=8).contains(&channels) || !(1..=most).contains(&rate) {
         return None;
     }
@@ -166,7 +171,9 @@ fn encode(wav: &[u8], fault: &str) -> Option<Vec<u8>> {
         for c in &w.data {
             // the header of a subframe with plain samples, then the samples
             let mask = (1u64 << w.bits) - 1;
-            let plain = c[start..start + block].iter().map(|v| (*v as u64 & mask, w.bits));
+            let plain = c[start..start + block]
+                .iter()
+                .map(|v| (*v as u64 & mask, w.bits));
             for (v, bits) in std::iter::once((0x02, 8)).chain(plain) {
                 waiting = waiting << bits | v;
                 have += bits;
@@ -319,7 +326,9 @@ fn a_right_encoder_passes() {
     assert_eq!(count("with_seek_points"), files - 3 - 6);
     assert_eq!(count("with_tags"), 3);
     // the encoder leaves rates above 65535 Hz to the file header
-    let rules = r["streamable_subset"]["rules_not_kept"].as_object().unwrap();
+    let rules = r["streamable_subset"]["rules_not_kept"]
+        .as_object()
+        .unwrap();
     let names: Vec<&String> = rules.keys().collect();
     assert_eq!(names, ["a frame does not state the sample rate"]);
     let text = verify_encoder::table(&r);
@@ -365,7 +374,11 @@ fn a_wrong_or_missing_md5_is_found() {
 #[test]
 fn swapped_channels_are_found() {
     let cases = fails("swapped-channels", "samples");
-    for name in ["stereo-16bit-tones", "stereo-32bit-opposite-extremes", "7-channels-24bit"] {
+    for name in [
+        "stereo-16bit-tones",
+        "stereo-32bit-opposite-extremes",
+        "7-channels-24bit",
+    ] {
         assert!(cases.contains(name), "{name}");
     }
     // nothing to see where there is one channel, or two equal ones
@@ -433,12 +446,23 @@ fn a_crash_a_hang_and_a_missing_file_are_found() {
 #[test]
 fn refusing_is_counted_and_allowed_but_not_for_everything() {
     let r = check("refuses-32-bits");
-    assert_eq!((&r["result"], &r["failed"]), (&"pass".into(), &0.into()), "{r}");
+    assert_eq!(
+        (&r["result"], &r["failed"]),
+        (&"pass".into(), &0.into()),
+        "{r}"
+    );
     assert_eq!(r["refused"], 15);
     let text = verify_encoder::table(&r);
-    assert!(text.contains("Refused, which is allowed: mono-32bit-tone,"), "{text}");
+    assert!(
+        text.contains("Refused, which is allowed: mono-32bit-tone,"),
+        "{text}"
+    );
     let r = check("refuses-everything");
-    assert_eq!((&r["result"], &r["files_right"]), (&"fail".into(), &0.into()), "{r}");
+    assert_eq!(
+        (&r["result"], &r["files_right"]),
+        (&"fail".into(), &0.into()),
+        "{r}"
+    );
 }
 
 #[test]
@@ -459,7 +483,11 @@ fn the_files_of_a_folder_are_checked_too() {
     // a file that is no WAV file is a fault of the folder: nothing is judged
     std::fs::write(folder.join("two.wav"), b"no sound").unwrap();
     let e = verify_encoder::run(&opts, &NoControl).unwrap_err();
-    assert!(e.to_string().contains("two.wav: the file is not a WAV file"), "{e}");
+    assert!(
+        e.to_string()
+            .contains("two.wav: the file is not a WAV file"),
+        "{e}"
+    );
 }
 
 #[test]
@@ -480,7 +508,10 @@ fn the_command_line_ends_with_the_status_of_the_check() {
     assert_eq!(code, Some(0), "{text}");
     let (code, text) = run(&command("cut-tag"), &[]);
     assert_eq!(code, Some(1), "{text}");
-    assert!(text.contains("FAIL tags: tags-before-the-audio: TITLE is"), "{text}");
+    assert!(
+        text.contains("FAIL tags: tags-before-the-audio: TITLE is"),
+        "{text}"
+    );
     assert_eq!(run("encoder {input}", &[]).0, Some(2));
     assert_eq!(run("/nonexistent/encoder {input} {output}", &[]).0, Some(2));
     // a second reader that was asked for has to be the official program
@@ -509,9 +540,13 @@ fn the_second_reader_has_a_say() {
     let good = format!("'{ME}' flac-decode \"$6\" \"$5\"");
     let r = check("reads", "flac 1.4.0", &good).unwrap();
     assert_eq!(r["failed"], 6, "{r}");
-    assert!(failed(&r).0.iter().all(|c| c.ends_with("zero-samples")), "{r}");
+    assert!(
+        failed(&r).0.iter().all(|c| c.ends_with("zero-samples")),
+        "{r}"
+    );
     // one wrong byte at the end of what it reads
-    let wrong = format!("{good} && printf '\\125' | dd of=\"$5\" bs=1 seek=44 conv=notrunc 2>/dev/null");
+    let wrong =
+        format!("{good} && printf '\\125' | dd of=\"$5\" bs=1 seek=44 conv=notrunc 2>/dev/null");
     let r = check("reads-wrongly", "flac 1.4.0", &wrong).unwrap();
     assert!(r["failed"].as_u64().unwrap() > 90, "{r}");
     for (version, what) in [("flac 1.3.4", "too old"), ("cat 9.1", "not the official")] {

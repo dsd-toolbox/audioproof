@@ -379,7 +379,11 @@ pub(crate) fn parse_wav(b: &[u8]) -> Result<WavInts> {
             });
         }
     }
-    let valid = if (1..=bits).contains(&valid) { valid } else { bits };
+    let valid = if (1..=bits).contains(&valid) {
+        valid
+    } else {
+        bits
+    };
     Ok(WavInts {
         rate,
         width: bits as u32,
@@ -557,7 +561,10 @@ pub(crate) fn files_of(folder: &Path, ending: &str) -> Result<Vec<(String, PathB
         .collect::<std::io::Result<Vec<_>>>()?
         .into_iter()
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ending)))
+        .filter(|p| {
+            p.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case(ending))
+        })
         .collect();
     found.sort();
     if found.is_empty() {

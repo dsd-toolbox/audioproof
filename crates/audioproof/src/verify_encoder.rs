@@ -27,10 +27,8 @@ use std::time::Duration;
 /// Runs of each program for one time; the shortest counts.
 const TIMED_RUNS: usize = 3;
 /// The tags in the test files: the name in a WAV file, the name in FLAC, and the text.
-const TAGS: [(&str, &str, &str); 2] = [
-    ("INAM", "TITLE", "Test tone"),
-    ("IART", "ARTIST", "Nobody"),
-];
+const TAGS: [(&str, &str, &str); 2] =
+    [("INAM", "TITLE", "Test tone"), ("IART", "ARTIST", "Nobody")];
 
 // ------------------------------------------------------------------------------------------------ the input
 
@@ -74,21 +72,13 @@ fn wav_file(rate: u32, bits: u32, data: &[Vec<i64>], form: Form) -> Vec<u8> {
     b.extend((width as u16 * 8).to_le_bytes());
     if long {
         // the speakers that FLAC gives to this number of channels
-        let mask = match ch {
-            1 => 0x4u32,
-            2 => 0x3,
-            3 => 0x7,
-            4 => 0x33,
-            5 => 0x37,
-            6 => 0x3F,
-            7 => 0x70F,
-            8 => 0x63F,
-            _ => 0,
-        };
+        let mask = flac::MASKS.get(ch - 1).map_or(0, |m| m[0]);
         b.extend(22u16.to_le_bytes());
         b.extend((bits as u16).to_le_bytes());
         b.extend(mask.to_le_bytes());
-        b.extend([1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71]);
+        b.extend([
+            1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71,
+        ]);
     }
     b.extend(form.before);
     b.extend(b"data");
@@ -146,7 +136,9 @@ pub fn inputs() -> Vec<Input> {
         let mut rng = Pcg64::seed(bits as u64);
         let mut random = |n: usize| -> Vec<i64> {
             let range = (1i64 << bits) as f64;
-            (0..n).map(|_| (rng.random() * range) as i64 + low).collect()
+            (0..n)
+                .map(|_| (rng.random() * range) as i64 + low)
+                .collect()
         };
         let noise = random(N);
         let tone = signal(N, bits, bits as u64);
@@ -163,7 +155,10 @@ pub fn inputs() -> Vec<Input> {
             ("alternating-extremes", square.clone()),
             (
                 "random-extremes",
-                noise.iter().map(|v| if *v < 0 { low } else { top }).collect(),
+                noise
+                    .iter()
+                    .map(|v| if *v < 0 { low } else { top })
+                    .collect(),
             ),
             ("noise", noise.clone()),
             (
@@ -225,9 +220,24 @@ pub fn inputs() -> Vec<Input> {
     let two = tones(2, N, 16);
     for (name, bits, x, f) in [
         ("long-header", 16, &two[..], form(true, &[], &[])),
-        ("tags-before-the-audio", 16, &two[..], form(false, &info, &[])),
-        ("tags-behind-the-audio", 16, &two[..], form(false, &[], &info)),
-        ("odd-chunk-before-the-audio", 16, &two[..], form(false, &note, &[])),
+        (
+            "tags-before-the-audio",
+            16,
+            &two[..],
+            form(false, &info, &[]),
+        ),
+        (
+            "tags-behind-the-audio",
+            16,
+            &two[..],
+            form(false, &[], &info),
+        ),
+        (
+            "odd-chunk-before-the-audio",
+            16,
+            &two[..],
+            form(false, &note, &[]),
+        ),
     ] {
         add(name.into(), wav_file(44_100, bits, x, f), None);
     }
@@ -258,9 +268,18 @@ fn to_damage() -> Vec<(&'static str, Vec<u8>)> {
         ..Form::default()
     };
     vec![
-        ("stereo-16bit", wav_file(44_100, 16, &x(2, 16), Form::default())),
-        ("mono-24bit", wav_file(96_000, 24, &x(1, 24), Form::default())),
-        ("6-channels-20bit", wav_file(48_000, 20, &x(6, 20), Form::default())),
+        (
+            "stereo-16bit",
+            wav_file(44_100, 16, &x(2, 16), Form::default()),
+        ),
+        (
+            "mono-24bit",
+            wav_file(96_000, 24, &x(1, 24), Form::default()),
+        ),
+        (
+            "6-channels-20bit",
+            wav_file(48_000, 20, &x(6, 20), Form::default()),
+        ),
         ("tags-8bit", wav_file(8000, 8, &x(1, 8), tagged)),
     ]
 }
@@ -381,8 +400,8 @@ impl Check<'_> {
             let (input, output) = (format!("{name}.wav"), format!("{name}.flac"));
             std::fs::write(self.opts.out.join(&input), wav)?;
             let written = self.path("out.flac");
-            let written = written.is_file()
-                && std::fs::copy(written, self.opts.out.join(&output)).is_ok();
+            let written =
+                written.is_file() && std::fs::copy(written, self.opts.out.join(&output)).is_ok();
             self.failures.push(json!({
                 "case": case, "kind": kind, "detail": detail,
                 "input": input, "output": written.then_some(output),
@@ -516,12 +535,18 @@ fn compare(want: &WavInts, s: &Stream) -> Vec<(&'static str, String)> {
     let (a, mut faults) = (&s.audio, vec![]);
     faults.extend(sample_fault(want, &a.data, a.bits).map(|t| ("samples", t)));
     if a.rate != want.rate {
-        let t = format!("the header states {} Hz, the input has {}", a.rate, want.rate);
+        let t = format!(
+            "the header states {} Hz, the input has {}",
+            a.rate, want.rate
+        );
         faults.push(("header", t));
     }
     // 12 bits in two bytes may be kept as 12 or as 16 bits: the samples are the same
     if a.bits != want.bits && a.bits != want.width {
-        let t = format!("the header states {} bits, the input has {}", a.bits, want.bits);
+        let t = format!(
+            "the header states {} bits, the input has {}",
+            a.bits, want.bits
+        );
         faults.push(("header", t));
     }
     faults.extend(s.faults.iter().cloned());
@@ -538,7 +563,10 @@ fn tag_faults(wav: &[u8], tags: &[String]) -> Vec<(&'static str, String)> {
     for (name, value) in tags.iter().filter_map(|t| t.split_once('=')) {
         for (_, known, text) in TAGS {
             if name.eq_ignore_ascii_case(known) && value != text {
-                faults.push(("tags", format!("{known} is {value:?}, the input has {text:?}")));
+                faults.push((
+                    "tags",
+                    format!("{known} is {value:?}, the input has {text:?}"),
+                ));
             }
         }
     }
@@ -549,7 +577,10 @@ fn tag_faults(wav: &[u8], tags: &[String]) -> Vec<(&'static str, String)> {
 pub fn run(opts: &EncoderOptions, ctl: &dyn Control) -> Result<Value> {
     let words = command_words(&opts.command)?;
     // a program that was asked for has to be there; the usual one is used when there is one
-    let (official, no_official) = match (&opts.flac, Official::find(opts.flac.as_deref().unwrap_or("flac"))) {
+    let (official, no_official) = match (
+        &opts.flac,
+        Official::find(opts.flac.as_deref().unwrap_or("flac")),
+    ) {
         (_, Ok(o)) => (Some(o), None),
         (Some(_), Err(e)) => return Err(e),
         (None, Err(e)) => (None, Some(e.to_string())),
@@ -672,7 +703,10 @@ pub fn table(r: &Value) -> String {
         ),
     });
     let subset = &r["streamable_subset"];
-    line(format!("Streamable subset: {} files keep it", subset["kept"]));
+    line(format!(
+        "Streamable subset: {} files keep it",
+        subset["kept"]
+    ));
     for (rule, n) in subset["rules_not_kept"].as_object().into_iter().flatten() {
         line(format!("  not in {n}: {rule}"));
     }
@@ -688,7 +722,10 @@ pub fn table(r: &Value) -> String {
             let time = number(&format!("{who}_seconds"));
             format!("  {name}: {share:.2} % of the size, {time:.3} s")
         };
-        line(format!("Size and time on {} files of the folder:", c["files"]));
+        line(format!(
+            "Size and time on {} files of the folder:",
+            c["files"]
+        ));
         line(row("command", "the command".into()));
         let official = format!("{} -{}", text(&r["second_reader"]), c["official_level"]);
         line(row("official", official));
@@ -761,7 +798,10 @@ mod tests {
         assert_eq!((want.width, want.bits), (16, 12));
         assert_eq!(sample_fault(&want, &[vec![1, -2, 3]], 12), None);
         assert_eq!(sample_fault(&want, &[vec![16, -32, 48]], 16), None);
-        assert_eq!(sample_fault(&want, &[vec![16 << 8, -32 << 8, 48 << 8]], 24), None);
+        assert_eq!(
+            sample_fault(&want, &[vec![16 << 8, -32 << 8, 48 << 8]], 24),
+            None
+        );
         assert!(sample_fault(&want, &[vec![1, -2, 3]], 16).is_some());
         assert!(sample_fault(&want, &[vec![1, -2]], 12).is_some());
     }

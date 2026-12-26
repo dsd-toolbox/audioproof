@@ -29,6 +29,19 @@ const RATES: [u32; 11] = [
     88_200, 176_400, 192_000, 8_000, 16_000, 22_050, 24_000, 32_000, 44_100, 48_000, 96_000,
 ];
 
+/// The speakers of 1 to 8 channels in the order RFC 9639 gives them (section 9.1.3), as the channel masks of a WAV file. The
+/// surround channels of 5 and 6 may be at the back or at the side.
+pub(crate) const MASKS: [&[u32]; 8] = [
+    &[0x4],
+    &[0x3],
+    &[0x7],
+    &[0x33],
+    &[0x37, 0x607],
+    &[0x3F, 0x60F],
+    &[0x70F],
+    &[0x63F],
+];
+
 pub(crate) fn crc8(b: &[u8]) -> u8 {
     b.iter().fold(0, |c, x| {
         (0..8).fold(c ^ x, |c: u8, _| {
@@ -538,11 +551,17 @@ pub fn inspect_limited(b: &[u8], max_samples: usize) -> Result<Stream> {
                 Some(t) => tags.extend(t),
                 None => faults.push(("tags", "the tags cannot be read".into())),
             },
-            127 => faults.push(("header", "a metadata block of the forbidden type 127".into())),
+            127 => faults.push((
+                "header",
+                "a metadata block of the forbidden type 127".into(),
+            )),
             _ => {}
         }
     }
-    for (kind, name, what) in [(3, "seek-points", "seek table"), (4, "tags", "block of tags")] {
+    for (kind, name, what) in [
+        (3, "seek-points", "seek table"),
+        (4, "tags", "block of tags"),
+    ] {
         if p.blocks.iter().filter(|x| x.0 == kind).count() > 1 {
             faults.push((name, format!("more than one {what}")));
         }
@@ -585,12 +604,16 @@ fn info_faults(p: &Parsed) -> Vec<(&'static str, String)> {
     // the last block may be shorter than the smallest
     let whole = &p.frames[..p.frames.len().saturating_sub(1)];
     if p.frames.iter().any(|f| f.block > max) || whole.iter().any(|f| f.block < min) {
-        header(format!("a block is outside the stated {min} to {max} samples"));
+        header(format!(
+            "a block is outside the stated {min} to {max} samples"
+        ));
     }
     let (min, max) = (i.min_frame, i.max_frame);
     let outside = |f: &Frame| (min != 0 && f.len < min) || (max != 0 && f.len > max);
     if p.frames.iter().any(outside) {
-        header(format!("a frame is outside the stated {min} to {max} bytes"));
+        header(format!(
+            "a frame is outside the stated {min} to {max} bytes"
+        ));
     }
     out
 }
@@ -602,13 +625,22 @@ fn frame_fault(p: &Parsed) -> Option<String> {
         let number = if f.variable { f.start } else { k as u64 };
         let last = k + 1 == p.frames.len();
         if f.variable != first.variable {
-            Some(format!("frame {k} changes between fixed and variable block size"))
+            Some(format!(
+                "frame {k} changes between fixed and variable block size"
+            ))
         } else if f.number != number {
-            Some(format!("frame {k} has the number {}, not {number}", f.number))
+            Some(format!(
+                "frame {k} has the number {}, not {number}",
+                f.number
+            ))
         } else if f.rate.is_some_and(|r| r != p.audio.rate) {
-            Some(format!("frame {k} states another sample rate than the header"))
+            Some(format!(
+                "frame {k} states another sample rate than the header"
+            ))
         } else if !f.variable && (f.block > first.block || (f.block < first.block && !last)) {
-            Some(format!("frame {k} has another length, but the block size is fixed"))
+            Some(format!(
+                "frame {k} has another length, but the block size is fixed"
+            ))
         } else if f.used.wide_residual {
             Some(format!("frame {k} holds a residual of more than 32 bits"))
         } else {
@@ -678,14 +710,28 @@ fn read_tags(mut b: &[u8]) -> Option<Vec<String>> {
 fn outside_subset(p: &Parsed, tags: &[String]) -> Vec<&'static str> {
     let any = |f: &dyn Fn(&Frame) -> bool| p.frames.iter().any(f);
     let low = p.audio.rate <= 48_000;
-    let mask = tags.iter().any(|t| {
-        t.split_once('=')
-            .is_some_and(|x| x.0.eq_ignore_ascii_case("WAVEFORMATEXTENSIBLE_CHANNEL_MASK"))
+    // a mask that names the usual order is not needed, and does no harm
+    let usual = MASKS[p.audio.data.len() - 1];
+    let mask = tags.iter().any(|t| match t.split_once('=') {
+        Some((name, v)) if name.eq_ignore_ascii_case("WAVEFORMATEXTENSIBLE_CHANNEL_MASK") => {
+            let hex = v.trim_start_matches("0x").trim_start_matches("0X");
+            !u32::from_str_radix(hex, 16).is_ok_and(|m| usual.contains(&m))
+        }
+        _ => false,
     });
     [
-        (any(&|f| f.rate.is_none()), "a frame does not state the sample rate"),
-        (any(&|f| !f.states_bits), "a frame does not state the sample size"),
-        (any(&|f| f.block > 16_384), "a block has more than 16384 samples"),
+        (
+            any(&|f| f.rate.is_none()),
+            "a frame does not state the sample rate",
+        ),
+        (
+            any(&|f| !f.states_bits),
+            "a frame does not state the sample size",
+        ),
+        (
+            any(&|f| f.block > 16_384),
+            "a block has more than 16384 samples",
+        ),
         (
             low && any(&|f| f.block > 4608),
             "a block has more than 4608 samples, at 48 kHz or less",
@@ -694,10 +740,186 @@ fn outside_subset(p: &Parsed, tags: &[String]) -> Vec<&'static str> {
             low && any(&|f| f.used.order > 12),
             "a predictor has an order above 12, at 48 kHz or less",
         ),
-        (any(&|f| f.used.partition > 8), "a Rice partition order is above 8"),
+        (
+            any(&|f| f.used.partition > 8),
+            "a Rice partition order is above 8",
+        ),
         (mask, "a tag gives another order of the channels"),
     ]
     .into_iter()
     .filter_map(|(broken, rule)| broken.then_some(rule))
     .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const STREAMINFO: &[u8] = &[0; 34];
+
+    /// Two frames of 4096 and 100 samples, mono, 16 bits, 44.1 kHz, with nothing wrong.
+    fn stream() -> Parsed<'static> {
+        let frame = |number: u64, block, offset| Frame {
+            start: number * 4096,
+            offset,
+            len: 500,
+            block,
+            variable: false,
+            number,
+            rate: Some(44_100),
+            states_bits: true,
+            used: Used::default(),
+        };
+        let audio = Flac {
+            rate: 44_100,
+            bits: 16,
+            data: vec![vec![1; 4196]],
+        };
+        Parsed {
+            info: Info {
+                min_block: 4096,
+                max_block: 4096,
+                min_frame: 500,
+                max_frame: 500,
+                total: 4196,
+                md5: md5_of(&audio.data, 16),
+            },
+            blocks: vec![(0, STREAMINFO)],
+            frames: vec![frame(0, 4096, 0), frame(1, 100, 500)],
+            audio,
+        }
+    }
+
+    /// The name of the fault a change makes.
+    fn fault(change: impl Fn(&mut Parsed)) -> Option<&'static str> {
+        let mut p = stream();
+        change(&mut p);
+        let frames = frame_fault(&p).map(|_| "frames");
+        info_faults(&p).first().map(|f| f.0).or(frames)
+    }
+
+    #[test]
+    fn an_untrue_header_is_a_fault() {
+        assert_eq!(fault(|_| {}), None);
+        // unknown frame sizes are allowed, an unknown length or MD5 is not what an encoder should leave behind
+        assert_eq!(fault(|p| (p.info.min_frame, p.info.max_frame) = (0, 0)), None);
+        assert_eq!(fault(|p| p.info.total = 0), Some("header"));
+        assert_eq!(fault(|p| p.info.md5 = [0; 16]), Some("md5"));
+        assert_eq!(fault(|p| p.info.md5[3] ^= 1), Some("md5"));
+        assert_eq!(fault(|p| p.info.min_frame = 501), Some("header"));
+        assert_eq!(fault(|p| p.info.max_frame = 499), Some("header"));
+        assert_eq!(fault(|p| p.info.max_block = 4095), Some("header"));
+        assert_eq!(fault(|p| p.info.min_block = 15), Some("header"));
+        assert_eq!(fault(|p| p.blocks.push((0, STREAMINFO))), Some("header"));
+        assert_eq!(fault(|p| p.blocks.insert(0, (1, STREAMINFO))), Some("header"));
+    }
+
+    #[test]
+    fn a_frame_that_does_not_fit_its_place_is_a_fault() {
+        assert_eq!(fault(|p| p.frames[1].number = 2), Some("frames"));
+        assert_eq!(fault(|p| p.frames[1].variable = true), Some("frames"));
+        assert_eq!(fault(|p| p.frames[1].rate = Some(48_000)), Some("frames"));
+        assert_eq!(fault(|p| p.frames[1].rate = None), None);
+        assert_eq!(fault(|p| p.frames[0].used.wide_residual = true), Some("frames"));
+        // with a variable block size the number is that of the first sample
+        let variable = |p: &mut Parsed| p.frames.iter_mut().for_each(|f| f.variable = true);
+        assert_eq!(fault(variable), Some("frames"));
+        assert_eq!(
+            fault(|p| {
+                variable(p);
+                p.frames[1].number = 4096;
+            }),
+            None
+        );
+    }
+
+    #[test]
+    fn each_rule_of_the_streamable_subset_is_seen() {
+        let broken = |change: &dyn Fn(&mut Parsed), tags: &[&str]| {
+            let mut p = stream();
+            change(&mut p);
+            let tags: Vec<String> = tags.iter().map(|t| t.to_string()).collect();
+            outside_subset(&p, &tags).len()
+        };
+        let low = |p: &mut Parsed| p.audio.rate = 48_000;
+        let high = |p: &mut Parsed| p.audio.rate = 96_000;
+        assert_eq!(broken(&low, &["TITLE=x"]), 0);
+        assert_eq!(broken(&|p| p.frames[1].rate = None, &[]), 1);
+        assert_eq!(broken(&|p| p.frames[0].states_bits = false, &[]), 1);
+        for (block, order, partition, at_low, at_high) in [
+            (4608, 12, 8, 0, 0),
+            (4609, 0, 0, 1, 0),
+            (16_384, 0, 0, 1, 0),
+            (16_385, 0, 0, 2, 1),
+            (4096, 13, 0, 1, 0),
+            (4096, 0, 9, 1, 1),
+        ] {
+            let set = |p: &mut Parsed| {
+                p.frames[0].block = block;
+                (p.frames[0].used.order, p.frames[0].used.partition) = (order, partition);
+            };
+            let at = |rate: &dyn Fn(&mut Parsed)| {
+                broken(
+                    &|p| {
+                        set(p);
+                        rate(p);
+                    },
+                    &[],
+                )
+            };
+            assert_eq!((at(&low), at(&high)), (at_low, at_high), "{block} {order}");
+        }
+        // front centre is what one channel is; front left is not
+        let mask = |v| format!("waveformatextensible_channel_mask={v}");
+        assert_eq!(broken(&low, &[&mask("0x0004")]), 0);
+        assert_eq!(broken(&low, &[&mask("0x0001")]), 1);
+        assert_eq!(broken(&low, &[&mask("left")]), 1);
+    }
+
+    #[test]
+    fn seek_points_have_to_fit_a_frame() {
+        let frames = stream().frames;
+        let table = |points: &[(u64, u64, u16)]| {
+            let mut b = vec![];
+            for (sample, offset, block) in points {
+                b.extend(sample.to_be_bytes());
+                b.extend(offset.to_be_bytes());
+                b.extend(block.to_be_bytes());
+            }
+            check_seek_table(&b, &frames).ok()
+        };
+        let (a, b, none) = ((0, 0, 4096), (4096, 500, 100), (u64::MAX, 7, 7));
+        assert_eq!(table(&[]), Some(0));
+        assert_eq!(table(&[a, b, none, none]), Some(2));
+        assert_eq!(table(&[a, none, b]), None);
+        assert_eq!(table(&[b, a]), None);
+        assert_eq!(table(&[a, a]), None);
+        assert_eq!(table(&[(4095, 500, 100)]), None);
+        assert_eq!(table(&[(4096, 499, 100)]), None);
+        assert_eq!(table(&[(4096, 500, 4096)]), None);
+        assert!(check_seek_table(&[0; 17], &frames).is_err());
+    }
+
+    #[test]
+    fn tags_are_read_whole_or_not_at_all() {
+        let block = |fields: &[&[u8]], count: u32| {
+            let mut b = b"\x02\0\0\0me".to_vec();
+            b.extend(count.to_le_bytes());
+            for f in fields {
+                b.extend((f.len() as u32).to_le_bytes());
+                b.extend(*f);
+            }
+            read_tags(&b)
+        };
+        assert_eq!(block(&[], 0), Some(vec![]));
+        let two: [&[u8]; 2] = [b"TITLE=a=b", "ARTIST=\u{e9}".as_bytes()];
+        let want = ["TITLE=a=b", "ARTIST=\u{e9}"].map(String::from);
+        assert_eq!(block(&two, 2), Some(want.to_vec()));
+        assert_eq!(block(&two, 1), None, "bytes are left over");
+        assert_eq!(block(&two, 3), None, "a field is missing");
+        assert_eq!(block(&[b"no sign"], 1), None);
+        assert_eq!(block(&[b"T\xE9=x"], 1), None);
+        assert_eq!(block(&[b"T=\xFF"], 1), None);
+        assert_eq!(read_tags(&[0xFF; 8]), None);
+    }
 }
