@@ -16,7 +16,7 @@ Which check runs where, and what it proves.
 | `docs` | pull request | page layout, links, facts and marked command blocks |
 | `CI` on GitHub | after a merge, nightly | every test on Linux x86-64, Linux on ARM and Windows, and a build with Rust 1.85; on Linux x86-64 the library without the command line and the `audio-verify` action; nightly also the full profile of class A and B against the recorded results, on Linux x86-64 |
 | `docs` on GitHub | GitHub pull request, after a merge, weekly | page layout, links, facts and the markers of the command blocks; weekly also external links and the marked commands themselves |
-| `release` on GitHub | release tag, by hand | every test on Linux x86-64, Linux on ARM and Windows, and the [release files](release.md#the-files) and the container image |
+| `release` on GitHub | release tag, by hand | every test on Linux x86-64, Linux on ARM and Windows, the [release files](release.md#the-files), a second build of the Linux files that has to give [the same bytes](release.md#build-a-release-file-again), and the container image |
 | `macOS` on GitHub | nightly | every test on macOS |
 | `macOS retry` on GitHub | every two hours | starts the newest `macOS` run again if GitHub had no Mac for it, up to 10 attempts; a run whose tests failed is not repeated |
 | CodeQL | GitHub pull request, tag, nightly | security analysis |
