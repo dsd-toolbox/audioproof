@@ -16,6 +16,8 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - A page with the [known answer](docs/known-answers.md) that each figure is tested against, and the allowed error.
 - One more test signal for class A, `channels`, and 14 for class B: `channels` and those of the stress test. `audioproof stimuli --check` with a list of 0.4.0 reports them as not in the list.
 - Library: the module `stress`, `Device::takes_full_scale` and `Device::pcm_to_dsd_float`.
+- A software bill of materials (CycloneDX) for each release file, with an attestation ([the files](docs/release.md#the-files)).
+- The Linux release files can be [built again bit for bit](docs/release.md#build-a-release-file-again). The program no longer has the home folder of its builder in it.
 - Library: the module `stereo`, `pcm_stage::run_channels`, `Device::fed_in_stereo` and `Error::StereoOnly`.
 
 ### Changed

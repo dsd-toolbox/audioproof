@@ -3,6 +3,7 @@
 #   sh scripts/release-file.sh test          the whole test suite, with the flags of the release build
 #   sh scripts/release-file.sh build         the program only: target/release/audioproof
 #   sh scripts/release-file.sh pack [DIR]    build, and write the archive and its software bill of materials to DIR (default: dist)
+# `pack` needs Python 3, and git or SOURCE_DATE_EPOCH for the time of the commit.
 # The flags take the folder of the cargo registry, which has the user's name in it, out of the program.
 set -eu
 cd "$(dirname "$0")/.."
@@ -17,7 +18,7 @@ case $target in
 esac
 # cargo's own form of RUSTFLAGS, one flag here: a folder with a space in its name does not split it
 unset RUSTFLAGS
-export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$registry=/cargo"
+export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$registry=cargo-registry"
 
 case $mode in
   test)

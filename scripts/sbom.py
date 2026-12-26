@@ -45,7 +45,7 @@ def component(package, kind, hashes):
 
 
 def tools(rustc):
-    out = [{"type": "application", "name": "rustc", "version": re.search(r"^release: (.*)$", rustc, re.M).group(1)}]
+    out = [{"type": "application", "name": "rustc", "version": re.search(r"^release: (.*)$", rustc, re.MULTILINE).group(1)}]
     if shutil.which("rpm"):
         for name in PACKAGES:
             found = subprocess.run(["rpm", "-q", "--qf", "%{VERSION}-%{RELEASE}\n", name], capture_output=True, encoding="utf-8")
@@ -57,7 +57,7 @@ def tools(rustc):
 def main():
     program = Path(sys.argv[1])
     rustc = run("rustc", "-vV")
-    target = re.search(r"^host: (.*)$", rustc, re.M).group(1)
+    target = re.search(r"^host: (.*)$", rustc, re.MULTILINE).group(1)
     tree = run("cargo", "tree", "--locked", "-p", PROGRAM, "-e", "normal,build", "--prefix", "none", "--format", "{p}")
     used = {tuple(line.split()[:2]) for line in tree.splitlines() if line.strip()}
     meta = json.loads(run("cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", target))
