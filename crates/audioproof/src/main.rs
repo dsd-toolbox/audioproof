@@ -519,7 +519,11 @@ fn run_status(name: &str, v: &Value, asked: bool) -> ExitCode {
             eprintln!("{name}: the converter changes the level by {m:+.3} dB ({as_said}); every figure is referred to the level of the input");
         }
     }
-    for r in v["metrics"]["channels"]["remarks"].as_array().into_iter().flatten() {
+    for r in v["metrics"]["channels"]["remarks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
         eprintln!("{name}: {}", r.as_str().unwrap_or(""));
     }
     let mut bad = false;

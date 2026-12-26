@@ -839,7 +839,11 @@ fn compared() -> Vec<(String, String, &'static str)> {
         ));
     }
     for (label, key, better) in [
-        ("Noise next to a tone", "noise/next_to_tone/level_dbfs", "lower"),
+        (
+            "Noise next to a tone",
+            "noise/next_to_tone/level_dbfs",
+            "lower",
+        ),
         (
             "Noise next to a tone, A-weighted",
             "noise/next_to_tone/a_weighted_dbfs",
@@ -1087,7 +1091,11 @@ pub fn table(r: &Value) -> String {
         let title = format!("{} Hz", p["rate_hz"]);
         if p["right"].is_object() {
             blocks.push((format!("{title}, {}", stereo::SIDES[0]), p, None));
-            blocks.push((format!("{title}, {}", stereo::SIDES[1]), &p["right"], Some(p)));
+            blocks.push((
+                format!("{title}, {}", stereo::SIDES[1]),
+                &p["right"],
+                Some(p),
+            ));
         } else {
             blocks.push((title, p, Some(p)));
         }

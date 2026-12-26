@@ -651,9 +651,7 @@ impl<'a> Chain<'a> {
         let x = tone(f, ref_dbfs(), ir, (1.6 * ir as f64) as usize);
         let two = [x.clone(), x];
         match self.run_raw(&two, "two_channels", None, REF_FS as u32, 20000.0) {
-            Ok((ys, fs, _)) => {
-                Ok(ys.len() == 2 && ys.iter().all(|y| read_level(y, fs, f).is_ok()))
-            }
+            Ok((ys, fs, _)) => Ok(ys.len() == 2 && ys.iter().all(|y| read_level(y, fs, f).is_ok())),
             Err(Error::Cancelled) => Err(Error::Cancelled),
             Err(_) => Ok(false),
         }

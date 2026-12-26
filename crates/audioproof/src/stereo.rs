@@ -702,11 +702,7 @@ mod tests {
         // one sample, a hundred, and a block of DSF
         for n in [1, 100, 512] {
             let v = later(n);
-            near(
-                &v["delay_difference_us"],
-                n as f64 * 1e6 / FS as f64,
-                0.001,
-            );
+            near(&v["delay_difference_us"], n as f64 * 1e6 / FS as f64, 0.001);
             assert!(problem(&v).unwrap().contains("later"), "{v}");
         }
         let named = |v: Value, words: &str| {
@@ -719,7 +715,10 @@ mod tests {
             "the right output the left input",
         );
         named(check(|y| y[0].fill(0.0)), "the left output holds neither");
-        named(check(|y| y[1].iter_mut().for_each(|v| *v = -*v)), "inverted");
+        named(
+            check(|y| y[1].iter_mut().for_each(|v| *v = -*v)),
+            "inverted",
+        );
         let v = check(|y| y[1].iter_mut().for_each(|v| *v *= 0.99));
         near(&v["gain_difference_db"], -0.0873, 1e-4);
         named(v, "-0.087 dB");
