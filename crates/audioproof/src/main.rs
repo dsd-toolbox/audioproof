@@ -12,8 +12,8 @@ use audioproof::dsd::Kind;
 use audioproof::error::{Error, Result};
 use audioproof::wav::Subtype;
 use audioproof::{
-    compare_devices, fileanalysis, gate, identical, matrix, measure, modcheck, nulltest, pcm, pcm_stage, plots,
-    repeat, resampler, stereo, stimuli, verify,
+    compare_devices, fileanalysis, gate, identical, matrix, measure, modcheck, nulltest, pcm,
+    pcm_stage, plots, repeat, resampler, stereo, stimuli, verify,
 };
 use clap::{Arg, ArgAction, Command};
 use serde_json::{json, Value};
@@ -88,8 +88,18 @@ fn with_checks(mut c: Command) -> Command {
 fn cli() -> Command {
     let mut c = cli_base();
     for name in [
-        "file", "stimulus", "modulate", "measure", "quick", "run", "null", "modcheck", "dr",
-        "stimuli", "matrix", "compare-devices",
+        "file",
+        "stimulus",
+        "modulate",
+        "measure",
+        "quick",
+        "run",
+        "null",
+        "modcheck",
+        "dr",
+        "stimuli",
+        "matrix",
+        "compare-devices",
     ] {
         c = c.mut_subcommand(name, |s| s.arg(progress_json_arg()));
     }
@@ -991,9 +1001,7 @@ fn build_program(
             source_dsd,
             rates: extra_rates,
         }),
-        DeviceClass::C => {
-            Program::C(CliDeviceC::new(spec, command, rate, target_rate, gain_db))
-        }
+        DeviceClass::C => Program::C(CliDeviceC::new(spec, command, rate, target_rate, gain_db)),
     }
 }
 

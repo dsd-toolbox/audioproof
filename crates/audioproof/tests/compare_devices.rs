@@ -178,7 +178,11 @@ fn a_converter_in_a_container_has_no_network_and_is_removed_when_it_hangs() {
     let started: Vec<&str> = calls.lines().filter(|l| l.starts_with("run ")).collect();
     assert!(started.len() > 5, "{calls}");
     for l in started {
-        assert!(l.contains("--network none") && l.contains(" sha256:feed modulate /work/input.wav /work/output.dsf"), "{l}");
+        assert!(
+            l.contains("--network none")
+                && l.contains(" sha256:feed modulate /work/input.wav /work/output.dsf"),
+            "{l}"
+        );
     }
 
     let hangs = boxed("conv:1", "'sleep 60'");

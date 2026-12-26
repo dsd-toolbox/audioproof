@@ -561,7 +561,8 @@ mod tests {
         let y = quantised(&x, Subtype::Float32);
         assert_eq!(y[0][5], x[0][5] as f32 as f64);
         // nothing leaves the range of an integer file
-        let y = quantised(&[vec![1.0, -1.0, 1.5]], Subtype::Pcm16);
+        let loud = [vec![1.0, -1.0, 1.5]];
+        let y = quantised(&loud, Subtype::Pcm16);
         assert!(y[0].iter().all(|v| (-1.0..1.0).contains(v)));
     }
 
