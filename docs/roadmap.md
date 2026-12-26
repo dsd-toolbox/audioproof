@@ -10,6 +10,12 @@ What is planned and what has been done.
 - Limits for binary size, memory, dependencies and run time, held in CI.
 - PCM to PCM stages that keep the rate (`pcm-stage`: bit depth and dither, volume, equaliser, limiter), rate converters (`resampler`) and the check for unchanged audio (`identical`) are there. Stages that change the length or the channel count are not measured.
 
+## Done: many converters in one table
+
+Status: done, in `audioproof compare-devices`.
+
+Every converter gets the same signals, and the table has the floor of the method, the level, the speed and the memory beside the figures. A converter can run in a container without network. See [many converters in one table](options.md#many-converters-in-one-table).
+
 ## Done: real-music difference test
 
 Status: done, in `audioproof null`.

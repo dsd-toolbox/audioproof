@@ -7,8 +7,10 @@
 
 pub mod aiff;
 pub mod analyse;
+pub mod compare_devices;
 pub mod content;
 pub mod control;
+pub mod converter;
 pub mod decode;
 pub mod decoders;
 pub mod device;
