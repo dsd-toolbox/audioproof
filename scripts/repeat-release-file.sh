@@ -1,27 +1,36 @@
 #!/bin/sh
-# Is the release file the same when somebody else builds it? Builds it in a copy of this commit, in another folder and with another
-# home folder and cargo registry, and compares with the files in DIR that `release-file.sh pack DIR` wrote. Linux only.
-#   sh scripts/repeat-release-file.sh DIR
+# Are the release files the same when somebody else builds them? Builds a copy of this commit in another folder, with another home
+# folder and cargo registry, and compares the bytes. Linux only.
+#   sh scripts/repeat-release-file.sh        with the program in target/release, after `release-file.sh build`
+#   sh scripts/repeat-release-file.sh DIR    with the files in DIR, after `release-file.sh pack DIR`
 set -eu
 cd "$(dirname "$0")/.."
-[ $# -eq 1 ] || { echo "usage: $0 DIR" >&2; exit 2; }
-first=$(cd "$1" && pwd)
+git() { command git -c safe.directory="$PWD" "$@"; }
 work=$(mktemp -d)
 trap 'rm -rf "${work:?}"' EXIT
-mkdir -p "$work/another home" "$work/a/deeper/folder"
-git -c safe.directory="$PWD" archive HEAD | tar -x -C "$work/a/deeper/folder"
-time=$(git -c safe.directory="$PWD" log -1 --format=%ct)
+copy="$work/a/deeper/folder"
+mkdir -p "$work/another home" "$copy"
+git archive HEAD | tar -x -C "$copy"
+SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
 # rustup, where there is one, keeps its compilers in the first home folder
-export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
-(
+RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}
+export SOURCE_DATE_EPOCH RUSTUP_HOME
+
+again() (
   unset CARGO_TARGET_DIR
-  export HOME="$work/another home" CARGO_HOME="$work/another home/.cargo" SOURCE_DATE_EPOCH="$time"
-  sh "$work/a/deeper/folder/scripts/release-file.sh" pack "$work/second"
+  export HOME="$work/another home" CARGO_HOME="$work/another home/.cargo"
+  sh "$copy/scripts/release-file.sh" "$@"
 )
-for file in "$work"/second/*; do
-  name=${file##*/}
-  sha256sum < "$first/$name"
-  sha256sum < "$file"
-  cmp "$first/$name" "$file" || { echo "error: $name differs" >&2; exit 1; }
-  echo "the same bytes: $name"
-done
+same() { # FIRST SECOND
+  sha256sum "$1" "$2"
+  cmp "$1" "$2" || { echo "error: ${1##*/} is not the same when it is built again" >&2; exit 1; }
+  echo "the same bytes: ${1##*/}"
+}
+
+if [ $# -eq 0 ]; then
+  again build
+  same "${CARGO_TARGET_DIR:-target}/release/audioproof" "$copy/target/release/audioproof"
+else
+  again pack "$work/second"
+  for file in "$work"/second/*; do same "$1/${file##*/}" "$file"; done
+fi

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Builds a release file the way release.yml does, so that anybody can build it again and compare the sums (docs/release.md).
 #   sh scripts/release-file.sh test          the whole test suite, with the flags of the release build
+#   sh scripts/release-file.sh build         the program only: target/release/audioproof
 #   sh scripts/release-file.sh pack [DIR]    build, and write the archive and its software bill of materials to DIR (default: dist)
 # The flags take the folder of the cargo registry, which has the user's name in it, out of the program.
 set -eu
@@ -22,8 +23,8 @@ case $mode in
   test)
     rustc --version
     exec cargo test --release --workspace --locked --no-fail-fast ;;
-  pack) ;;
-  *) echo "usage: $0 test | pack [DIR]" >&2; exit 2 ;;
+  build | pack) ;;
+  *) echo "usage: $0 test | build | pack [DIR]" >&2; exit 2 ;;
 esac
 
 cargo build --release --locked -p audioproof
@@ -31,6 +32,7 @@ program=${CARGO_TARGET_DIR:-target}/release/audioproof$exe
 if grep -aqF -e "$registry" "$program"; then
   echo "error: $registry is still in the program" >&2; exit 1
 fi
+[ "$mode" = pack ] || exit 0
 
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 name=audioproof-$version-$target
