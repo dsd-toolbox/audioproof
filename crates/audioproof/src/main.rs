@@ -497,7 +497,14 @@ fn given(m: &clap::ArgMatches, id: &str) -> bool {
     m.value_source(id) == Some(clap::parser::ValueSource::CommandLine)
 }
 
-/// The exit status of a run: 1 when a test failed, for example because the converter did not start; when tests were asked for by name
+/// The faults of the converter in plain words, before anything else that is printed.
+fn print_faults(name: &str, v: &Value) {
+    for f in v["FAIL"].as_array().into_iter().flatten() {
+        eprintln!("FAIL {name}: {}", f.as_str().unwrap_or(""));
+    }
+}
+
+/// The exit status of a run: 1 when the converter has a fault ([`print_faults`]); when a test failed, for example because the converter did not start; when tests were asked for by name
 /// and one of them could not be measured; and when nothing was measured at all.
 fn run_status(name: &str, v: &Value, asked: bool) -> ExitCode {
     let list = |k: &str| -> Vec<&str> {
@@ -526,7 +533,13 @@ fn run_status(name: &str, v: &Value, asked: bool) -> ExitCode {
     {
         eprintln!("{name}: {}", r.as_str().unwrap_or(""));
     }
-    let mut bad = false;
+    for (v, side) in [(v, ""), (&v["right"], " (right channel)")] {
+        let list = &v["metrics"]["stress"]["not_back"];
+        for t in list.as_array().into_iter().flatten() {
+            eprintln!("{name}: {}{side}", t.as_str().unwrap_or(""));
+        }
+    }
+    let mut bad = v["FAIL"].as_array().is_some_and(|f| !f.is_empty());
     for (test, why) in v["not_run"].as_object().into_iter().flatten() {
         let failed = errors.contains(&test.as_str());
         let missed = asked && !not_for.contains(&test.as_str());
@@ -1199,6 +1212,7 @@ fn cmd_run(
             }
             r => r?,
         };
+        print_faults(name, &res);
         if let Some(t) = stereo::table(&res["metrics"]) {
             println!("{name}\n{t}\n");
         }
@@ -1401,6 +1415,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 &ctl,
             )?;
             end_progress();
+            print_faults(spec, &v);
             if let Some(t) = stereo::table(&v["metrics"]) {
                 eprintln!("{t}");
             }
@@ -1455,6 +1470,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 &ctl,
             )?;
             end_progress();
+            print_faults(conv, &v);
             if let Some(t) = stereo::table(&v["metrics"]) {
                 println!("{t}\n");
             }

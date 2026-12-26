@@ -373,6 +373,10 @@ pub trait Device: Sync {
     fn fed_in_stereo(&self) -> bool {
         false
     }
+    /// May the device be given signals above the peak level (71.43 % modulation)? The stress test does not run where not.
+    fn takes_full_scale(&self) -> bool {
+        true
+    }
     /// Class B: convert `x[channel][sample]` at `fs` to DSD files under `work`.
     fn pcm_to_dsd(
         &self,
@@ -406,6 +410,18 @@ pub trait Device: Sync {
             )));
         }
         self.pcm_to_dsd(x, fs, tag, work, ctl)
+    }
+    /// Class B: [`Device::pcm_to_dsd_at`] for samples beyond +-1, which a file of whole numbers cannot hold.
+    fn pcm_to_dsd_float(
+        &self,
+        dsd_rate: u32,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        self.pcm_to_dsd_at(dsd_rate, x, fs, tag, work, ctl)
     }
     /// Class A: convert DSD to PCM `(y[channel], out_rate)`.
     fn dsd_to_pcm(
@@ -551,6 +567,10 @@ impl Device for ReferenceDevice {
     }
     fn extra_rates(&self) -> &[u32] {
         &self.rates
+    }
+    /// The modulator has no overload protection: once it is driven too far, it stays so.
+    fn takes_full_scale(&self) -> bool {
+        self.klass == DeviceClass::A
     }
     fn output_format(&self) -> Option<AudioFormat> {
         (self.klass == DeviceClass::A).then(|| AudioFormat {
@@ -785,6 +805,33 @@ impl Device for CliDevice {
         work: &mut Work,
         ctl: &dyn Control,
     ) -> Result<DsdOut> {
+        self.convert(dsd_rate, x, fs, Subtype::Pcm32, tag, work, ctl)
+    }
+    fn pcm_to_dsd_float(
+        &self,
+        dsd_rate: u32,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        self.convert(dsd_rate, x, fs, Subtype::Float32, tag, work, ctl)
+    }
+}
+
+impl CliDevice {
+    #[allow(clippy::too_many_arguments)] // those of `pcm_to_dsd_at` and the sample format
+    fn convert(
+        &self,
+        dsd_rate: u32,
+        x: &[Vec<f64>],
+        fs: u32,
+        format: Subtype,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
         if dsd_rate != self.dsd_rate && !self.command.contains("{rate}") {
             return Err(Error::Invalid(format!(
                 "{} writes DSD at {} Hz only, not at {dsd_rate} Hz: its command has no {{rate}}",
@@ -804,7 +851,7 @@ impl Device for CliDevice {
             let files = reference_modulate(x, fs, rate, tag, work, ctl)?;
             DsdOut::from_mono(files).write_to(&i, Kind::Dsf, ctl)?;
         } else {
-            write_wav(&i, x, fs, Subtype::Pcm32)?;
+            write_wav(&i, x, fs, format)?;
         }
         run_template(&self.command, &i, &o, Some(dsd_rate), work, ctl)?;
         let _ = std::fs::remove_file(&i);

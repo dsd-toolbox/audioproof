@@ -28,7 +28,7 @@ const KINDS: [&str; 10] = [
 ];
 
 /// What the fault does to the PCM on its way: `None` when it writes nothing at all.
-fn spoil(kind: &str, mut x: Vec<Vec<f64>>, rate: u32) -> Option<Vec<Vec<f64>>> {
+fn spoil(kind: &str, mut x: Vec<Vec<f64>>, rate: u32, float: bool) -> Option<Vec<Vec<f64>>> {
     match kind {
         "silent" => x.iter_mut().for_each(|c| c.fill(0.0)),
         "half" => x.iter_mut().flatten().for_each(|v| *v *= 0.5),
@@ -46,6 +46,8 @@ fn spoil(kind: &str, mut x: Vec<Vec<f64>>, rate: u32) -> Option<Vec<Vec<f64>>> {
         "delayed" => x.iter_mut().for_each(|c| {
             c.splice(0..0, vec![0.0; rate as usize / 200]);
         }),
+        // no fault: a converter that reads whole numbers only
+        "nofloat" if float => std::process::exit(5),
         // no fault: a converter that refuses one channel
         "stereoonly" if x.len() == 1 => std::process::exit(4),
         "crashing" => std::process::exit(3),
@@ -88,7 +90,9 @@ fn bad_converter() {
             .collect();
         (x, 88_200)
     };
-    let Some(mut x) = spoil(kind, x, fs) else {
+    // the format field of a WAV header: 3 is floating point
+    let float = std::fs::read(input).unwrap().get(20) == Some(&3);
+    let Some(mut x) = spoil(kind, x, fs, float) else {
         return;
     };
     if kind == "at48" {
@@ -117,8 +121,10 @@ fn bad_converter() {
         // It turns everything within 1 ms of a peak down: cutting the peaks alone left edges that kept the modulator overloaded
         // for some inputs, depending on their last digit.
         let near = fs as usize / 1000;
+        let mut first = None;
         for c in x.iter_mut() {
             let peaks: Vec<usize> = (0..c.len()).filter(|&i| c[i].abs() > 0.72).collect();
+            first = first.or(peaks.first().copied());
             let mut done = 0;
             for i in peaks {
                 let end = (i + near + 1).min(c.len());
@@ -132,6 +138,14 @@ fn bad_converter() {
         let d = ReferenceDevice::new(rate)
             .pcm_to_dsd(&x, fs, "o", &mut work, &NoControl)
             .unwrap();
+        if let (Some(first), "latching") = (first, kind.as_str()) {
+            // from the first loud sample on it stands still at full output
+            let from = first * (rate / fs) as usize;
+            let mut bits = d.bits(0, 0, d.samples()).unwrap();
+            bits[from..].fill(1);
+            audioproof::dsd::write_file(output, Kind::Dsf, &[bits], rate).unwrap();
+            return;
+        }
         d.write_to(output, Kind::Dsf, &NoControl).unwrap();
     }
 }
@@ -340,6 +354,54 @@ fn a_test_asked_for_by_name_has_to_run() {
     assert_eq!(code, Some(0), "{err}");
     let (code, err) = measure(&[]);
     assert_eq!(code, Some(0), "{err}");
+}
+
+/// A modulator that latches at full scale: status 1, and the fault in the first line and at the top of the file. One that reads no
+/// floating point has no fault: the signals above full scale are named as not measured.
+#[test]
+fn the_stress_test_names_a_modulator_that_latches() {
+    let dir = tempfile::tempdir().unwrap();
+    let measure = |kind: &str| {
+        let out = dir.path().join(format!("{kind}.json"));
+        let args = [
+            "measure",
+            "--device",
+            &converter(kind, "{rate}"),
+            "--class",
+            "B",
+            "--profile",
+            "tiny",
+            "--json",
+            "--only",
+            "stress",
+            "--out",
+            out.to_str().unwrap(),
+        ];
+        let (code, err) = run(&words(&args));
+        let said: Vec<String> = err
+            .lines()
+            .filter(|l| !l.starts_with('{'))
+            .map(String::from)
+            .collect();
+        (code, said, std::fs::read_to_string(&out).unwrap())
+    };
+    let (code, said, file) = measure("latching");
+    assert_eq!(code, Some(1), "{said:?}");
+    assert!(
+        said[0].starts_with("FAIL ") && said[0].contains("stands still"),
+        "{said:?}"
+    );
+    assert!(said.iter().any(|l| l.contains("does not come back")));
+    assert!(file.starts_with("{\n  \"FAIL\": ["), "{}", &file[..80]);
+    let (code, said, _) = measure("good");
+    assert!(code == Some(0) && said.is_empty(), "{code:?} {said:?}");
+    let (code, said, file) = measure("nofloat");
+    assert!(code == Some(0) && said.is_empty(), "{code:?} {said:?}");
+    let r: serde_json::Value = serde_json::from_str(&file).unwrap();
+    let s = &r["metrics"]["stress"];
+    assert_eq!(s["rows"].as_array().unwrap().len(), 6);
+    let why = s["not_measured"][0]["why"].as_str().unwrap();
+    assert!(why.contains("floating-point"), "{why}");
 }
 
 /// The matrix describes a device as `measure` does: half the level is a figure in the table. The other tools are left out here.

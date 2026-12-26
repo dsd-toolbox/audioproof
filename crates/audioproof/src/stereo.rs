@@ -398,6 +398,9 @@ impl Device for OneOfTwo<'_> {
     fn fed_in_stereo(&self) -> bool {
         true
     }
+    fn takes_full_scale(&self) -> bool {
+        self.dev.takes_full_scale()
+    }
     fn pcm_to_dsd(
         &self,
         x: &[Vec<f64>],
@@ -429,6 +432,23 @@ impl Device for OneOfTwo<'_> {
                 .pcm_to_dsd_at(dsd_rate, &two, fs, tag, work, ctl)?
                 .only(self.side),
             None => self.dev.pcm_to_dsd_at(dsd_rate, x, fs, tag, work, ctl),
+        }
+    }
+    fn pcm_to_dsd_float(
+        &self,
+        dsd_rate: u32,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        match self.pair(x, fs) {
+            Some(two) => self
+                .dev
+                .pcm_to_dsd_float(dsd_rate, &two, fs, tag, work, ctl)?
+                .only(self.side),
+            None => self.dev.pcm_to_dsd_float(dsd_rate, x, fs, tag, work, ctl),
         }
     }
     fn dsd_to_pcm(
@@ -559,6 +579,12 @@ fn merge(mut left: Value, mut right: Value) -> Value {
     }
     if let Some(e) = left["errors"].as_array_mut() {
         e.extend(texts(&right["errors"]).iter().map(|t| json!(named(t))));
+    }
+    let faults = texts(&right["FAIL"]);
+    if !faults.is_empty() {
+        let mut all = texts(&left["FAIL"]);
+        all.extend(faults.iter().map(|t| named(t)));
+        left["FAIL"] = json!(all);
     }
     if let Some(all) = left["notes"].as_array_mut() {
         for n in texts(&right["notes"]) {
