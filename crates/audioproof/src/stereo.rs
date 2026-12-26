@@ -888,4 +888,20 @@ mod tests {
         assert!(v["metrics"]["noise"]["unweighted_dbfs"].is_null());
         assert_eq!(v["metrics"]["repeatability"]["figures"], json!({}));
     }
+
+    #[test]
+    fn a_fault_of_the_right_channel_is_at_the_top_too() {
+        let of = |fail: Option<&str>| {
+            let mut r = json!({"metrics": {}, "not_run": {}, "errors": [], "notes": [], "not_applicable": []});
+            if let Some(f) = fail {
+                r["FAIL"] = json!([f]);
+            }
+            r
+        };
+        let v = merge(of(Some("a")), of(Some("b")));
+        assert_eq!(v["FAIL"], json!(["a", "b (right channel)"]));
+        assert_eq!(merge(of(None), of(Some("b")))["FAIL"], json!(["b (right channel)"]));
+        assert_eq!(merge(of(Some("a")), of(None))["FAIL"], json!(["a"]));
+        assert!(merge(of(None), of(None)).get("FAIL").is_none());
+    }
 }

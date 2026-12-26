@@ -45,7 +45,7 @@ Class A is a DSD to PCM converter, class B a PCM to DSD modulator. "Run" says wh
 | 15 | Polarity and DC | Inversion, offset | Inversion and DC offset | yes |
 | 16 | Gain accuracy | Level error | Level error | yes |
 | 17 | 15 kHz tone at -12 dBFS | Spurs and images at high frequency | Spurs and images from filter and noise shaper | yes |
-| 18 | Stability and overload (class B) | 60 s tones to the peak level | Saturation at loud peaks | yes, with overload recovery |
+| 18 | Stability and overload (class B) | 60 s tones to the peak level | Saturation at loud peaks | yes, with overload recovery; a later addition is a stress test at full scale and above (class B and C) |
 | 19 | Ultrasonic peak per rate (class B) | Where the shaped noise peaks | DSD64 against higher rates | yes: DSD64 plus the rate table (DSD128, DSD256) |
 
 ## Principles
@@ -277,6 +277,7 @@ These tests apply to class B only.
 - **Analysis:** the DSD stream is checked for: (a) the longest run of identical bits, (b) density of 1 bits over a sliding window of 28 bits, expressed as modulation (2 x density - 1), against the expected 71.43 percent at the peak level, (c) THD+N at the end of the hold against the start. Time to recover after an overload is the separate overload test (a 50 ms burst: digital full scale for class B, the peak level for class A), resolution about 10 ms.
 - **Metric:** pass or fail per hold: the density in the 28-bit window never reaches 100 percent or 0 percent (so the modulator never saturates), and THD+N at the start and the end is no higher than -40 dB, and no more than 20 dB above that at 0 dB SACD unless it is at or below -125 dB (`is_stable`); the maximum modulation seen against 71.43 percent; the THD+N drift between the start and the end of the hold (dB); the overload recovery time (milliseconds).
 - **Plot:** the 28-bit window density against time (min, mean and max per second) with the 71.43 percent line marked, plus the THD+N drift as a small table.
+- **Stress test:** six signals at full scale and 6 dB above it, also for class C: see [options](options.md#the-stress-test). It is not in the Python version.
 - **Why:** it tests that the modulator is stable at the loudest levels a player must still accept; an unstable loop makes loud bursts of noise or silence.
 
 ### 19. Ultrasonic peak level and frequency per rate

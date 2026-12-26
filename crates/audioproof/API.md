@@ -125,6 +125,9 @@ All return `serde_json::Value` (or plain values) and take a `&dyn Control` where
 * `stereo`: `stereo::measure(dev, profile, in_rate, only, runs, jobs, channels, ctl) -> Result<Value>` is `repeat::measure_repeated` for `channels` 1. For 2 the device always gets
   stereo and both channels are measured: the figures of `gate` and `repeat` are those of the less good channel, `metrics.channel_comparison` has both, `right` the result of the
   right channel. `stereo::table(&metrics) -> Option<String>` prints the comparison. A device that converts two channels but not one gives `Err(Error::StereoOnly(message))` from every measurement of one channel.
+* `stress`: the measure test `"stress"` (class B and C). `metrics.stress` has `rows`, `fail`, `not_back`, `not_measured`, `limits` and `method`. When `fail` is not empty, the whole result has it as `FAIL` too: faults of
+  the device in plain words, not failed tests, so they are not in `errors`. `stress::SIGNALS`, `Signal::period(fs)` and `record(signal, gain, fs)` make the signals. A device that must not get them
+  returns false from `Device::takes_full_scale`; one that reads files overrides `Device::pcm_to_dsd_float`, which gets samples up to +-2.
 * `identical::compare(reference, test, max_shift_s, ctl) -> Result<Value>`: do two WAV, AIFF or FLAC files hold the same samples? `result` is `identical`,
   `shifted` or `different`, with the shift, the first difference, and what is missing or added at the ends. A reference without sound is an error.
 * `resampler`: what a PCM to PCM rate converter does (class D). `resampler::run(command, &[(from, to)], ctl) -> Result<Value>` takes a command with `{input}`, `{output}`
