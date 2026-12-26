@@ -56,7 +56,8 @@ pub const DELAY_LIMIT_US: f64 = 0.02;
 const END_LIMIT_MS: f64 = 2.0;
 /// Noise with a larger correlation is shared. Unrelated noise reads about 0.02.
 const NOISE_LIMIT: f64 = 0.2;
-/// Below this the noise is not judged: the sidelobes of the window, which are the same in both channels, come close to it.
+/// Below this, against the level of the input, the noise is not judged: the sidelobes of the window, which are the same in both
+/// channels, come close to it.
 const QUIET_DBFS: f64 = -160.0;
 
 /// The signal of the check at the rate `fs`.
@@ -141,7 +142,10 @@ fn noise_correlation(h: &[Heard; 2], rate: f64, window: &[f64]) -> Option<f64> {
         p.sort_by(f64::total_cmp);
         // the median does not see the tones; that of noise is ln 2 of its mean
         let mean = p[p.len() / 2] / std::f64::consts::LN_2 / power;
-        10.0 * (mean * top / (rate / 2.0)).max(1e-300).log10() + SINE_REF_DB > QUIET_DBFS
+        // a converter that turns the level down turns its noise down as well
+        let gain = h.common[0].norm() / TONE;
+        let noise = mean * top / (rate / 2.0) / (gain * gain);
+        10.0 * noise.max(1e-300).log10() + SINE_REF_DB > QUIET_DBFS
     });
     // only the phases count, so that a few strong lines do not decide
     let sum: Complex64 = bins

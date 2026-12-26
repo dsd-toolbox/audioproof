@@ -1583,11 +1583,11 @@ fn a_dsd_rate_of_the_48_khz_family_is_refused() {
     }
 }
 
-/// Every test needs the level first. A device that fails there is run once, not once more by each test: with one that hangs, every
-/// further run waits for the time limit.
+/// Every test needs the level first. A device that fails there is run once, not once more by each test. The only further run is the
+/// one with two channels, which finds a converter for stereo only; one that hangs does not get it, see the next test.
 #[test]
 fn a_device_that_fails_at_the_level_is_run_once() {
-    struct Broken(ReferenceDevice, std::sync::atomic::AtomicUsize);
+    struct Broken(ReferenceDevice, std::sync::Mutex<Vec<usize>>);
     impl Device for Broken {
         fn name(&self) -> &str {
             "broken"
@@ -1600,13 +1600,13 @@ fn a_device_that_fails_at_the_level_is_run_once() {
         }
         fn dsd_to_pcm(
             &self,
-            _: &DsdOut,
+            d: &DsdOut,
             _: &str,
             _: &mut Work,
             _: &dyn Control,
         ) -> Result<(Vec<Vec<f64>>, u32)> {
-            self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Err(Error::Invalid("the converter ran out of time".into()))
+            self.1.lock().unwrap().push(d.channels());
+            Err(Error::Invalid("the converter is broken".into()))
         }
     }
     let dev = Broken(
@@ -1618,7 +1618,7 @@ fn a_device_that_fails_at_the_level_is_run_once() {
     assert_eq!(r["errors"], json!(["levels", "noise"]));
     for t in &only {
         let why = r["not_run"][t].as_str().unwrap();
-        assert!(why.contains("ran out of time"), "{t}: {why}");
+        assert!(why.contains("is broken"), "{t}: {why}");
     }
-    assert_eq!(dev.1.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(*dev.1.lock().unwrap(), [1, 2]);
 }

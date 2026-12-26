@@ -49,6 +49,18 @@ fn spoil(kind: &str, mut x: Vec<Vec<f64>>, rate: u32) -> Option<Vec<Vec<f64>>> {
         // no fault: a converter that refuses one channel
         "stereoonly" if x.len() == 1 => std::process::exit(4),
         "crashing" => std::process::exit(3),
+        // hangs, and leaves a line in the file it is told about, so that its runs can be counted
+        "counted" => {
+            use std::io::Write;
+            let log = std::env::var("BAD_CONVERTER_LOG").unwrap();
+            let mut f = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(log)
+                .unwrap();
+            writeln!(f, "{} channel(s)", x.len()).unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(600))
+        }
         "hanging" => std::thread::sleep(std::time::Duration::from_secs(600)),
         _ => {}
     }
@@ -505,6 +517,26 @@ fn pcm_stage() {
     table("pcm-stage", "0", &DESCRIBED, &|cmd, _| {
         words(&["pcm-stage", "--command", cmd, "--rates", "44100"])
     });
+}
+
+/// A converter that hangs is stopped once, and not started again: not by the other tests, and not with two channels. Every further
+/// run would wait for the time limit.
+#[test]
+fn a_hanging_converter_is_run_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("log");
+    let cmd = converter("counted", "0");
+    let o = Command::new(env!("CARGO_BIN_EXE_audioproof"))
+        .env("BAD_CONVERTER_LOG", &log)
+        .args(["measure", "--class", "A", "--profile", "tiny"])
+        .args(["--only", "levels,noise", "--timeout", "4"])
+        .args(["--device", &cmd])
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("--timeout"), "{err}");
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "1 channel(s)\n");
 }
 
 /// A converter that takes stereo only: one sentence with one channel, all figures with two. In a suite the other devices are

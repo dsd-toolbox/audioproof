@@ -6,7 +6,7 @@ use crate::analyse as an;
 use crate::analyse::argmax_abs;
 use crate::control::Control;
 use crate::decode::to_rate;
-use crate::device::{Device, DeviceClass, DsdOut, Work};
+use crate::device::{failed_soon, Device, DeviceClass, DsdOut, Work};
 use crate::dsd::{DsdFile, Kind};
 use crate::encodefile::encode_to_file;
 use crate::error::{Error, Result};
@@ -490,9 +490,6 @@ fn read_level(y: &[f64], fs: u32, f: f64) -> std::result::Result<f64, String> {
             "the 1 kHz tone at 0 dB SACD is not in the output at a level that can be read, so no figure can be given".into()
         })
 }
-
-/// A converter that needs longer than this to fail with one channel is not tried again with two.
-const SOON_S: u64 = 60;
 
 /// The lowest level of the 1 kHz tone, against the input, at which a device is still measured.
 const LOWEST_LEVEL_DB: f64 = -40.0;
@@ -2689,7 +2686,7 @@ pub(crate) fn measure_once(
             Ok(_) => {}
             Err(Error::Cancelled) => return Err(Error::Cancelled),
             Err(e) => {
-                let soon = t0.elapsed().as_secs() < SOON_S;
+                let soon = failed_soon(t0.elapsed());
                 if soon && !dev.fed_in_stereo() && Chain::new(dev, in_rate, ctl)?.takes_stereo()? {
                     return Err(Error::StereoOnly(format!(
                         "{} converts two channels, but not one: measure it with --channels 2 (channels = 2 in a suite file). With one channel: {e}",

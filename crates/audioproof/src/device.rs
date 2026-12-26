@@ -825,6 +825,12 @@ pub fn set_command_timeout(t: std::time::Duration) {
     COMMAND_TIMEOUT_S.store(t.as_secs().max(1), Ordering::Relaxed);
 }
 
+/// A converter that failed with one channel is tried once with two, to see whether it takes stereo only. Not one that ran into the
+/// time limit, and not one that took a minute to fail: that would cost the same time again.
+pub(crate) fn failed_soon(took: std::time::Duration) -> bool {
+    took.as_secs() < COMMAND_TIMEOUT_S.load(Ordering::Relaxed).min(60)
+}
+
 /// Run a converter on one file, without a shell and with nothing to read on its standard input.
 pub(crate) fn run_template(
     command: &str,

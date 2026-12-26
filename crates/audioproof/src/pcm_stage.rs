@@ -28,7 +28,7 @@
 
 use crate::analyse::a_weight_db;
 use crate::control::Control;
-use crate::device::{run_template, Work};
+use crate::device::{failed_soon, run_template, Work};
 use crate::error::{Error, Result};
 use crate::outformat::AudioFormat;
 use crate::pcm::PcmStream;
@@ -939,7 +939,7 @@ fn measure_channels(
     }
     let t0 = Instant::now();
     let mut r = match measure_rate(stage, rate, target, ctl) {
-        Err(e) if !matches!(e, Error::Cancelled) && t0.elapsed().as_secs() < 60 => {
+        Err(e) if !matches!(e, Error::Cancelled) && failed_soon(t0.elapsed()) => {
             return Err(match stereo_only(stage, rate)? {
                 true => Error::StereoOnly(format!(
                     "the stage converts two channels, but not one: measure it with --channels 2. With one channel: {e}"

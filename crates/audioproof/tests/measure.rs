@@ -51,6 +51,13 @@ fn class_b_measurement_matches_python() {
         level["measured_db"].as_f64().unwrap().abs() < 1e-4,
         "{level}"
     );
+    // the check between the channels, also newer; src/stereo.rs holds it against known faults
+    let channels = got["metrics"]
+        .as_object_mut()
+        .unwrap()
+        .remove("channels")
+        .unwrap();
+    assert_eq!(channels["faults"], serde_json::json!([]), "{channels}");
     got["metrics"]["analysis_version"] = want["v0"]["metrics"]["analysis_version"].clone();
     let vs: Vec<Value> = ["v0", "v1"]
         .iter()
