@@ -23,7 +23,7 @@ again() (
 )
 same() { # FIRST SECOND
   sha256sum "$1" "$2"
-  cmp "$1" "$2" || { echo "error: ${1##*/} is not the same when it is built again" >&2; exit 1; }
+  [ "$(sha256sum < "$1")" = "$(sha256sum < "$2")" ] || { echo "error: ${1##*/} is not the same when it is built again" >&2; exit 1; }
   echo "the same bytes: ${1##*/}"
 }
 
