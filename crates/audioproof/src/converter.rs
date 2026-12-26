@@ -17,6 +17,7 @@ use crate::rng::Pcg64;
 use crate::signals as sg;
 use crate::wav::Subtype;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::borrow::Cow;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -416,7 +417,20 @@ impl Converter {
     }
 }
 
-/// `x` as a file of the format holds it. 16 and 24 bits get TPDF dither first; two equal channels get the same one, and stay equal.
+/// The seed of the dither for these samples. Another realisation of a signal gets another dither, and the same samples, for the
+/// converter and its floor or in two channels, get the same one. The samples count in steps of 2^-40: finer than the 32-bit dither
+/// that tells two silent signals apart, and coarser than the last bits, which can differ between machines.
+fn dither_seed(y: &[f64]) -> u64 {
+    let steps = 2f64.powi(40);
+    let mut h = Sha256::new();
+    for v in y {
+        h.update(((v * steps).round() as i64).to_le_bytes());
+    }
+    let h = h.finalize();
+    h.iter().take(8).fold(0, |s, b| (s << 8) | u64::from(*b))
+}
+
+/// `x` as a file of the format holds it. 16 and 24 bits get TPDF dither first ([`dither_seed`]).
 fn quantised(x: &[Vec<f64>], format: Subtype) -> Cow<'_, [Vec<f64>]> {
     let step = match format {
         Subtype::Pcm16 => 1.0 / 32_768.0,
@@ -427,16 +441,15 @@ fn quantised(x: &[Vec<f64>], format: Subtype) -> Cow<'_, [Vec<f64>]> {
         }
         Subtype::Pcm32 | Subtype::Float64 => return Cow::Borrowed(x),
     };
-    let round = |(c, y): (usize, &Vec<f64>)| {
-        let seed = 61 + if *y == x[0] { 0 } else { c as u64 };
-        let dither = crate::measure::tpdf(y.len(), &mut Pcg64::seed(seed));
+    let round = |y: &Vec<f64>| {
+        let dither = crate::measure::tpdf(y.len(), &mut Pcg64::seed(dither_seed(y)));
         let steps = y
             .iter()
             .zip(dither)
             .map(|(v, d)| (v / step + d / DITHER_LSB).round_ties_even() * step);
         steps.map(|v| v.clamp(-1.0, 1.0 - step)).collect()
     };
-    Cow::Owned(x.iter().enumerate().map(round).collect())
+    Cow::Owned(x.iter().map(round).collect())
 }
 
 impl Device for Converter {
@@ -594,6 +607,39 @@ mod tests {
         let loud = [vec![1.0, -1.0, 1.5]];
         let y = quantised(&loud, Subtype::Pcm16);
         assert!(y[0].iter().all(|v| (-1.0..1.0).contains(v)));
+    }
+
+    /// How alike the errors of two files are: 2/3 with the same dither, whose power is twice that of the rounding.
+    fn shared_noise(x: [&Vec<f64>; 2], format: Subtype) -> f64 {
+        let errors = x.map(|x| {
+            let y = quantised(std::slice::from_ref(x), format);
+            let e = y[0].iter().zip(x).map(|(a, b)| a - b);
+            e.collect::<Vec<f64>>()
+        });
+        let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
+        let [a, b] = &errors;
+        dot(a, b) / (dot(a, a) * dot(b, b)).sqrt()
+    }
+
+    #[test]
+    fn every_realisation_gets_another_dither() {
+        let n = 1 << 16;
+        let real = [0, 1].map(crate::repeat::Realisation);
+        let tones = real.map(|r| r.tone(1000.0, -9.0, 44_100, n));
+        // silence with 32-bit dither: far below one step of 16 bits
+        let silent = real.map(|r| crate::measure::tpdf(n, &mut Pcg64::seed(r.seed(5))));
+        for format in [Subtype::Pcm16, Subtype::Pcm24] {
+            for [a, b] in [&tones, &silent] {
+                let alike = shared_noise([a, b], format);
+                assert!(alike.abs() < 0.03, "{}: {alike}", format.name());
+                // the same samples are the same file, for the converter and for its floor
+                let file = |x: &Vec<f64>| quantised(std::slice::from_ref(x), format).into_owned();
+                assert_eq!(file(a), file(a));
+            }
+            // the last bit of a sample, which another machine may calculate differently, does not change the dither
+            let near: Vec<f64> = tones[0].iter().map(|v| v * (1.0 + f64::EPSILON)).collect();
+            assert_eq!(dither_seed(&near), dither_seed(&tones[0]));
+        }
     }
 
     #[test]
