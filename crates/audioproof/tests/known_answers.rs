@@ -144,10 +144,7 @@ fn thd_thdn_sinad_and_noise() {
             line_at(20_050.0, tone.amp * 0.1),
             line_at(5.0, tone.amp * 0.1),
         ];
-        let x = sines(
-            &[tone, h2, h3, h5, other, outside[0], outside[1]],
-            N,
-        );
+        let x = sines(&[tone, h2, h3, h5, other, outside[0], outside[1]], N);
         let r = an::tone_metrics(&x, FS, hz(tone.line), N, AUDIO, 9, None);
         let what = format!("harmonics at {down} dB");
         let thd = together(&[h2.amp, h3.amp, h5.amp]) / tone.amp;
@@ -578,6 +575,10 @@ fn unwanted_tones() {
     figure("above it", &r["above_audio"], "db", -80.0, EXACT);
     figure("above it", &r["above_audio"], "hz", hz(high.line), 1e-6);
     figure("both", &r, "count_above", 2.0, 0.0);
+    // this one reads a single line of the spectrum: the middle of the window's main lobe has 0.380 of the power of a tone
+    let r = an::alias_images(&x, FS, hz(tone.line), N);
+    figure("highest line", &r, "image_db", -80.0 - 4.2027, EXACT);
+    figure("highest line", &r, "image_hz", hz(high.line), 1e-6);
 }
 
 /// A decoder that adds a tone at 3 kHz for 30 ms after a burst.

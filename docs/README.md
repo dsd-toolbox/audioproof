@@ -19,6 +19,7 @@ The documentation index for audioproof, the tool that checks the audio quality o
 - [Methodology limits](methodology-limits.md): what the tool can and cannot claim, and what follows AES17.
 - [Measurement footprint](footprint.md): what is measured, why and how.
 - [Accuracy](accuracy.md): how the numbers were validated, with tolerances and known limits.
+- [Known answers](known-answers.md): the signal with a known answer behind each figure, and the allowed error.
 - [Performance](performance.md): peak memory and run time of the release build.
 - [Reference tools](reference-tools.md): other tools to compare against.
 - [Icon](assets/README.md): the project icon and its files.
