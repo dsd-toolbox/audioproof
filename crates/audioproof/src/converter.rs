@@ -531,8 +531,7 @@ impl Device for Converter {
         work: &mut Work,
         ctl: &dyn Control,
     ) -> Result<DsdOut> {
-        self.device()
-            .reference_convert(dsd, target_rate, work, ctl)
+        self.device().reference_convert(dsd, target_rate, work, ctl)
     }
 }
 
@@ -598,7 +597,8 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn the_memory_of_this_process_can_be_read() {
-        let held = vec![1u8; 32 << 20];
+        // the optimiser leaves out a block nobody reads
+        let held = std::hint::black_box(vec![1u8; 32 << 20]);
         let kib = peak_kib(std::process::id()).unwrap();
         assert!(kib as usize >= held.len() / 1024, "{kib}");
         assert!(peak_kib(u32::MAX).is_none());

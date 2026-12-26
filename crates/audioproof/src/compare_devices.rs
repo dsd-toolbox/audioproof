@@ -161,8 +161,7 @@ fn writes(metrics: &Value) -> Value {
 fn figure(metrics: &Value, c: &Column) -> Option<(f64, Option<f64>)> {
     c.paths.iter().find_map(|path| {
         let interval = &metrics["repeatability"]["figures"][path.join(".")];
-        if let (Some(mid), Some(half)) =
-            (interval["mid_db"].as_f64(), interval["half_db"].as_f64())
+        if let (Some(mid), Some(half)) = (interval["mid_db"].as_f64(), interval["half_db"].as_f64())
         {
             return Some((mid, Some(half)));
         }
@@ -212,7 +211,8 @@ fn measure(
     // one cause, such as a program that does not start, fails every test in the same words
     let failed = result["errors"].as_array().into_iter().flatten();
     for test in failed.filter_map(Value::as_str) {
-        let why = result["not_run"][test].as_str().unwrap_or("failed");
+        let why = result["not_run"][test].as_str().unwrap_or("a test failed");
+        let why = why.strip_prefix("failed: ").unwrap_or(why);
         if !problems.iter().any(|p| p == why) {
             problems.push(why.into());
         }
