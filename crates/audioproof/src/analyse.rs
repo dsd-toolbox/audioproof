@@ -974,7 +974,10 @@ pub fn response_metrics(f: &[f64], mag_db: &[f64], ref_f: f64, passband: (f64, f
     Value::Object(out)
 }
 
-/// Largest non-harmonic component below Nyquist relative to the tone (dB) and its frequency.
+/// Highest non-harmonic line of the spectrum below Nyquist relative to the tone (dB) and its frequency.
+///
+/// One line of the spectrum is read, against the whole tone: a steady tone, which the window spreads over several lines, reads
+/// 4.20 dB below its level. `alias_tones` and `image_rejection` in the results do not use this and have the full level.
 pub fn alias_images(x: &[f64], fs: f64, f0: f64, nfft: usize) -> Value {
     let p = power_spectrum(x, nfft, Win::Bh7);
     let k0 = tone_bin(f0, nfft, fs);
