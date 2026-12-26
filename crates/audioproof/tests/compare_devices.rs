@@ -230,3 +230,40 @@ fn a_converter_that_takes_stereo_only_gets_stereo() {
     let row = &rows(&o)[0];
     assert_eq!((&row["name"], &row["channels"]), (&"two".into(), &2.into()));
 }
+
+/// The same with every real engine this machine has. The image is this program and its libraries.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_real_container_engine_converts() {
+    let output = |c: &mut Command| c.output().ok().filter(|o| o.status.success());
+    let dir = tempfile::tempdir().unwrap();
+    let image = format!("localhost/audioproof-test:{}", std::process::id());
+    for engine in ["podman", "docker"] {
+        if output(Command::new(engine).arg("info")).is_none() {
+            println!("SKIPPED: {engine} cannot be used here");
+            continue;
+        }
+        std::fs::create_dir_all(dir.path().join("usr/bin")).unwrap();
+        std::fs::copy(BIN, dir.path().join("usr/bin/audioproof")).unwrap();
+        let libraries = text(&output(Command::new("ldd").arg(BIN)).unwrap().stdout);
+        let libraries = libraries
+            .split_whitespace()
+            .filter_map(|w| w.strip_prefix('/'));
+        let tar = dir.path().join("image.tar");
+        let mut pack = Command::new("tar");
+        pack.arg("-chf").arg(&tar).arg("-C").arg(dir.path());
+        pack.args(["usr/bin/audioproof", "-C", "/"]).args(libraries);
+        output(&mut pack).unwrap();
+        output(Command::new(engine).arg("import").arg(&tar).arg(&image)).unwrap();
+        let more = format!(
+            "command = 'audioproof modulate {{input}} {{output}} {{rate}}'\ncontainer = '{image}'"
+        );
+        let suite = format!("[suite]\nengine = '{engine}'\n{}", device("x", &more));
+        let o = compare(dir.path(), &suite, &[]).output().unwrap();
+        let _ = output(Command::new(engine).args(["rmi", &image]));
+        let all = text(&o.stdout) + &text(&o.stderr);
+        assert_eq!(o.status.code(), Some(0), "{engine}: {all}");
+        println!("{engine}: {}", rows(&o)[0]["speed"]);
+        assert!(sinad(&rows(&o)[0]) > 130.0, "{engine}: {all}");
+    }
+}
