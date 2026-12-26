@@ -46,6 +46,8 @@ fn spoil(kind: &str, mut x: Vec<Vec<f64>>, rate: u32) -> Option<Vec<Vec<f64>>> {
         "delayed" => x.iter_mut().for_each(|c| {
             c.splice(0..0, vec![0.0; rate as usize / 200]);
         }),
+        // no fault: a converter that refuses one channel
+        "stereoonly" if x.len() == 1 => std::process::exit(4),
         "crashing" => std::process::exit(3),
         "hanging" => std::thread::sleep(std::time::Duration::from_secs(600)),
         _ => {}
@@ -503,4 +505,48 @@ fn pcm_stage() {
     table("pcm-stage", "0", &DESCRIBED, &|cmd, _| {
         words(&["pcm-stage", "--command", cmd, "--rates", "44100"])
     });
+}
+
+/// A converter that takes stereo only: one sentence with one channel, all figures with two. In a suite the other devices are
+/// measured all the same.
+#[test]
+fn a_converter_for_stereo_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("r.json");
+    let cmd = converter("stereoonly", "0");
+    let go = |channels: &str| {
+        let a = [
+            "measure",
+            "--device",
+            &cmd,
+            "--class",
+            "A",
+            "--profile",
+            "tiny",
+            "--only",
+            "levels,noise,polarity",
+            "--channels",
+            channels,
+            "--out",
+            out.to_str().unwrap(),
+        ];
+        run(&words(&a))
+    };
+    let (code, err) = go("1");
+    assert_eq!(code, Some(1), "{err}");
+    assert_eq!(err.matches("--channels 2").count(), 1, "{err}");
+    assert!(!out.exists() && !err.contains("noise: failed"), "{err}");
+    let (code, err) = go("2");
+    assert_eq!(code, Some(0), "{err}");
+    assert!(err.contains("less good"), "{err}");
+    let suite = dir.path().join("s.toml");
+    let text = format!(
+        "[suite]\nprofile = 'tiny'\n[[device]]\nname = 'one'\ncommand = '''{cmd}'''\n[[device]]\nname = 'two'\nchannels = 2\ncommand = '''{cmd}'''\n"
+    );
+    std::fs::write(&suite, text).unwrap();
+    let a = ["run", suite.to_str().unwrap(), "--only", "levels", "--out"];
+    let (code, err) = run(&[words(&a), words(&[dir.path().to_str().unwrap()])].concat());
+    assert_eq!(code, Some(1), "{err}");
+    assert!(!dir.path().join("one").exists());
+    assert!(dir.path().join("two/results.json").exists(), "{err}");
 }

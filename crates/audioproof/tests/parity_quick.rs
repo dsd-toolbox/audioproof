@@ -85,6 +85,11 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
         "null since version 5: the recorded 57, 67 and -27 us are the noise of the stream, and are marked as not measurable",
     ),
     ("BC", "/filter_summary/measurable", "newer than the recorded runs"),
+    (
+        "ABC",
+        "/channels/",
+        "the check between the channels, newer than the recorded runs; src/stereo.rs holds it against known faults",
+    ),
     ("ABC", "/level/", "the level itself, stated since then"),
     (
         "ABC",

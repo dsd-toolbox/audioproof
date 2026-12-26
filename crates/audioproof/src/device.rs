@@ -163,6 +163,32 @@ impl DsdOut {
             gain: 1.0,
         }
     }
+    /// The first channel of this stream and the one of `other` as a stereo stream; `side` is the place of the first, 0 or 1. The
+    /// files stay when the value goes.
+    pub(crate) fn beside(&self, other: DsdFile, side: usize) -> Result<Self> {
+        let (f, c) = self.map[0];
+        let mut map = vec![(0, c), (1, 0)];
+        map.rotate_left(side);
+        Ok(DsdOut {
+            files: vec![DsdFile::open(&self.files[f].path)?, other],
+            map,
+            rate: self.rate,
+            log: vec![],
+            borrowed: true,
+            gain: self.gain,
+        })
+    }
+    /// One channel of a stereo stream.
+    pub(crate) fn only(mut self, ch: usize) -> Result<Self> {
+        if self.map.len() != 2 {
+            return Err(Error::Invalid(format!(
+                "{} channel(s) came back where 2 went in",
+                self.map.len()
+            )));
+        }
+        self.map = vec![self.map[ch]];
+        Ok(self)
+    }
     /// The same stream, decoded `db` louder.
     pub fn with_gain_db(mut self, db: f64) -> Self {
         self.gain = 10f64.powf(db / 20.0);
@@ -342,6 +368,10 @@ pub trait Device: Sync {
     /// Class B: the rate of the DSD it is fed instead of PCM.
     fn source_dsd_rate(&self) -> Option<u32> {
         None
+    }
+    /// The device gets a second channel beside the one a test plays ([`crate::stereo::measure`]).
+    fn fed_in_stereo(&self) -> bool {
+        false
     }
     /// Class B: convert `x[channel][sample]` at `fs` to DSD files under `work`.
     fn pcm_to_dsd(

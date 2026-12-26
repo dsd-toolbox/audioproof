@@ -117,6 +117,15 @@ pub fn check_same_conditions(old: &Value, new: &Value) -> Vec<String> {
             _ => {}
         }
     }
+    // a result without the entry is one of one channel, as all were before there was a choice
+    let channels = |r: &Value| r["run"]["channels"].as_u64().unwrap_or(1);
+    if channels(old) != channels(new) {
+        out.push(format!(
+            "number of channels differs ({} and {})",
+            channels(old),
+            channels(new)
+        ));
+    }
     for (name, r) in [("old", old), ("new", new)] {
         match r["errors"].as_array() {
             Some(e) if e.is_empty() => {}

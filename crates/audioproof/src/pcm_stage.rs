@@ -17,6 +17,9 @@
 //! `gcd(bin, fs)`-th bin; only those bins are counted. The rounding of the output file is a second floor. A level less than
 //! [`LINE_MARGIN_DB`] above its floor is an upper limit.
 //!
+//! **Two channels.** With `--channels 2` both channels are measured at the same time, and each plays its tones in another order, so
+//! that no two tones of the same frequency meet. While one is silent the other plays 1 kHz at -1 dBFS.
+//!
 //! **Proof.** Before a command is measured, a stage with a known fault goes the same way: it is delayed by 7 samples, inverted, and
 //! then y = x + a x^2 + b x^3. For a tone of amplitude A the lines are known in closed form: the tone has A + 3 b A^3 / 4, the
 //! second harmonic a A^2 / 2, the third b A^3 / 4, and nothing else. The noise next to a tone, unweighted and A-weighted, and its
@@ -29,13 +32,15 @@ use crate::device::{run_template, Work};
 use crate::error::{Error, Result};
 use crate::outformat::AudioFormat;
 use crate::pcm::PcmStream;
-use crate::resampler::{convert_signal, db, gcd, with, Convert};
+use crate::resampler::{convert_channels, convert_signal, db, gcd, with, Convert};
+use crate::stereo;
 use crate::wav::{write_wav, Subtype};
 use dsd_signal::fft::rfft;
 use dsd_signal::Complex64;
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 use std::path::Path;
+use std::time::Instant;
 
 /// The rates that are measured when none is named.
 pub const DEFAULT_RATES: [u32; 2] = [44_100, 96_000];
@@ -97,6 +102,8 @@ struct Seg {
 struct Plan {
     fs: usize,
     segs: Vec<Seg>,
+    /// How many places later each part is played; the last ones come first.
+    shift: usize,
     /// Top of the noise band: 20 kHz, or 0.45 of a low rate.
     top_noise: usize,
 }
@@ -132,6 +139,7 @@ impl Plan {
         let mut p = Plan {
             fs,
             segs,
+            shift: 0,
             top_noise,
         };
         let top = top_response as f64;
@@ -168,7 +176,8 @@ impl Plan {
     }
     /// The first sample of the window of segment `i`, without the delay of the stage.
     fn start(&self, i: usize) -> usize {
-        self.fs + i * self.seg_len() + self.guard_in()
+        let place = (i + self.shift) % self.segs.len();
+        self.fs + place * self.seg_len() + self.guard_in()
     }
     fn total(&self) -> usize {
         self.fs + self.segs.len() * self.seg_len() + self.fs / 2
@@ -780,6 +789,30 @@ fn figures(p: &Plan, a: &Analysis, proof: f64, target: Option<&Target>) -> Resul
     }))
 }
 
+/// The figures of one channel `y` of the output, which played the signal `p`.
+fn read(
+    p: &Plan,
+    y: &[f64],
+    format: &AudioFormat,
+    proof: f64,
+    target: Option<&Target>,
+    ctl: &dyn Control,
+) -> Result<Value> {
+    // a stage that keeps the rate keeps the length, give or take a delay
+    let (slack, given) = (p.fs / 2, p.total());
+    if y.len().abs_diff(given) > slack {
+        return Err(Error::Format(format!(
+            "the output has {} samples and the input {given}: a stage that keeps the rate keeps the length, to within half a second",
+            y.len()
+        )));
+    }
+    let a = analyse(p, y, format, proof, ctl)?;
+    let mut r = figures(p, &a, proof, target)?;
+    r["samples_too_many"] = json!(y.len() as i64 - given as i64);
+    r["output_format"] = format.to_json();
+    Ok(r)
+}
+
 /// Everything about one rate.
 pub fn measure_rate(
     stage: &Convert,
@@ -792,35 +825,170 @@ pub fn measure_rate(
     let x = p.signal();
     let proof = prove(&p, &x, &mut work, ctl)?;
     let (y, format) = convert_signal(&x, rate, rate, stage, &mut work)?;
-    // a stage that keeps the rate keeps the length, give or take a delay
-    let slack = p.fs / 2;
-    if y.len().abs_diff(x.len()) > slack {
-        return Err(Error::Format(format!(
-            "the output has {} samples and the input {}: a stage that keeps the rate keeps the length, to within half a second",
-            y.len(),
-            x.len()
-        )));
+    read(&p, &y, &format, proof, target, ctl)
+}
+
+/// The figures that are compared between two channels: label, place in the figures of a rate, and which one is better.
+fn compared() -> Vec<(String, String, &'static str)> {
+    let mut v = vec![("Gain at 1 kHz".into(), "/gain/gain_db".into(), "")];
+    for (i, l) in HARMONIC_DBFS.iter().enumerate() {
+        v.push((
+            format!("Harmonics at {l:.0} dBFS"),
+            format!("/harmonics/{i}/sum/level_dbfs"),
+            "lower",
+        ));
     }
-    let a = analyse(&p, &y, &format, proof, ctl)?;
-    let mut r = figures(&p, &a, proof, target)?;
-    r["samples_too_many"] = json!(y.len() as i64 - x.len() as i64);
-    r["output_format"] = format.to_json();
-    Ok(r)
+    for (label, key, better) in [
+        ("Noise next to a tone", "noise/next_to_tone/level_dbfs", "lower"),
+        (
+            "Noise next to a tone, A-weighted",
+            "noise/next_to_tone/a_weighted_dbfs",
+            "lower",
+        ),
+        (
+            "Noise of a silent input",
+            "noise/silent_input/level_dbfs",
+            "lower",
+        ),
+        ("Response, lowest", "response/lowest_db", "abs"),
+        ("Response, highest", "response/highest_db", "abs"),
+    ] {
+        v.push((label.into(), format!("/{key}"), better));
+    }
+    v
+}
+
+/// Both channels at one rate: the figures of the left one, those of the right one in `right`, and `channel_comparison`.
+fn measure_both(
+    stage: &Convert,
+    rate: u32,
+    target: Option<&Target>,
+    ctl: &dyn Control,
+) -> Result<Value> {
+    let mut plans = [Plan::new(rate)?, Plan::new(rate)?];
+    plans[1].shift = LEVELS.len();
+    let mut work = Work::new(None)?;
+    let x = [plans[0].signal(), plans[1].signal()];
+    let mut proof = 0.0f64;
+    for (p, x) in plans.iter().zip(&x) {
+        proof = proof.max(prove(p, x, &mut work, ctl)?);
+    }
+    let (y, format) = convert_channels(&x, rate, rate, stage, &mut work)?;
+    drop(x);
+    let one = |i: usize| {
+        read(&plans[i], &y[i], &format, proof, target, ctl).map_err(|e| match e {
+            Error::Cancelled => e,
+            e => Error::Format(format!("{} channel: {e}", stereo::SIDES[i])),
+        })
+    };
+    let (mut left, right) = (one(0)?, one(1)?);
+    let rows: Vec<Value> = compared()
+        .iter()
+        .filter_map(|(label, key, better)| {
+            let of = |v: &Value| v.pointer(key).and_then(Value::as_f64);
+            stereo::row(label, key, better, of(&left), of(&right))
+        })
+        .collect();
+    left["channel_comparison"] = json!(rows);
+    left["right"] = right;
+    Ok(left)
+}
+
+/// What the two channels of the output have to do with each other, from a short file of its own.
+fn check_channels(stage: &Convert, rate: u32) -> Result<Value> {
+    let x = stereo::check_signal(rate);
+    let (y, _) = convert_channels(&x, rate, rate, stage, &mut Work::new(None)?)?;
+    stereo::check_outputs(&y, rate)
+}
+
+/// Does the stage convert a short file with two channels, and not one with one?
+fn stereo_only(stage: &Convert, rate: u32) -> Result<bool> {
+    let [x, _] = stereo::check_signal(rate);
+    match convert_signal(&x, rate, rate, stage, &mut Work::new(None)?) {
+        Ok(_) => Ok(false),
+        Err(Error::Cancelled) => Err(Error::Cancelled),
+        Err(_) => match check_channels(stage, rate) {
+            Err(Error::Cancelled) => Err(Error::Cancelled),
+            r => Ok(r.is_ok()),
+        },
+    }
+}
+
+/// One rate with one or two channels, and the check between the channels. The second value is a fault it found.
+fn measure_channels(
+    stage: &Convert,
+    rate: u32,
+    target: Option<&Target>,
+    channels: u32,
+    ctl: &dyn Control,
+) -> Result<(Value, Option<String>)> {
+    Plan::new(rate)?;
+    if channels == 2 {
+        let check = check_channels(stage, rate)?;
+        let fault = stereo::problem(&check);
+        if check["order"] != "as_given" {
+            return Err(Error::Format(fault.unwrap_or_default()));
+        }
+        let mut r = measure_both(stage, rate, target, ctl)?;
+        r["channels"] = check;
+        return Ok((r, fault));
+    }
+    let t0 = Instant::now();
+    let mut r = match measure_rate(stage, rate, target, ctl) {
+        Err(e) if !matches!(e, Error::Cancelled) && t0.elapsed().as_secs() < 60 => {
+            return Err(match stereo_only(stage, rate)? {
+                true => Error::StereoOnly(format!(
+                    "the stage converts two channels, but not one: measure it with --channels 2. With one channel: {e}"
+                )),
+                false => e,
+            });
+        }
+        r => r?,
+    };
+    // a stage for one channel is measured all the same
+    let (check, fault) = match check_channels(stage, rate) {
+        Err(Error::Cancelled) => return Err(Error::Cancelled),
+        Err(e) => (json!({"not_checked": e.to_string()}), None),
+        Ok(c) => {
+            let fault = stereo::problem(&c);
+            (c, fault)
+        }
+    };
+    r["channels"] = check;
+    Ok((r, fault))
 }
 
 /// The built-in stage that changes nothing.
 fn reference(i: &Path, o: &Path, rate: u32, _: &mut Work) -> Result<()> {
     let (x, _) = PcmStream::open(i)?.read_all()?;
-    write_wav(o, &[x[0].clone()], rate, Subtype::Float64)
+    write_wav(o, &x, rate, Subtype::Float64)
 }
 
-/// Measures the stage at every rate; `None` is the built-in one. A rate that cannot be measured is in `errors`.
+/// Measures the stage at every rate with one channel; `None` is the built-in one. A rate that cannot be measured is in `errors`.
 pub fn run(
     command: Option<&str>,
     rates: &[u32],
     target: Option<&Target>,
     ctl: &dyn Control,
 ) -> Result<Value> {
+    run_channels(command, rates, target, 1, ctl)
+}
+
+/// [`run`] with one or two channels. With two, every rate has the figures of the left channel, those of the right one in `right`,
+/// and both side by side in `channel_comparison`. `channels` of a rate is the check between the channels, which is made in
+/// both cases; a fault it finds is in `errors` as well.
+pub fn run_channels(
+    command: Option<&str>,
+    rates: &[u32],
+    target: Option<&Target>,
+    channels: u32,
+    ctl: &dyn Control,
+) -> Result<Value> {
+    if !(1..=2).contains(&channels) {
+        return Err(Error::Invalid(format!(
+            "{channels} channels: one or two can be measured"
+        )));
+    }
     if let Some(c) = command {
         if let Some(word) = ["{input}", "{output}"].iter().find(|w| !c.contains(**w)) {
             return Err(Error::Invalid(format!("the command has no {word}")));
@@ -845,8 +1013,15 @@ pub fn run(
     let (mut results, mut errors) = (vec![], vec![]);
     for (i, &rate) in rates.iter().enumerate() {
         ctl.progress(i as f64 / rates.len() as f64, &format!("{rate} Hz"));
-        match measure_rate(stage, rate, target, ctl) {
-            Ok(r) => results.push(r),
+        match measure_channels(stage, rate, target, channels, ctl) {
+            Ok((r, fault)) => {
+                results.push(r);
+                if let Some(f) = fault {
+                    errors.push(
+                        json!({"rate_hz": rate, "error": format!("between the channels: {f}"), "measured": true}),
+                    );
+                }
+            }
             Err(Error::Cancelled) => return Err(Error::Cancelled),
             Err(e) => errors.push(json!({"rate_hz": rate, "error": e.to_string()})),
         }
@@ -856,12 +1031,27 @@ pub fn run(
         "class": "E",
         "stage": command.unwrap_or("reference"),
         "version": env!("CARGO_PKG_VERSION"),
+        "channels": channels,
         "rates": results,
         "errors": errors,
     }))
 }
 
-/// The main figures as text, one block for each rate.
+/// The check between the channels as one line of text.
+fn check_text(c: &Value) -> String {
+    if let Some(why) = c["not_checked"].as_str() {
+        return format!("not checked with two channels: {why}");
+    }
+    let mut parts = match stereo::problem(c) {
+        Some(p) => vec![format!("FAULT: {p}")],
+        None => vec!["in order, with the same gain and delay".to_string()],
+    };
+    let remarks = c["remarks"].as_array().into_iter().flatten();
+    parts.extend(remarks.filter_map(|r| r.as_str().map(String::from)));
+    parts.join("; ")
+}
+
+/// The main figures as text, one block for each rate, or for each channel of a rate.
 pub fn table(r: &Value) -> String {
     let mut out = String::new();
     let mut line = |name: &str, text: String| {
@@ -891,8 +1081,19 @@ pub fn table(r: &Value) -> String {
         3 => "3rd".to_string(),
         m => format!("{m}th"),
     };
+    // title, figures, and with the last block of a rate what belongs to both channels
+    let mut blocks: Vec<(String, &Value, Option<&Value>)> = vec![];
     for p in r["rates"].as_array().into_iter().flatten() {
-        line(&format!("{} Hz", p["rate_hz"]), String::new());
+        let title = format!("{} Hz", p["rate_hz"]);
+        if p["right"].is_object() {
+            blocks.push((format!("{title}, {}", stereo::SIDES[0]), p, None));
+            blocks.push((format!("{title}, {}", stereo::SIDES[1]), &p["right"], Some(p)));
+        } else {
+            blocks.push((title, p, Some(p)));
+        }
+    }
+    for (title, p, both) in blocks {
+        line(&title, String::new());
         let g = &p["gain"];
         line(
             "gain",
@@ -1013,12 +1214,117 @@ pub fn table(r: &Value) -> String {
                 ),
             );
         }
+        let Some(both) = both else { continue };
+        if both["channels"].is_object() {
+            line("channels", check_text(&both["channels"]));
+        }
+        if let Some(rows) = both["channel_comparison"].as_array() {
+            for l in stereo::rows_table(rows).lines() {
+                line("", l.to_string());
+            }
+        }
     }
     for e in r["errors"].as_array().into_iter().flatten() {
         line(
-            "NOT MEASURED",
+            if e["measured"] == true {
+                "FAULT"
+            } else {
+                "NOT MEASURED"
+            },
             format!("{} Hz: {}", e["rate_hz"], e["error"].as_str().unwrap_or("")),
         );
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::control::NoControl;
+    use crate::rng::Pcg64;
+
+    const RATE: u32 = 44_100;
+
+    /// A stage that changes the channels with `fault`; no channel left means that it refuses the file.
+    fn stage(
+        fault: impl Fn(&mut Vec<Vec<f64>>),
+    ) -> impl Fn(&Path, &Path, u32, &mut Work) -> Result<()> {
+        move |i, o, rate, _| {
+            let (mut x, _) = PcmStream::open(i)?.read_all()?;
+            fault(&mut x);
+            if x.is_empty() {
+                return Err(Error::Invalid("the stage refuses this".into()));
+            }
+            write_wav(o, &x, rate, Subtype::Float64)
+        }
+    }
+
+    #[test]
+    fn both_channels_are_measured_at_once() {
+        let noisy = stage(|x| {
+            if let [_, r] = &mut x[..] {
+                let mut rng = Pcg64::seed(4);
+                r.iter_mut()
+                    .for_each(|v| *v += (rng.random() - 0.5) * 2.45e-4);
+            }
+        });
+        let (r, fault) = measure_channels(&noisy, RATE, None, 2, &NoControl).unwrap();
+        assert_eq!(fault, None);
+        let noise = |v: &Value| v["noise"]["silent_input"]["level_dbfs"].as_f64().unwrap();
+        // the left one is silent while the right one plays 1 kHz at -1 dBFS
+        assert!(noise(&r) < -150.0, "{}", noise(&r));
+        // uniform noise 2.45e-4 wide: -80 dBFS, and of that the part up to 20 kHz
+        assert!(
+            (noise(&r["right"]) + 80.4).abs() < 0.3,
+            "{}",
+            noise(&r["right"])
+        );
+        let rows = r["channel_comparison"].as_array().unwrap();
+        let row = rows
+            .iter()
+            .find(|r| r["key"] == "/noise/silent_input/level_dbfs")
+            .unwrap();
+        assert_eq!(row["worse"], "right");
+        let text = table(&json!({"rates": [r], "errors": []}));
+        assert!(
+            text.contains("44100 Hz, left") && text.contains("44100 Hz, right"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_fault_between_the_channels_is_found_with_one_channel_too() {
+        let late = stage(|x| {
+            if let [_, r] = &mut x[..] {
+                r.insert(0, 0.0);
+                r.pop();
+            }
+        });
+        let (r, fault) = measure_channels(&late, RATE, None, 1, &NoControl).unwrap();
+        assert!(fault.unwrap().contains("later"));
+        assert_eq!(r["gain"]["polarity_inverted"], false);
+        let swapped = stage(|x| x.reverse());
+        let e = measure_channels(&swapped, RATE, None, 2, &NoControl).unwrap_err();
+        assert!(e.to_string().contains("swapped"), "{e}");
+    }
+
+    #[test]
+    fn a_stage_for_one_or_for_two_channels_only() {
+        let mono = stage(|x| {
+            if x.len() == 2 {
+                x.clear()
+            }
+        });
+        let (r, fault) = measure_channels(&mono, RATE, None, 1, &NoControl).unwrap();
+        assert_eq!(fault, None);
+        assert!(r["channels"]["not_checked"].is_string());
+        let pair = stage(|x| {
+            if x.len() == 1 {
+                x.clear()
+            }
+        });
+        let e = measure_channels(&pair, RATE, None, 1, &NoControl).unwrap_err();
+        assert!(e.to_string().contains("--channels 2"), "{e}");
+        assert!(measure_channels(&pair, RATE, None, 2, &NoControl).is_ok());
+    }
 }

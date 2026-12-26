@@ -395,8 +395,20 @@ pub(crate) fn convert_signal(
     with: &Convert,
     work: &mut Work,
 ) -> Result<(Vec<f64>, outformat::AudioFormat)> {
+    let (mut y, format) = convert_channels(&[x.to_vec()], from, to, with, work)?;
+    Ok((y.remove(0), format))
+}
+
+/// [`convert_signal`] with any number of channels; as many have to come back.
+pub(crate) fn convert_channels(
+    x: &[Vec<f64>],
+    from: u32,
+    to: u32,
+    with: &Convert,
+    work: &mut Work,
+) -> Result<(Vec<Vec<f64>>, outformat::AudioFormat)> {
     let (i, o) = (work.path("input.wav"), work.path("output.wav"));
-    write_wav(&i, &[x.to_vec()], from, Subtype::Pcm32)?;
+    write_wav(&i, x, from, Subtype::Pcm32)?;
     let done = with(&i, &o, to, work);
     let _ = std::fs::remove_file(&i);
     done?;
@@ -406,24 +418,28 @@ pub(crate) fn convert_signal(
     let format = outformat::audio_format(&o)?;
     let read = PcmStream::open(&o).and_then(|s| s.read_all());
     let _ = std::fs::remove_file(&o);
-    let (mut y, rate) = read?;
+    let (y, rate) = read?;
     if rate != to {
         return Err(Error::Format(format!(
             "the converter was asked for {to} Hz and wrote {rate} Hz"
         )));
     }
-    if y.len() != 1 {
+    if y.len() != x.len() {
         return Err(Error::Format(format!(
-            "the converter was given one channel and wrote {}",
+            "the converter was given {} and wrote {}",
+            match x.len() {
+                1 => "one channel".into(),
+                n => format!("{n} channels"),
+            },
             y.len()
         )));
     }
-    if y[0].iter().any(|v| !v.is_finite()) {
+    if y.iter().flatten().any(|v| !v.is_finite()) {
         return Err(Error::Format(
             "the output holds a value that is not a number or is infinite".into(),
         ));
     }
-    Ok((y.remove(0), format))
+    Ok((y, format))
 }
 
 /// Measures the linear interpolation and returns the largest difference from its formula.

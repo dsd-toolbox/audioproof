@@ -18,6 +18,7 @@ use crate::outformat;
 use crate::repeat::Realisation;
 use crate::rng::Pcg64;
 use crate::signals as sg;
+use crate::stereo;
 use dsd_signal::conv::{fftconvolve, Mode};
 use dsd_signal::fft::{irfft, rfft};
 use dsd_signal::fir::firwin_bandpass;
@@ -190,7 +191,7 @@ fn f(v: &Value, k: &str) -> f64 {
     v[k].as_f64().unwrap_or(f64::NAN)
 }
 
-fn tpdf(n: usize, rng: &mut Pcg64) -> Vec<f64> {
+pub(crate) fn tpdf(n: usize, rng: &mut Pcg64) -> Vec<f64> {
     let a: Vec<f64> = (0..n).map(|_| rng.random()).collect();
     let b: Vec<f64> = (0..n).map(|_| rng.random()).collect();
     a.iter()
@@ -203,7 +204,7 @@ fn tone(f0: f64, level: f64, fs: u32, n: usize) -> Vec<f64> {
     sg::sine(f0, level, fs as f64, n, 0.0)
 }
 
-fn cfreq(f: f64) -> f64 {
+pub(crate) fn cfreq(f: f64) -> f64 {
     sg::coherent_freq(f, REF_FS, REF_NFFT)
 }
 
@@ -417,7 +418,7 @@ fn judge_stability(levels: &mut Map<String, Value>, base: &str) {
 }
 
 /// The audio band of a record at 44.1 or 48 kHz, and how many samples of the record one of its samples stands for.
-fn audio_band(y: &[f64], fs: u32) -> Result<(Vec<f64>, usize)> {
+pub(crate) fn audio_band(y: &[f64], fs: u32) -> Result<(Vec<f64>, usize)> {
     let base = if fs % 44_100 == 0 { 44_100 } else { 48_000 };
     if fs <= base || fs % base != 0 {
         return Ok((y.to_vec(), 1));
@@ -471,6 +472,27 @@ pub(crate) fn impulse_peak(y: &[f64], fs: u32, from: usize) -> Result<(usize, bo
 /// (DSD rate, PCM rate a class B device reads) to the level of the device there in dB (what is left after a declared gain), or why it
 /// cannot be read.
 type Levels = Arc<Mutex<HashMap<(u32, u32), std::result::Result<f64, String>>>>;
+
+/// The level of a 1 kHz tone at 0 dB SACD at the end of a record, against the input, or why it cannot be read.
+fn read_level(y: &[f64], fs: u32, f: f64) -> std::result::Result<f64, String> {
+    let n = nfft_for(fs as f64, REF_NFFT);
+    let y = tail(y, n);
+    if y.len() < n {
+        return Err("the output is too short to read the level of the converter".into());
+    }
+    let t = tm(y, fs as f64, f, n);
+    let level = t["fundamental_dbfs"].as_f64().map(|v| v - ref_dbfs());
+    // noise alone has some energy at 1 kHz too, but no tone that stands above the rest
+    let stands_out = t["sinad_db"].as_f64().is_some_and(|v| v > 20.0);
+    level
+        .filter(|l| l.is_finite() && *l > LOWEST_LEVEL_DB && stands_out)
+        .ok_or_else(|| {
+            "the 1 kHz tone at 0 dB SACD is not in the output at a level that can be read, so no figure can be given".into()
+        })
+}
+
+/// A converter that needs longer than this to fail with one channel is not tried again with two.
+const SOON_S: u64 = 60;
 
 /// The lowest level of the 1 kHz tone, against the input, at which a device is still measured.
 const LOWEST_LEVEL_DB: f64 = -40.0;
@@ -617,23 +639,24 @@ impl<'a> Chain<'a> {
                 return Err(Error::Invalid(e));
             }
         };
-        let n = nfft_for(fs as f64, REF_NFFT);
-        let y = y.first().map_or(&[][..], |y| tail(y, n));
-        let found = if y.len() < n {
-            Err("the output is too short to read the level of the converter".to_string())
-        } else {
-            let t = tm(y, fs as f64, f, n);
-            let level = t["fundamental_dbfs"].as_f64().map(|v| v - ref_dbfs());
-            // noise alone has some energy at 1 kHz too, but no tone that stands above the rest
-            let stands_out = t["sinad_db"].as_f64().is_some_and(|v| v > 20.0);
-            level
-                .filter(|l| l.is_finite() && *l > LOWEST_LEVEL_DB && stands_out)
-                .ok_or_else(|| {
-                    "the 1 kHz tone at 0 dB SACD is not in the output at a level that can be read, so no figure can be given".into()
-                })
-        };
+        let found = read_level(y.first().map_or(&[][..], |y| y), fs, f);
         known.insert(key, found.clone());
         found.map_err(Error::Invalid)
+    }
+
+    /// Does the device convert two channels? Asked when it did not convert one.
+    fn takes_stereo(&mut self) -> Result<bool> {
+        let ir = self.in_rate;
+        let f = cfreq(1000.0);
+        let x = tone(f, ref_dbfs(), ir, (1.6 * ir as f64) as usize);
+        let two = [x.clone(), x];
+        match self.run_raw(&two, "two_channels", None, REF_FS as u32, 20000.0) {
+            Ok((ys, fs, _)) => {
+                Ok(ys.len() == 2 && ys.iter().all(|y| read_level(y, fs, f).is_ok()))
+            }
+            Err(Error::Cancelled) => Err(Error::Cancelled),
+            Err(_) => Ok(false),
+        }
     }
 
     /// [`Self::run`] with the level as the device wrote it.
@@ -1809,7 +1832,24 @@ impl Ctx<'_, '_> {
         Ok(())
     }
 
+    /// What the two channels of the output have to do with each other, see [`stereo`].
+    fn channels(&mut self) -> Result<Value> {
+        let x = stereo::check_signal(self.in_rate);
+        let (ys, fs, _) = self
+            .ch
+            .run_raw(&x, "channels", None, REF_FS as u32, 20000.0)?;
+        stereo::check_outputs(&ys, fs)
+    }
+
+    /// Crosstalk and match of two channels, and before it the check that they are the right ones. A fault there fails the test.
     fn crosstalk(&mut self) -> T {
+        let mut check = self.channels()?;
+        let problem = stereo::problem(&check);
+        if check["order"] != "as_given" {
+            // the figures would compare the wrong channels
+            self.m.insert("channels".into(), check);
+            return Err(Error::Invalid(problem.unwrap_or_default()).into());
+        }
         let ir = self.in_rate;
         let seg = (self.prof.seg_s * ir as f64) as usize + (0.8 * ir as f64) as usize;
         let mut rng = Pcg64::seed(11);
@@ -1842,12 +1882,17 @@ impl Ctx<'_, '_> {
                 REF_FS as u32,
                 20000.0,
             )?;
+            if fq == 1000.0 {
+                // true: no dither, or the same one in both channels
+                check["same_output_for_same_input"] = json!(both[0] == both[1]);
+            }
             let bm = an::channel_match(tail(&both[0], n), tail(&both[1], n), fs3 as f64, f0, n);
             out.insert(format!("{}", fq as i64), json!({"left_to_right_db": an::crosstalk(&ld, &rs, fs as f64, f0, n), "right_to_left_db": an::crosstalk(&rd, &ls, fs2 as f64, f0, n),
                 "gain_diff_db": bm["gain_diff_db"], "phase_diff_deg": bm["phase_diff_deg"]}));
         }
         self.m.insert("crosstalk".into(), Value::Object(out));
-        Ok(())
+        self.m.insert("channels".into(), check);
+        problem.map_or(Ok(()), |p| Err(Error::Invalid(p).into()))
     }
 
     fn imd_sweep(&mut self) -> T {
@@ -2635,6 +2680,28 @@ pub(crate) fn measure_once(
     order.sort_by_key(|&i| LONGEST.iter().position(|n| *n == list[i]).unwrap_or(99));
     let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let (lat, levels) = (Arc::default(), Levels::default());
+    // the level first: a converter that takes stereo only is named once, and not by every test
+    let mut ntf = Map::new();
+    if list.iter().any(|t| *t != "reference_floor") {
+        let mut ch = Chain::new(dev, in_rate, ctl)?;
+        ch.levels = levels.clone();
+        ch.real = real;
+        let t0 = Instant::now();
+        match ch.level() {
+            Ok(_) => {}
+            Err(Error::Cancelled) => return Err(Error::Cancelled),
+            Err(e) => {
+                let soon = t0.elapsed().as_secs() < SOON_S;
+                if soon && !dev.fed_in_stereo() && Chain::new(dev, in_rate, ctl)?.takes_stereo()? {
+                    return Err(Error::StereoOnly(format!(
+                        "{} converts two channels, but not one: measure it with --channels 2 (channels = 2 in a suite file). With one channel: {e}",
+                        dev.name()
+                    )));
+                }
+            }
+        }
+        ntf = ch.ntf;
+    }
     let results: Mutex<Vec<Option<Result<Step>>>> = Mutex::new(list.iter().map(|_| None).collect());
     let work = || {
         while let Some(&i) = order.get(next.fetch_add(1, Ordering::Relaxed)) {
@@ -2668,7 +2735,7 @@ pub(crate) fn measure_once(
             json!({"measured_db": l + declared, "declared_db": declared, "deviation_db": l}),
         );
     }
-    let (mut plots, mut ntf) = (Map::new(), Map::new());
+    let mut plots = Map::new();
     let (mut not_run, mut errors, mut timing) = (Map::new(), vec![], Map::new());
     let mut notes: Vec<String> = vec![];
     let (mut out_rate, mut not_for) = (None, Vec::<String>::new());

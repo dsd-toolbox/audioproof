@@ -36,6 +36,7 @@ pub mod repeat;
 pub mod resampler;
 pub mod rng;
 pub mod signals;
+pub mod stereo;
 pub mod stimuli;
 pub mod verify;
 pub mod wav;
