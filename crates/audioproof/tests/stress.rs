@@ -32,8 +32,9 @@ enum Fault {
     GivesUp,
 }
 
-/// The built-in modulator with a limiter: within 1 ms of a sample above 0.72 the signal is turned down by 12 dB. The loud signals
-/// have such a sample in every millisecond, so all of them come out 12 dB lower and otherwise unchanged.
+/// The built-in modulator with a limiter: within 1 ms of a sample above 0.72 the signal is turned down by 24 dB. The loud signals
+/// have such a sample in every millisecond, so all of them come out 24 dB lower and otherwise unchanged. 12 dB are not enough:
+/// between the samples, random signs 6 dB above full scale go far beyond their own level and overload the modulator.
 struct Limited {
     klass: DeviceClass,
     fault: Fault,
@@ -53,7 +54,7 @@ impl Limited {
         for i in (0..x.len()).filter(|&i| x[i].abs() > 0.72) {
             let end = (i + near + 1).min(x.len());
             for v in &mut y[i.saturating_sub(near).max(done).min(end)..end] {
-                *v *= 0.25;
+                *v /= 16.0;
             }
             done = end;
         }
@@ -173,7 +174,7 @@ fn a_limiter_is_no_fault_and_its_level_is_read() {
     assert!(r.get("FAIL").is_none());
     for row in rows(&r) {
         assert!(
-            (num(&row["level_change_db"]) + 12.04).abs() < 0.1,
+            (num(&row["level_change_db"]) + 24.08).abs() < 0.1,
             "{row:#}"
         );
         assert!(num(&row["noise_dbfs"]) < -100.0, "{row:#}");
@@ -272,7 +273,9 @@ fn an_offset_silence_and_an_error_are_faults() {
     );
     let (_, fail, _) = class_b(Fault::GivesUp);
     assert!(
-        fail.len() == 1 && fail[0].starts_with("the converter fails (") && fail[0].contains("overload"),
+        fail.len() == 1
+            && fail[0].starts_with("the converter fails (")
+            && fail[0].contains("overload"),
         "{fail:?}"
     );
 }
@@ -288,7 +291,7 @@ fn class_c() {
         assert_eq!(row["recovered"], true, "{row:#}");
         assert_eq!(row["in_rate"], Value::Null);
         let change = num(&row["level_change_db"]);
-        assert!((change + 12.04).abs() < 0.1, "{row:#}");
+        assert!((change + 24.08).abs() < 0.1, "{row:#}");
         assert!(num(&row["noise_dbfs"]) < -100.0, "{row:#}");
     }
     let r = measured(DeviceClass::C, Fault::Latches, "tiny");
