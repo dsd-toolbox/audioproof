@@ -244,8 +244,20 @@ fn noise_in_bands_weighted_and_as_a_density() {
     let density = db(rms * 2f64.sqrt()) - 10.0 * (FS / 2.0).log10();
     let of_width = |hz: f64| density + 10.0 * hz.log10();
     figure("white", &r["bands"], "20-20000", of_width(19_980.0), 0.05);
-    figure("white", &r["bands"], "20000-40000", of_width(20_000.0), 0.05);
-    figure("white", &r["bands"], "40000-80000", of_width(40_000.0), 0.05);
+    figure(
+        "white",
+        &r["bands"],
+        "20000-40000",
+        of_width(20_000.0),
+        0.05,
+    );
+    figure(
+        "white",
+        &r["bands"],
+        "40000-80000",
+        of_width(40_000.0),
+        0.05,
+    );
     figure("white", &r, "unweighted_dbfs", of_width(19_980.0), 0.05);
     let weight: f64 = (20..20_000)
         .map(|f| amp(a_weighting(f as f64 + 0.5)).powi(2))
@@ -556,7 +568,13 @@ fn unwanted_tones() {
     let x = sines(&[tone, low, high], N);
     let r = an::spur_report(&x, FS, hz(tone.line), N, -100.0);
     figure("in the audio band", &r["audio_band"], "db", -95.0, EXACT);
-    figure("in the audio band", &r["audio_band"], "hz", hz(low.line), 1e-6);
+    figure(
+        "in the audio band",
+        &r["audio_band"],
+        "hz",
+        hz(low.line),
+        1e-6,
+    );
     figure("above it", &r["above_audio"], "db", -80.0, EXACT);
     figure("above it", &r["above_audio"], "hz", hz(high.line), 1e-6);
     figure("both", &r, "count_above", 2.0, 0.0);
@@ -585,13 +603,12 @@ impl Device for SlowToRecover {
         c: &dyn Control,
     ) -> Result<(Vec<Vec<f64>>, u32)> {
         let (mut y, fs) = self.0.dsd_to_pcm(d, tag, w, c)?;
-        let long = (TROUBLE_S * fs as f64) as usize;
-        for ch in &mut y {
-            // the burst is far louder than the tone at -60 dB SACD round it
-            let end = ch.iter().rposition(|v| v.abs() > 0.1).unwrap_or(ch.len());
-            // a steady tone ends with the record and is left alone
-            if end + 4 * long < ch.len() {
-                for (k, v) in ch[end..end + long].iter_mut().enumerate() {
+        if tag == "overload" {
+            // the burst of this test signal ends after 1.05 s
+            let at = |s: f64| (s * fs as f64) as usize;
+            for ch in &mut y {
+                let after = &mut ch[at(1.05)..at(1.05 + TROUBLE_S)];
+                for (k, v) in after.iter_mut().enumerate() {
                     *v += 0.01 * (2.0 * PI * 3000.0 * k as f64 / fs as f64).sin();
                 }
             }
