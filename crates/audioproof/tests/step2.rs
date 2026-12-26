@@ -143,6 +143,10 @@ fn the_gate_refuses_other_conditions_and_scales_that_turn_it_off() {
             "{key} not recorded"
         );
     }
+    // the gate uses no figure of the stress test, and older results do not have it
+    let mut b = a.clone();
+    b["run"]["tests"] = json!(["levels", "noise", "alias_tones", "stress"]);
+    assert!(gate::check_same_conditions(&a, &b).is_empty());
     let mut b = a.clone();
     b["errors"] = json!(["noise"]);
     assert_eq!(gate::check_same_conditions(&a, &b).len(), 1);
@@ -1121,6 +1125,9 @@ impl Device for Turned {
     }
     fn klass(&self) -> DeviceClass {
         self.inner.klass()
+    }
+    fn takes_full_scale(&self) -> bool {
+        self.inner.takes_full_scale()
     }
     fn target_rate(&self) -> Option<u32> {
         self.inner.target_rate()

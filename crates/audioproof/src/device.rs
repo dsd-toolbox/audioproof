@@ -374,6 +374,10 @@ pub trait Device: Sync {
     fn fed_in_stereo(&self) -> bool {
         false
     }
+    /// May the device be given signals above the peak level (71.43 % modulation)? The stress test does not run where not.
+    fn takes_full_scale(&self) -> bool {
+        true
+    }
     /// Class B: convert `x[channel][sample]` at `fs` to DSD files under `work`.
     fn pcm_to_dsd(
         &self,
@@ -407,6 +411,18 @@ pub trait Device: Sync {
             )));
         }
         self.pcm_to_dsd(x, fs, tag, work, ctl)
+    }
+    /// Class B: [`Device::pcm_to_dsd_at`] for samples beyond +-1, which a file of whole numbers cannot hold.
+    fn pcm_to_dsd_float(
+        &self,
+        dsd_rate: u32,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        self.pcm_to_dsd_at(dsd_rate, x, fs, tag, work, ctl)
     }
     /// Class A: convert DSD to PCM `(y[channel], out_rate)`.
     fn dsd_to_pcm(
@@ -552,6 +568,10 @@ impl Device for ReferenceDevice {
     }
     fn extra_rates(&self) -> &[u32] {
         &self.rates
+    }
+    /// The modulator has no overload protection: once it is driven too far, it stays so.
+    fn takes_full_scale(&self) -> bool {
+        self.klass == DeviceClass::A
     }
     fn output_format(&self) -> Option<AudioFormat> {
         (self.klass == DeviceClass::A).then(|| AudioFormat {
@@ -790,6 +810,20 @@ impl Device for CliDevice {
             run_template(&self.command, i, o, rate, work, ctl)
         };
         self.convert(&start, Subtype::Pcm32, dsd_rate, x, fs, tag, work, ctl)
+    }
+    fn pcm_to_dsd_float(
+        &self,
+        dsd_rate: u32,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        let start = |i: &Path, o: &Path, rate, work: &mut Work, ctl: &dyn Control| {
+            run_template(&self.command, i, o, rate, work, ctl)
+        };
+        self.convert(&start, Subtype::Float32, dsd_rate, x, fs, tag, work, ctl)
     }
 }
 

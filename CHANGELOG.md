@@ -12,11 +12,14 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - Library: the modules `compare_devices` and `converter`, and `Subtype::name`.
 - `--channels 2` for `measure`, `quick` and `pcm-stage`, and `channels = 2` in a suite file: the converter gets stereo with another signal in each channel, both are measured, and the less good one is reported beside the difference ([two channels](docs/options.md#two-channels)). It takes about two and a half times as long, and up to four times with a slow converter.
 - A check between the channels, in the crosstalk test and in `pcm-stage`: order, gain, delay, polarity and length, and whether the noise is shared. The result is in `channels`.
-- One more test signal for class A and one for class B, `channels`. `audioproof stimuli --check` with a list of 0.4.0 reports them as not in the list.
+- A [stress test](docs/options.md#the-stress-test) for class B and C, `stress`, in `quick`, `measure` and `run`: six signals at full scale and 6 dB above it, the noise, level, offset and longest run of equal bits during each, and how long the converter needs to come back. The profile `full` plays all PCM rates from 44.1 to 384 kHz. The built-in modulator is not given it.
+- One more test signal for class A, `channels`, and 14 for class B: `channels` and those of the stress test. `audioproof stimuli --check` with a list of 0.4.0 reports them as not in the list.
+- Library: the module `stress`, `Device::takes_full_scale` and `Device::pcm_to_dsd_float`.
 - Library: the module `stereo`, `pcm_stage::run_channels`, `Device::fed_in_stereo` and `Error::StereoOnly`.
 
 ### Changed
 
+- **A class B or C converter that fails at full scale ends with status 1**: an output that stands still, carries a large constant offset or falls silent, or a converter that ends with an error. The sentence starts with `FAIL`, on the terminal and in `results.json`. No figure of the other tests changes, and `gate` and `compare` still take results of 0.4.0.
 - **A fault between the channels ends with status 1**: swapped or mixed channels, more than 0.01 dB or 0.02 microseconds between them, one inverted, or one that ends earlier. Before, only the crosstalk figures showed some of these, with status 0.
 - A converter that takes stereo only gets one sentence that names `--channels 2`, and no longer a failure for every test. No `results.json` is written then, and `run` removes the one of an earlier run.
 

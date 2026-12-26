@@ -90,7 +90,7 @@ The table is printed as Markdown, or as `--format csv` or `json`. With `-o FOLDE
 
 - **The floor of the method** stands below the converters: the built-in converter of the same class and rate, measured in the same way with the same kind of file. A figure within 6 dB of it or beyond it has a `*`: the converter may be better than the figure.
 - **Levels are made equal.** Every figure is referred to the level of the input, so a converter that is 6 dB quieter does not look better or worse for it. The column Level says what each one does to the level ([why](methodology-limits.md#what-the-figures-refer-to)).
-- **What a converter reads.** `in_rate` and `input_format` set the PCM file of a class B converter. 16 and 24 bits get TPDF dither, and their floor is the built-in modulator fed with the same file. A converter that takes stereo only gets [stereo](#two-channels) without being asked, and its less good channel is in the table.
+- **What a converter reads.** `in_rate` and `input_format` set the PCM file of a class B converter. 16 and 24 bits get TPDF dither, another one for every signal, and their floor is the built-in modulator fed with the same file. A converter that takes stereo only gets [stereo](#two-channels) without being asked, and its less good channel is in the table.
 - **Images** are the aliases of a class A converter that writes less than 352.8 kHz, and the images of the input rate for class B.
 - **Speed and memory** come from a run of their own, one converter at a time after its tests: 20 seconds of a tone, three times. The speed is that of the median, as a multiple of real time. The memory is the highest use of the program and those it starts, read every 2 ms on Linux; a peak just before the end can be missed, and other systems show `-`. The built-in converters have neither.
 
@@ -137,6 +137,37 @@ The converter always gets stereo, with another signal in each channel. This is f
 
 A converter that takes stereo only and is measured without the option gets one sentence that says so, status 1, and no result. `run` then removes the `results.json` of an earlier run of that device.
 
+## The stress test
+
+`quick`, `measure` and `run` play signals at full scale to a class B or C converter, and look whether it comes back after them. A converter can be sound up to the peak level, look good in every other figure, and still stick at constant full output after one loud sample.
+
+<!-- docs-run: skip="needs a converter" -->
+```sh
+audioproof measure --device "mymodulator {input} {output}" --class B --profile full --only stress
+```
+
+Each record is a quiet 1 kHz tone, one second of the loud signal, and one second of the quiet tone again. The loud signals are a 1 kHz square wave, random signs (each sample is plus or minus full scale), white noise, a clipped 1 kHz sine, 20 kHz, and 19 and 20 kHz together.
+
+| Converter | Levels | PCM rates |
+|---|---|---|
+| Class B | full scale, and 6 dB above it in a 32-bit float WAV file | profile `quick`: `--in-rate`; profile `full`: also 44.1, 48, 88.2, 96, 176.4, 192, 352.8 and 384 kHz |
+| Class C | full scale: DSD holds no more | none, it gets DSD |
+
+**These are faults.** The first line on the terminal starts with `FAIL`, `results.json` starts with the same sentences under the key `FAIL`, and the status is 1. Without a fault there is no such key.
+
+| Fault | Limit |
+|---|---|
+| the output stands still at constant full output, which can harm loudspeakers | equal bits for more than 2 ms |
+| the output carries a constant offset, which can harm loudspeakers | more than 5 % of full scale |
+| the output falls silent | the loud signal more than 40 dB too low, or the quiet tone more than 20 dB lower than before |
+| the converter fails | it ends with an error, although it converts a tone at that rate |
+
+**"Does not come back" is a result of its own.** It is named on the terminal, and alone it does not change the status. The converter is back when the noise is at most 3 dB above its level from before and the quiet tone within 1 dB of its own. `recovery_ms` says how long that took, in steps of 20 ms, and is null when it did not happen within the second.
+
+`metrics.stress.rows` has the figures of each signal: noise during it, change of its level, constant offset, longest run of equal bits, and the same after it. `not_measured` names what was left out: a rate the converter does not read, or the level above full scale when it reads no floating point or its `input_format` is 16 or 24 bits. Neither is a fault. How the noise is read without a reference, and what that cannot show, is in the [methodology limits](methodology-limits.md#noise-during-a-loud-signal).
+
+The built-in modulator is not given this test. It is a reference for signals up to the peak level and has no overload protection. For the same reason a class B converter with `source = "dsd64"` has no such test: measure it as class C. The profile `gate` leaves it out, and `gate` compares none of its figures.
+
 ## The null test
 
 <!-- docs-run: skip="needs a DSD file and two decoders" -->
@@ -178,7 +209,7 @@ Use a signal that does not repeat. A steady tone that lost whole periods looks t
 
 ## The published test signals
 
-The program carries the SHA-256 of every file the quick profile feeds a class A and a class B device at DSD64 ([the list](../crates/audioproof/data/stimuli.sha256): 43 WAV and 43 DSF files).
+The program carries the SHA-256 of every file the quick profile feeds a class A and a class B device at DSD64 ([the list](../crates/audioproof/data/stimuli.sha256): 56 WAV and 43 DSF files).
 
 <!-- docs-run: skip="needs a built audioproof" -->
 ```sh
@@ -187,9 +218,9 @@ audioproof signals A --class A
 audioproof signals B --class B
 ```
 
-The first command makes the files, compares them with the list and deletes them. The other two write them into the folders `A` and `B`, about 70 MB each (class A: the files of the impulse test, `onebit_*`, are those for a converter with a 44.1 kHz output); `sha256sum -c` reads the list from the folder above.
+The first command makes the files, compares them with the list and deletes them. The other two write them into the folders `A` and `B`, about 70 and 80 MB (class A: the files of the impulse test, `onebit_*`, are those for a converter with a 44.1 kHz output); `sha256sum -c` reads the list from the folder above.
 
-- **PCM files** have to be the same. 40 of them are byte for byte those of the Python version 0.1.4; the three others are the tones that show the level of the converter and the check between the channels.
+- **PCM files** have to be the same. 40 of them are byte for byte those of the Python version 0.1.4; the others are the tones that show the level of the converter, the check between the channels, and the 13 files of the [stress test](#the-stress-test).
 - **DSD files** are the bits of the reference modulator, which is chaotic: one part in 10^14 at its input writes another stream with the same statistics. Another processor or system may write other bits. A difference is reported, and fails only with `--strict-dsd`.
 
 `--check FILE` compares with another list, and `--write FILE` writes the list of this machine. Status 1 means a difference that counts. The list was made on Linux x86-64; nothing is claimed for a system that was not checked.

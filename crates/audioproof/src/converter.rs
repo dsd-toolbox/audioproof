@@ -464,6 +464,9 @@ impl Device for Converter {
     fn source_dsd_rate(&self) -> Option<u32> {
         self.device().source_dsd_rate()
     }
+    fn takes_full_scale(&self) -> bool {
+        self.device().takes_full_scale()
+    }
     fn pcm_to_dsd(
         &self,
         x: &[Vec<f64>],
@@ -493,6 +496,34 @@ impl Device for Converter {
             self.start(i, o, rate, work, ctl)
         };
         d.convert(&start, self.format, dsd_rate, &x, fs, tag, work, ctl)
+    }
+    fn pcm_to_dsd_float(
+        &self,
+        dsd_rate: u32,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        let Program::B(d) = &self.program else {
+            return self
+                .device()
+                .pcm_to_dsd_float(dsd_rate, x, fs, tag, work, ctl);
+        };
+        let format = match self.format {
+            Subtype::Pcm16 | Subtype::Pcm24 => {
+                let name = self.format.name();
+                return Err(Error::Invalid(format!("its input_format is {name}")));
+            }
+            Subtype::Float64 => Subtype::Float64,
+            // 32-bit integers are what a converter gets when nothing is said, so it may read floating point too
+            Subtype::Pcm32 | Subtype::Float32 => Subtype::Float32,
+        };
+        let start = |i: &Path, o: &Path, rate, work: &mut Work, ctl: &dyn Control| {
+            self.start(i, o, rate, work, ctl)
+        };
+        d.convert(&start, format, dsd_rate, x, fs, tag, work, ctl)
     }
     fn dsd_to_pcm(
         &self,
@@ -563,6 +594,28 @@ mod tests {
         let loud = [vec![1.0, -1.0, 1.5]];
         let y = quantised(&loud, Subtype::Pcm16);
         assert!(y[0].iter().all(|v| (-1.0..1.0).contains(v)));
+    }
+
+    #[test]
+    fn the_stress_test_gets_what_the_converter_reads() {
+        let built_in = Converter::new(Program::BuiltIn(ReferenceDevice::new(2_822_400)));
+        assert!(!built_in.takes_full_scale());
+        let device = CliDevice {
+            name: "x".into(),
+            command: "no-such-program {input} {output}".into(),
+            dsd_rate: 2_822_400,
+            gain_db: 0.0,
+            source_dsd: None,
+            rates: vec![],
+        };
+        let c = Converter::new(Program::B(device)).with_format(Subtype::Pcm16);
+        assert!(c.takes_full_scale());
+        let mut work = Work::new(None).unwrap();
+        let x = [vec![1.5; 100]];
+        let ctl = crate::control::NoControl;
+        let e = c.pcm_to_dsd_float(2_822_400, &x, 44_100, "loud", &mut work, &ctl);
+        let e = e.err().unwrap().to_string();
+        assert!(e.contains("input_format is pcm16"), "{e}");
     }
 
     #[test]

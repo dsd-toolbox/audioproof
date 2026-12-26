@@ -19,6 +19,7 @@ use crate::repeat::Realisation;
 use crate::rng::Pcg64;
 use crate::signals as sg;
 use crate::stereo;
+use crate::stress;
 use dsd_signal::conv::{fftconvolve, Mode};
 use dsd_signal::fft::{irfft, rfft};
 use dsd_signal::fir::firwin_bandpass;
@@ -109,7 +110,7 @@ impl Profile {
 }
 
 /// The tests of a device run, in run order.
-pub const STEPS: [&str; 19] = [
+pub const STEPS: [&str; 20] = [
     "reference_floor",
     "levels",
     "thdn_freq",
@@ -127,6 +128,7 @@ pub const STEPS: [&str; 19] = [
     "alias_tones",
     "image_rejection",
     "overload",
+    "stress",
     "rate_null",
     "rate_table",
 ];
@@ -499,7 +501,7 @@ pub struct Chain<'a> {
     dev: &'a dyn Device,
     in_rate: u32,
     dsd_rate: u32,
-    work: Work,
+    pub(crate) work: Work,
     ctl: &'a dyn Control,
     /// Which draw of the test signals goes through the device.
     pub(crate) real: Realisation,
@@ -613,7 +615,7 @@ impl<'a> Chain<'a> {
     }
 
     /// [`Self::level`] for PCM at the rate `ir`. Only a class B device reads PCM; the others are fed by the reference modulator.
-    fn level_at(&mut self, ir: u32) -> Result<f64> {
+    pub(crate) fn level_at(&mut self, ir: u32) -> Result<f64> {
         let ir = if self.is_dsd_in() { self.in_rate } else { ir };
         let key = (self.dsd_rate, ir);
         let shared = self.levels.clone();
@@ -2207,6 +2209,29 @@ impl Ctx<'_, '_> {
         Ok(())
     }
 
+    /// Signals at full scale and above, and whether the converter comes back, see [`stress`].
+    fn stress(&mut self, every_rate: bool) -> T {
+        if self.dev.klass() == DeviceClass::A {
+            return Err(Skip::NotFor("class B and C only".into()));
+        }
+        if !self.dev.takes_full_scale() {
+            return Err(Skip::NotFor("this device is for signals up to the peak level (+3.1 dB SACD): the built-in modulator has no overload protection".into()));
+        }
+        if self.dev.source_dsd_rate().is_some() {
+            return Err(Skip::NotFor("the converter gets DSD from the built-in modulator, which cannot hold these signals: measure it as class C".into()));
+        }
+        if self.in_rate < 44_100 || self.in_rate % 20 != 0 {
+            return Err(Skip::NotRun(format!(
+                "the signals cannot be made at a PCM rate of {} Hz",
+                self.in_rate
+            )));
+        }
+        let lat = self.latency_s()?;
+        let r = stress::run(self.ch, self.dev, self.in_rate, every_rate, lat, self.ctl)?;
+        self.m.insert("stress".into(), r);
+        Ok(())
+    }
+
     fn rate_null(&mut self) -> T {
         if self.dev.klass() != DeviceClass::C {
             return Err(Skip::NotFor("class C only".into()));
@@ -2468,9 +2493,10 @@ pub fn finish_result(mut res: Value, dev: &dyn Device) -> Value {
 }
 
 /// The tests that take longest, longest first (class A, quick profile).
-const LONGEST: [&str; 9] = [
+const LONGEST: [&str; 10] = [
     "levels",
     "stability",
+    "stress",
     "reference_floor",
     "frequency_response",
     "imd_sweep",
@@ -2545,6 +2571,7 @@ fn run_step(
         "alias_tones" => ctx.alias_tones(),
         "image_rejection" => ctx.image_rejection(&mut not_run),
         "overload" => ctx.overload(),
+        "stress" => ctx.stress(profile == "full"),
         "rate_null" => ctx.rate_null(),
         "rate_table" => ctx.rate_table(),
         _ => Ok(()),
@@ -2667,7 +2694,8 @@ pub(crate) fn measure_once(
     let want = |name: &str| match (only, &default) {
         (Some(o), _) => o.iter().any(|s| s == name),
         (None, Some(d)) => d.contains(&name),
-        _ => true,
+        // it does not exist for class A, and stays out of the list of tests there
+        _ => name != "stress" || dev.klass() != DeviceClass::A,
     };
     let list: Vec<&str> = STEPS.iter().cloned().filter(|s| want(s)).collect();
     // the longest tests first, so that none is left alone at the end
@@ -2766,7 +2794,12 @@ pub(crate) fn measure_once(
     // what the figures were measured with; `gate` compares only results where all of it is the same
     let run = json!({"profile": profile, "in_rate": in_rate, "tests": list, "source_dsd_rate": dev.source_dsd_rate(),
         "output_rate": out_rate});
-    let res = json!({"run": run, "metrics": m, "plots": plots, "not_run": not_run, "not_applicable": not_for, "errors": errors, "notes": notes, "timing_s": timing, "reference_chain_ntf": ntf});
+    let fail = m.get("stress").map(|s| s["fail"].clone());
+    let mut res = json!({"run": run, "metrics": m, "plots": plots, "not_run": not_run, "not_applicable": not_for, "errors": errors, "notes": notes, "timing_s": timing, "reference_chain_ntf": ntf});
+    // faults of the device in plain words. In capitals the key is the first one of the file, and it is there only with a fault
+    if let Some(fail) = fail.filter(|f| f.as_array().is_some_and(|f| !f.is_empty())) {
+        res["FAIL"] = fail;
+    }
     Ok(finish_result(res, dev))
 }
 
