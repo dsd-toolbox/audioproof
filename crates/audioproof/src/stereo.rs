@@ -212,7 +212,12 @@ pub(crate) fn check_outputs(ys: &[Vec<f64>], fs: u32) -> Result<Value> {
             ));
         }
     }
-    let inverted = h[0].impulse.1 * h[1].impulse.1 < 0.0;
+    // right against left, positive when the right one is later
+    let mut delay = (h[1].impulse.0 as f64 - h[0].impulse.0 as f64) / rate;
+    // from the low tone, and not from the signs of the impulses: where a filter makes the largest swings up and down nearly equal,
+    // a little noise decides which one is found
+    let turned = h[1].common[0] / h[0].common[0];
+    let inverted = (turned.arg() + 2.0 * PI * cfreq(COMMON_HZ[0]) * delay).cos() < 0.0;
     let ratio = [0, 1].map(|k| {
         let q = h[1].common[k] / h[0].common[k];
         if inverted {
@@ -221,8 +226,7 @@ pub(crate) fn check_outputs(ys: &[Vec<f64>], fs: u32) -> Result<Value> {
             q
         }
     });
-    // right against left, positive when the right one is later; every step tells the next one which period it is
-    let mut delay = (h[1].impulse.0 as f64 - h[0].impulse.0 as f64) / rate;
+    // every step tells the next one which period it is
     for (q, hz) in ratio.iter().zip(COMMON_HZ.map(cfreq)) {
         let turns = -q.arg() / (2.0 * PI);
         delay = (turns + (hz * delay - turns).round()) / hz;
@@ -528,8 +532,12 @@ fn merge(mut left: Value, mut right: Value) -> Value {
             };
         }
         rows.push(r);
+        let other = at(&mut right, &["metrics", "repeatability", "figures", &key]).cloned();
+        let intervals = at(&mut left, &["metrics", "repeatability", "figures"]);
+        if let (None, Some(all)) = (&other, intervals.and_then(Value::as_object_mut)) {
+            all.remove(&key); // the interval of one channel is not that of both
+        }
         let path = ["metrics", "repeatability", "figures", &key];
-        let other = at(&mut right, &path).cloned();
         if let (Some(a), Some(b)) = (at(&mut left, &path), other) {
             if let (Some(x), Some(y)) = (a["mid_db"].as_f64(), b["mid_db"].as_f64()) {
                 if less_good(better, x, y) == Some(1) {
@@ -740,6 +748,60 @@ mod tests {
         assert!(check_outputs(&vec![vec![0.1; 1000]; 2], FS).is_err());
     }
 
+    /// The same two channels turned up or down: the noise is judged alike, also when it is close to the limit on either side.
+    #[test]
+    fn the_level_does_not_change_the_noise_check() {
+        // white noise of this level in dBFS, the same in both channels
+        let shared = |dbfs: f64, gain: f64| {
+            check(move |y| {
+                for c in y.iter_mut() {
+                    let mut rng = Pcg64::seed(5);
+                    let peak = 1.5f64.sqrt() * db_to_amp(dbfs);
+                    for v in c.iter_mut() {
+                        *v = gain * (*v + peak * (2.0 * rng.random() - 1.0));
+                    }
+                }
+            })
+        };
+        for (dbfs, judged) in [(-156.0, true), (-164.0, false)] {
+            let base = shared(dbfs, 1.0);
+            assert_eq!(base["noise_correlation"].is_f64(), judged, "{dbfs}: {base}");
+            for gain in [0.25, 2.0] {
+                let v = shared(dbfs, gain);
+                assert_eq!(v["remarks"], base["remarks"], "{dbfs}, {gain}");
+                assert_eq!(v["noise_correlation"].is_f64(), judged, "{gain}: {v}");
+                if judged {
+                    let want = base["noise_correlation"].as_f64().unwrap();
+                    near(&v["noise_correlation"], want, 1e-6);
+                }
+            }
+        }
+    }
+
+    /// The largest swings up and down are equal here, and the channels disagree on which one is the largest.
+    #[test]
+    fn a_filter_with_two_equal_swings_is_not_read_as_inverted() {
+        let filtered = |sign: f64| {
+            check(move |y| {
+                let at = (IMPULSE_S * FS as f64) as usize;
+                for (c, d) in y.iter_mut().zip([0, 1]) {
+                    for i in (1..c.len()).rev() {
+                        c[i] -= c[i - 1];
+                    }
+                    c[at + d] *= 1.001;
+                }
+                y[1].iter_mut().for_each(|v| *v *= sign);
+            })
+        };
+        let v = filtered(1.0);
+        assert_eq!((problem(&v), &v["polarity_differs"]), (None, &json!(false)));
+        let v = filtered(-1.0);
+        assert_eq!(
+            problem(&v).unwrap(),
+            "one channel is inverted against the other"
+        );
+    }
+
     /// 16 bits with dither: noise of its own in each channel, and the same noise in both.
     #[test]
     fn a_dither_used_twice_is_named() {
@@ -787,5 +849,17 @@ mod tests {
         assert!(v["metrics"]["tone_0dbsacd"]["sinad_db"].is_null());
         assert_eq!(v["errors"], json!(["levels (right channel)"]));
         assert_eq!(v["not_run"]["levels (right channel)"], "failed: x");
+        // and has no interval either
+        let with_interval = |mut r: Value| {
+            r["metrics"]["repeatability"] =
+                json!({"figures": {"noise.unweighted_dbfs": {"mid_db": -90.0, "half_db": 0.1}}});
+            r
+        };
+        let mut none = result(None, -95.0, 0.0);
+        none["metrics"]["noise"]["unweighted_dbfs"] = Value::Null;
+        none["metrics"]["repeatability"] = json!({"figures": {}});
+        let v = merge(with_interval(result(None, -90.0, 0.0)), none);
+        assert!(v["metrics"]["noise"]["unweighted_dbfs"].is_null());
+        assert_eq!(v["metrics"]["repeatability"]["figures"], json!({}));
     }
 }

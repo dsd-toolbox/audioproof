@@ -1188,6 +1188,13 @@ fn cmd_run(
             Err(Error::StereoOnly(e)) => {
                 eprintln!("{e}");
                 had_error = true;
+                // one of an earlier run would pass for the result of this one
+                let old = out_dir.join(safe_name(name)).join("results.json");
+                match std::fs::remove_file(&old) {
+                    Ok(()) => eprintln!("{name}: removed the result of an earlier run"),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e.into()),
+                }
                 continue;
             }
             r => r?,

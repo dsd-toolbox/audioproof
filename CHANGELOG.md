@@ -14,7 +14,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 ### Changed
 
 - **A fault between the channels ends with status 1**: swapped or mixed channels, more than 0.01 dB or 0.02 microseconds between them, one inverted, or one that ends earlier. Before, only the crosstalk figures showed some of these, with status 0.
-- A converter that takes stereo only gets one sentence that names `--channels 2`, and no longer a failure for every test. No `results.json` is written then.
+- A converter that takes stereo only gets one sentence that names `--channels 2`, and no longer a failure for every test. No `results.json` is written then, and `run` removes the one of an earlier run.
 
 ## 0.4.0 - 2026-12-25
 
