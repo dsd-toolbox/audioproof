@@ -67,7 +67,8 @@ It is the error of the calculation from samples to figure, for these signals. It
 
 ## See also
 
-- [Accuracy](accuracy.md): the validation of the Python version, with SoX and ffmpeg beside it.
+- [Comparison with SoX and ffmpeg](tool-comparison.md): the same files read by all three.
+- [Accuracy](accuracy.md): the validation of the Python version.
 - [Methodology limits](methodology-limits.md): what the figures cannot show.
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
