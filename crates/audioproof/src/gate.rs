@@ -138,6 +138,15 @@ pub fn check_same_conditions(old: &Value, new: &Value) -> Vec<String> {
     if a != b {
         out.push(format!("number of channels differs ({a} and {b})"));
     }
+    // recorded only where it is not the usual one
+    let format = |r: &Value| {
+        let f = r["run"].get("input_format").cloned();
+        f.unwrap_or(json!("pcm32"))
+    };
+    let (a, b) = (format(old), format(new));
+    if a != b {
+        out.push(format!("format of the PCM input differs ({a} and {b})"));
+    }
     for (name, r) in [("old", old), ("new", new)] {
         match r["errors"].as_array() {
             Some(e) if e.is_empty() => {}

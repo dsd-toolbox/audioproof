@@ -6,6 +6,10 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Added
 
+- `compare-devices FILE.toml`: every converter of a suite file is measured with the same signals, and one table (Markdown, CSV and JSON) has them all, sorted, with the level, speed and memory of each and the floor of the method beside them ([many converters in one table](docs/options.md#many-converters-in-one-table)).
+- Suite file: `in_rate` and `input_format` for a class B converter that reads only some PCM files, such as 16 bits at 44.1 kHz. `gate` and `compare` refuse results with different input formats.
+- Suite file: `container` starts a converter in a container without network, with `podman` or `docker` ([how](docs/options.md#a-converter-in-a-container)).
+- Library: the modules `compare_devices` and `converter`, and `Subtype::name`.
 - `--channels 2` for `measure`, `quick` and `pcm-stage`, and `channels = 2` in a suite file: the converter gets stereo with another signal in each channel, both are measured, and the less good one is reported beside the difference ([two channels](docs/options.md#two-channels)). It takes about two and a half times as long, and up to four times with a slow converter.
 - A check between the channels, in the crosstalk test and in `pcm-stage`: order, gain, delay, polarity and length, and whether the noise is shared. The result is in `channels`.
 - A [stress test](docs/options.md#the-stress-test) for class B and C, `stress`, in `quick`, `measure` and `run`: six signals at full scale and 6 dB above it, the noise, level, offset and longest run of equal bits during each, and how long the converter needs to come back. The profile `full` plays all PCM rates from 44.1 to 384 kHz. The built-in modulator is not given it.
