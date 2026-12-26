@@ -107,16 +107,18 @@ impl Signal {
         let tone = |hz: u32| (0..n).map(move |i| wave(i, hz, fs));
         match self {
             // whole numbers: where a sine crosses zero, its sign is a matter of the last bit
-            Signal::Square => (0..n as u64)
-                .map(|i| {
-                    let phase = i * u64::from(TONE_HZ) % u64::from(fs);
-                    if 2 * phase < u64::from(fs) {
-                        1.0
-                    } else {
-                        -1.0
-                    }
-                })
-                .collect(),
+            Signal::Square => centred(
+                (0..n as u64)
+                    .map(|i| {
+                        let phase = i * u64::from(TONE_HZ) % u64::from(fs);
+                        if 2 * phase < u64::from(fs) {
+                            1.0
+                        } else {
+                            -1.0
+                        }
+                    })
+                    .collect(),
+            ),
             Signal::RandomSigns => {
                 let mut rng = Pcg64::seed(671);
                 let mut x: Vec<f64> = (0..n)
@@ -135,12 +137,7 @@ impl Signal {
             }
             Signal::WhiteNoise => {
                 let mut rng = Pcg64::seed(672);
-                let mut x: Vec<f64> = (0..n).map(|_| 2.0 * rng.random() - 1.0).collect();
-                let mean = x.iter().sum::<f64>() / n as f64;
-                x.iter_mut().for_each(|v| *v -= mean);
-                let top = x.iter().fold(0.0f64, |m, v| m.max(v.abs()));
-                x.iter_mut().for_each(|v| *v /= top);
-                x
+                centred((0..n).map(|_| 2.0 * rng.random() - 1.0).collect())
             }
             Signal::ClippedSine => tone(TONE_HZ).map(|v| (2.0 * v).clamp(-1.0, 1.0)).collect(),
             Signal::Tone20k => tone(20_000).collect(),
@@ -150,6 +147,16 @@ impl Signal {
                 .collect(),
         }
     }
+}
+
+/// The same without its constant part, and with its highest peak at full scale. At 44.1 kHz a square wave of 1 kHz has 221 samples
+/// of one sign for 220 of the other.
+fn centred(mut x: Vec<f64>) -> Vec<f64> {
+    let mean = x.iter().sum::<f64>() / x.len() as f64;
+    x.iter_mut().for_each(|v| *v -= mean);
+    let top = x.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+    x.iter_mut().for_each(|v| *v /= top);
+    x
 }
 
 /// Sample `i` of a sine; the phase is reduced in whole numbers, so that every repeat has the same samples.
@@ -682,7 +689,9 @@ mod tests {
             let n = PERIODS * (RATE / REPEATS) as usize;
             let (lines, noise) = lines_and_noise(&y[8820..8820 + n]);
             let want = level_of(&s.period(RATE));
-            assert!((lines - want).abs() < 1.5, "{s:?}: {lines}, {want}");
+            // between the samples, random signs go beyond full scale, which bits cannot follow
+            let lost = if s == Signal::RandomSigns { 2.5 } else { 1.5 };
+            assert!((lines - want).abs() < lost, "{s:?}: {lines}, {want}");
             assert!(noise < -140.0, "{s:?}: {noise}");
         }
     }

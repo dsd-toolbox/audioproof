@@ -900,7 +900,10 @@ mod tests {
         };
         let v = merge(of(Some("a")), of(Some("b")));
         assert_eq!(v["FAIL"], json!(["a", "b (right channel)"]));
-        assert_eq!(merge(of(None), of(Some("b")))["FAIL"], json!(["b (right channel)"]));
+        assert_eq!(
+            merge(of(None), of(Some("b")))["FAIL"],
+            json!(["b (right channel)"])
+        );
         assert_eq!(merge(of(Some("a")), of(None))["FAIL"], json!(["a"]));
         assert!(merge(of(None), of(None)).get("FAIL").is_none());
     }
