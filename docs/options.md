@@ -20,7 +20,7 @@ Every command of the program. `audioproof COMMAND --help` lists the options of o
 | `matrix` | measures with [other modulators and decoders](#the-matrix) than the built-in ones beside the device |
 | `gate` | compares two results and fails when the new one is worse than its repeatability allows |
 | `compare` | compares two results measured with `--repeat` and marks the figures that differ |
-| `audio-verify` | checks that a [FLAC decoder is bit-exact](audio-verify/README.md) and survives damaged files |
+| `audio-verify` | checks that a [FLAC decoder is bit-exact](audio-verify/README.md) and survives damaged files; with `--encoder`, that a [FLAC encoder is lossless](audio-verify/encoder.md) |
 | `flac-decode` | decodes a FLAC file with the strict reference reader into a WAV file |
 | `dr` | dynamic range, loudness, peaks and clipping of a file or a folder (WAV, AIFF, DSF, DSDIFF) |
 | `file` | level, dynamic range and spectrum of a DSF or DSDIFF file |
