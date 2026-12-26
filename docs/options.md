@@ -8,6 +8,7 @@ Every command of the program. `audioproof COMMAND --help` lists the options of o
 |---|---|
 | `quick` | measures one converter: the built-in reference, a known tool, or any command with `{input}` and `{output}` |
 | `run` | runs a suite file (TOML) and writes `results.json` for each device |
+| `compare-devices` | measures every converter of a suite file with the same signals and makes [one table](#many-converters-in-one-table) of them |
 | `measure` | measures a class A, B or C device given by a command, with free choice of rates and tests |
 | `modcheck` | judges a modulator at DSD512 and DSD1024 against fixed limits; with `--source dsd64` a DSD-to-DSD converter |
 | `null` | compares two WAV or AIFF files after aligning them, or one DSD file through two or more [decoders](#the-null-test) |
@@ -58,6 +59,51 @@ When only one of the two is at the floor, the change reads `or more`: the floor 
 The status is 0 when no figure is worse, 1 when one is, and 2 when none is worse but one could not be compared. Results that do not belong together are refused with status 1: another DSD rate, class, profile, input rate, output rate or analysis version, a failed test, or no intervals. `compare` finds small differences; `gate` is the check for a release, with fixed tolerances. `--json FILE` writes the rows.
 
 `measure`, `quick` and `run` end with status 1 when a test failed, when a test you named with `--only` could not be measured, and when nothing was measured at all. A test that does not exist for the device, such as alias images of a modulator, is named and does no harm. A converter has failed when it does not start, ends with an error, writes another DSD rate than it was asked for, another number of channels, or far too little or too much sound. After an hour it is stopped; `--timeout SECONDS` changes that.
+
+## Many converters in one table
+
+<!-- docs-run: skip="needs converters" -->
+```sh
+audioproof compare-devices converters.toml --sort noise -o comparison
+```
+
+The file is a [suite file](#the-suite-file), the same one `run` takes. Every `[[device]]` is a row, and one more for each DSD rate in its `rates`:
+
+<!-- docs-run: skip="an example, not a command" -->
+```toml
+[[device]]
+name = "one"
+class = "B"
+command = "one {input} {output} --rate {rate}"
+rates = [5644800]
+
+[[device]]
+name = "two, reads 16-bit 44.1 kHz only"
+class = "B"
+command = "two -i {input} -o {output}"
+in_rate = 44100
+input_format = "pcm16"
+container = "localhost/two:1.4"
+```
+
+The table is printed as Markdown, or as `--format csv` or `json`. With `-o FOLDER`, or `out` in the file, all three are written there as `comparison.md`, `.csv` and `.json`. `--sort` takes `sinad` (default), `thd`, `dr`, `noise`, `imd`, `images`, `speed` or `memory`, and the best comes first. Rows of another class or DSD rate cannot be compared, so they are sorted by themselves.
+
+- **The floor of the method** stands below the converters: the built-in converter of the same class and rate, measured in the same way with the same kind of file. A figure within 6 dB of it or beyond it has a `*`: the converter may be better than the figure.
+- **Levels are made equal.** Every figure is referred to the level of the input, so a converter that is 6 dB quieter does not look better or worse for it. The column Level says what each one does to the level ([why](methodology-limits.md#what-the-figures-refer-to)).
+- **What a converter reads.** `in_rate` and `input_format` set the PCM file of a class B converter. 16 and 24 bits get TPDF dither, and their floor is the built-in modulator fed with the same file. A converter that takes stereo only gets [stereo](#two-channels) without being asked, and its less good channel is in the table.
+- **Images** are the aliases of a class A converter that writes less than 352.8 kHz, and the images of the input rate for class B.
+- **Speed and memory** come from a run of their own, one converter at a time after its tests: 20 seconds of a tone, three times. The speed is that of the median, as a multiple of real time. The memory is the highest use of the program and those it starts, read every 2 ms on Linux; a peak just before the end can be missed, and other systems show `-`. The built-in converters have neither.
+
+`--repeat 8` gives every figure as an [interval](#repeatability-intervals). Status 0 means that every row has its figures; for a row that does not, the reason is below the table, and the status is 1.
+
+### A converter in a container
+
+`container = "IMAGE"` starts the command of a device in a container, for `compare-devices` and `run`. The first word of `command` is the program in the image; an entry point of the image is not used.
+
+- It has no network, no capabilities and a read-only file system except `/tmp`. The only folder it sees holds its input file and takes its output file.
+- The image has to be on the machine: nothing is fetched. The result names the image and its hash, so `version` is refused.
+- `podman` starts it, or `docker` with `engine = "docker"` in `[suite]`. Docker has to run as a system service, not without root rights.
+- The time in the table includes the start of the container. A container that does not finish in time is stopped and removed.
 
 ## Two channels
 
@@ -303,8 +349,11 @@ class = "A"
 | `source` | class B command | `dsd64` instead of `pcm` |
 | `input_ext` | class A command | `dff` instead of `dsf` |
 | `version` | a command | a command that prints the converter's version; its first line goes into the result |
+| `in_rate` | class B command, or built-in class B | PCM rate it is fed, instead of that of `[suite]` |
+| `input_format` | class B command, or built-in class B | `pcm16`, `pcm24`, `pcm32` (default), `float32` or `float64`; 16 and 24 bits are dithered |
+| `container` | a command | the image [it runs in](#a-converter-in-a-container), without network |
 
-`[suite]` takes `name`, `profile`, `out`, `in_rate` (PCM rate of the test signals, 88200 by default) and `repeat`. Any other key, a value of the wrong kind, or a key that does nothing for the device is refused before anything is measured.
+`[suite]` takes `name`, `profile`, `out`, `in_rate` (PCM rate of the test signals, 88200 by default), `repeat` and `engine` (`podman`, the default, or `docker`). Any other key, a value of the wrong kind, or a key that does nothing for the device is refused before anything is measured.
 
 A converter that takes DSD and writes DSD can be measured as class B with `source = "dsd64"`: `{input}` is then a DSD64 file made by the reference modulator, so its figures include that first stage. To measure it alone, use class C.
 

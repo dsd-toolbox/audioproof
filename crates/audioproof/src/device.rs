@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::time::Duration;
 
 /// Converter class under test.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -785,6 +786,27 @@ impl Device for CliDevice {
         work: &mut Work,
         ctl: &dyn Control,
     ) -> Result<DsdOut> {
+        let start = |i: &Path, o: &Path, rate, work: &mut Work, ctl: &dyn Control| {
+            run_template(&self.command, i, o, rate, work, ctl)
+        };
+        self.convert(&start, Subtype::Pcm32, dsd_rate, x, fs, tag, work, ctl)
+    }
+}
+
+impl CliDevice {
+    /// [`Device::pcm_to_dsd_at`] with the PCM file in the format `format` and the program started by `start`.
+    #[allow(clippy::too_many_arguments)] // those of the trait, and the two choices
+    pub(crate) fn convert(
+        &self,
+        start: &Start,
+        format: Subtype,
+        dsd_rate: u32,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
         if dsd_rate != self.dsd_rate && !self.command.contains("{rate}") {
             return Err(Error::Invalid(format!(
                 "{} writes DSD at {} Hz only, not at {dsd_rate} Hz: its command has no {{rate}}",
@@ -804,9 +826,9 @@ impl Device for CliDevice {
             let files = reference_modulate(x, fs, rate, tag, work, ctl)?;
             DsdOut::from_mono(files).write_to(&i, Kind::Dsf, ctl)?;
         } else {
-            write_wav(&i, x, fs, Subtype::Pcm32)?;
+            write_wav(&i, x, fs, format)?;
         }
-        run_template(&self.command, &i, &o, Some(dsd_rate), work, ctl)?;
+        start(&i, &o, Some(dsd_rate), work, ctl)?;
         let _ = std::fs::remove_file(&i);
         let f = DsdFile::open(&o)?;
         f.validate()?;
@@ -821,15 +843,22 @@ static COMMAND_TIMEOUT_S: AtomicU64 = AtomicU64::new(3600);
 
 /// How long a converter that is started as a command may take for one file, for the whole program; an hour unless set. After that it
 /// is stopped, and its test has failed.
-pub fn set_command_timeout(t: std::time::Duration) {
+pub fn set_command_timeout(t: Duration) {
     COMMAND_TIMEOUT_S.store(t.as_secs().max(1), Ordering::Relaxed);
 }
 
 /// A converter that failed with one channel is tried once with two, to see whether it takes stereo only. Not one that ran into the
 /// time limit, and not one that took a minute to fail: that would cost the same time again.
-pub(crate) fn failed_soon(took: std::time::Duration) -> bool {
+pub(crate) fn failed_soon(took: Duration) -> bool {
     took.as_secs() < COMMAND_TIMEOUT_S.load(Ordering::Relaxed).min(60)
 }
+
+/// How a converter is started on one file: its input, its output, and the rate it has to write.
+pub(crate) type Start<'a> =
+    dyn Fn(&Path, &Path, Option<u32>, &mut Work, &dyn Control) -> Result<()> + 'a;
+
+/// The time between two looks at a running converter.
+const POLL: Duration = Duration::from_millis(20);
 
 /// Run a converter on one file, without a shell and with nothing to read on its standard input.
 pub(crate) fn run_template(
@@ -840,24 +869,41 @@ pub(crate) fn run_template(
     work: &mut Work,
     ctl: &dyn Control,
 ) -> Result<()> {
+    let words = fill_template(command, &i.to_string_lossy(), &o.to_string_lossy(), rate)?;
+    run_words(&words, work, ctl, POLL, &mut |_| {}).map(|_| ())
+}
+
+/// The words of a command with its file names and its rate.
+pub(crate) fn fill_template(
+    command: &str,
+    i: &str,
+    o: &str,
+    rate: Option<u32>,
+) -> Result<Vec<String>> {
     let words = split_command(command)?;
-    let words: Vec<String> = words
-        .iter()
-        .map(|w| {
-            let w = w
-                .replace("{input}", &i.to_string_lossy())
-                .replace("{output}", &o.to_string_lossy());
-            match rate {
-                Some(r) => w.replace("{rate}", &r.to_string()),
-                None => w,
-            }
-        })
-        .collect();
+    let filled = words.iter().map(|w| {
+        let w = w.replace("{input}", i).replace("{output}", o);
+        match rate {
+            Some(r) => w.replace("{rate}", &r.to_string()),
+            None => w,
+        }
+    });
+    Ok(filled.collect())
+}
+
+/// Run a program to its end and say how long it took. `watch` gets its process number every `poll`.
+pub(crate) fn run_words(
+    words: &[String],
+    work: &mut Work,
+    ctl: &dyn Control,
+    poll: Duration,
+    watch: &mut dyn FnMut(u32),
+) -> Result<Duration> {
     let (prog, args) = words
         .split_first()
         .ok_or_else(|| Error::Invalid("empty device command".into()))?;
     let errp = work.path("stderr");
-    let limit = std::time::Duration::from_secs(COMMAND_TIMEOUT_S.load(Ordering::Relaxed));
+    let limit = Duration::from_secs(COMMAND_TIMEOUT_S.load(Ordering::Relaxed));
     let started = std::time::Instant::now();
     let mut child = Command::new(prog)
         .args(args)
@@ -865,14 +911,14 @@ pub(crate) fn run_template(
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::from(std::fs::File::create(&errp)?))
         .spawn()?;
-    let st = loop {
+    let (st, took) = loop {
         if ctl.cancelled() {
             let _ = child.kill();
             let _ = child.wait();
             return Err(Error::Cancelled);
         }
         if let Some(s) = child.try_wait()? {
-            break s;
+            break (s, started.elapsed());
         }
         if started.elapsed() > limit {
             let _ = child.kill();
@@ -882,7 +928,8 @@ pub(crate) fn run_template(
                 limit.as_secs()
             )));
         }
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        watch(child.id());
+        std::thread::sleep(poll);
     };
     if !st.success() {
         let e = std::fs::read_to_string(&errp).unwrap_or_default();
@@ -891,7 +938,7 @@ pub(crate) fn run_template(
             e.trim().chars().take(400).collect::<String>()
         )));
     }
-    Ok(())
+    Ok(took)
 }
 
 /// Did the converter write about as much as it got? A filter may cost some samples at the ends, and a delay may add some. Much
@@ -990,6 +1037,23 @@ impl Device for CliDeviceA {
         work: &mut Work,
         ctl: &dyn Control,
     ) -> Result<(Vec<Vec<f64>>, u32)> {
+        let start = |i: &Path, o: &Path, rate, work: &mut Work, ctl: &dyn Control| {
+            run_template(&self.command, i, o, rate, work, ctl)
+        };
+        self.convert(&start, dsd, tag, work, ctl)
+    }
+}
+
+impl CliDeviceA {
+    /// [`Device::dsd_to_pcm`] with the program started by `start`.
+    pub(crate) fn convert(
+        &self,
+        start: &Start,
+        dsd: &DsdOut,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<(Vec<Vec<f64>>, u32)> {
         let ext = if self.input_kind == Kind::Dff {
             "dff"
         } else {
@@ -998,7 +1062,7 @@ impl Device for CliDeviceA {
         let i = work.path(&format!("{tag}.{ext}"));
         let o = work.path(&format!("{tag}.wav"));
         dsd.write_to(&i, self.input_kind, ctl)?;
-        run_template(&self.command, &i, &o, None, work, ctl)?;
+        start(&i, &o, None, work, ctl)?;
         let fmt = outformat::audio_format(&o)?;
         *self.last_fmt.lock().unwrap() = Some(fmt);
         let (mut y, fs) = PcmStream::open(&o)?.read_all()?;
@@ -1071,10 +1135,27 @@ impl Device for CliDeviceC {
         work: &mut Work,
         ctl: &dyn Control,
     ) -> Result<DsdOut> {
+        let start = |i: &Path, o: &Path, rate, work: &mut Work, ctl: &dyn Control| {
+            run_template(&self.command, i, o, rate, work, ctl)
+        };
+        self.convert(&start, dsd, tag, work, ctl)
+    }
+}
+
+impl CliDeviceC {
+    /// [`Device::dsd_to_dsd`] with the program started by `start`.
+    pub(crate) fn convert(
+        &self,
+        start: &Start,
+        dsd: &DsdOut,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
         let i = work.path(&format!("{tag}-in.dsf"));
         let o = work.path(&format!("{tag}-out.dsf"));
         dsd.write_to(&i, Kind::Dsf, ctl)?;
-        run_template(&self.command, &i, &o, Some(self.target_rate), work, ctl)?;
+        start(&i, &o, Some(self.target_rate), work, ctl)?;
         let _ = std::fs::remove_file(&i);
         let f = DsdFile::open(&o)?;
         f.validate()?;

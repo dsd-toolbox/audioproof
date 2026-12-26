@@ -2,6 +2,7 @@
 
 use audioproof::content;
 use audioproof::control::{CancelOnly, Control, Flag, NoControl};
+use audioproof::converter::{Container, Converter, Engine, Program};
 use audioproof::decoders::{self, Decoder};
 use audioproof::device::{
     preset_command, CliDevice, CliDeviceA, CliDeviceC, Device, DeviceClass, ReferenceDevice,
@@ -9,8 +10,9 @@ use audioproof::device::{
 };
 use audioproof::dsd::Kind;
 use audioproof::error::{Error, Result};
+use audioproof::wav::Subtype;
 use audioproof::{
-    fileanalysis, gate, identical, matrix, measure, modcheck, nulltest, pcm, pcm_stage, plots,
+    compare_devices, fileanalysis, gate, identical, matrix, measure, modcheck, nulltest, pcm, pcm_stage, plots,
     repeat, resampler, stereo, stimuli, verify,
 };
 use clap::{Arg, ArgAction, Command};
@@ -87,7 +89,7 @@ fn cli() -> Command {
     let mut c = cli_base();
     for name in [
         "file", "stimulus", "modulate", "measure", "quick", "run", "null", "modcheck", "dr",
-        "stimuli", "matrix",
+        "stimuli", "matrix", "compare-devices",
     ] {
         c = c.mut_subcommand(name, |s| s.arg(progress_json_arg()));
     }
@@ -100,6 +102,7 @@ fn cli() -> Command {
         "modcheck",
         "resampler",
         "pcm-stage",
+        "compare-devices",
     ] {
         c = c.mut_subcommand(name, |s| {
             s.arg(
@@ -190,6 +193,18 @@ fn cli_base() -> Command {
                 .arg(Arg::new("out").short('o').long("out"))
                 .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]))
                 .arg(only_arg()),
+        )
+        .subcommand(
+            Command::new("compare-devices")
+                .about("Measure every converter of a suite file with the same signals and make one table of them")
+                .long_about("Every [[device]] of the suite file is a row, and one more for each of its `rates`. The built-in converter of the class, measured with the same files, is the floor of the method and stands below them. The level of each converter, its speed and its memory have their own columns.\nStatus 0: every row has its figures. 1: one does not.")
+                .arg(Arg::new("suite").required(true))
+                .arg(Arg::new("sort").long("sort").value_parser(compare_devices::SORT_KEYS).default_value("sinad").help("The column to sort by, best first"))
+                .arg(Arg::new("format").long("format").value_parser(["markdown", "csv", "json"]).default_value("markdown").help("What is printed"))
+                .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]))
+                .arg(jobs_arg())
+                .arg(repeat_arg())
+                .arg(Arg::new("out").short('o').long("out").value_name("FOLDER").help("Write comparison.md, comparison.csv and comparison.json into this folder as well")),
         )
         .subcommand(
             Command::new("null")
@@ -649,6 +664,11 @@ struct SuiteDevice<'a> {
     rates: Vec<u32>,
     source: Option<u32>,
     channels: u32,
+    /// Class B: the PCM rate and format the converter reads.
+    in_rate: Option<u32>,
+    format: Subtype,
+    /// The image its command runs in.
+    container: Option<&'a str>,
 }
 
 fn suite_device(t: &toml::Table) -> Result<SuiteDevice<'_>> {
@@ -714,6 +734,15 @@ fn suite_device(t: &toml::Table) -> Result<SuiteDevice<'_>> {
                 as_rate(v).filter(|n| (1..=2).contains(n))
             })?
             .unwrap_or(1),
+        in_rate: k.rate("in_rate")?,
+        format: k
+            .get(
+                "input_format",
+                "pcm16, pcm24, pcm32, float32 or float64",
+                |v| Subtype::parse(v.as_str()?).ok(),
+            )?
+            .unwrap_or(Subtype::Pcm32),
+        container: k.text("container")?,
     };
     if command.is_some() {
         k.refuse("out_rate", "is for the built-in class A decoder")?;
@@ -721,6 +750,17 @@ fn suite_device(t: &toml::Table) -> Result<SuiteDevice<'_>> {
         k.refuse("gain_db", "is for a converter with a command")?;
         k.refuse("version", "is for a converter with a command")?;
         k.refuse("source", "is for a converter with a command")?;
+        k.refuse("container", "is for a converter with a command")?;
+    }
+    if klass != DeviceClass::B || d.source.is_some() {
+        k.refuse("in_rate", "is for a class B converter that reads PCM")?;
+        k.refuse("input_format", "is for a class B converter that reads PCM")?;
+    }
+    if d.container.is_some() {
+        k.refuse(
+            "version",
+            "is for a command without a container: the result names the image",
+        )?;
     }
     if klass != DeviceClass::A {
         k.refuse("out_rate", "is for the built-in class A decoder")?;
@@ -751,6 +791,7 @@ struct Suite<'a> {
     out: Option<&'a str>,
     in_rate: u32,
     repeat: usize,
+    engine: Engine,
     devices: Vec<SuiteDevice<'a>>,
 }
 
@@ -764,7 +805,7 @@ fn read_suite(doc: &toml::Table) -> Result<Suite<'_>> {
         .ok_or_else(|| Error::Format("suite has no [[device]] tables".into()))?;
     top.finish()?;
     let (mut name, mut profile, mut out, mut in_rate) = (None, None, None, None);
-    let mut repeat = None;
+    let (mut repeat, mut engine) = (None, Engine::Podman);
     if let Some(t) = settings {
         let mut k = Keys::new("[suite]", t);
         (name, profile) = (k.text("name")?, k.text("profile")?);
@@ -772,6 +813,9 @@ fn read_suite(doc: &toml::Table) -> Result<Suite<'_>> {
         repeat = k.get("repeat", "1, or a whole number of at least 8", |v| {
             repeat_count(&v.as_integer()?.to_string()).ok()
         })?;
+        if let Some(e) = k.text("engine")? {
+            engine = Engine::parse(e)?;
+        }
         k.finish()?;
     }
     Ok(Suite {
@@ -780,6 +824,7 @@ fn read_suite(doc: &toml::Table) -> Result<Suite<'_>> {
         out,
         in_rate: in_rate.unwrap_or(88_200),
         repeat: repeat.unwrap_or(1),
+        engine,
         devices: tables
             .into_iter()
             .map(suite_device)
@@ -787,8 +832,50 @@ fn read_suite(doc: &toml::Table) -> Result<Suite<'_>> {
     })
 }
 
+/// A suite file as TOML.
+fn read_toml(path: &Path) -> Result<toml::Table> {
+    toml::from_str(&std::fs::read_to_string(path)?)
+        .map_err(|e| Error::Format(format!("{}: {e}", path.display())))
+}
+
+/// A device of a suite file at one DSD rate, ready to be measured. Its container image is looked up here.
+fn suite_converter(d: &SuiteDevice, dsd_rate: u32, engine: Engine) -> Result<Converter> {
+    let container = d
+        .container
+        .map(|image| Container::new(engine, image))
+        .transpose()
+        .map_err(|e| Error::Invalid(format!("device {:?}: {e}", d.name)))?;
+    let program = build_program(
+        if d.command.is_some() {
+            d.name
+        } else {
+            "reference"
+        },
+        d.klass,
+        dsd_rate,
+        d.out_rate,
+        d.target_rate,
+        d.gain_db,
+        d.rates.clone(),
+        d.command,
+        d.source,
+        d.input,
+    );
+    let c = Converter::new(program)
+        .with_format(d.format)
+        .in_container(container);
+    measure::check_dsd_rates(&c)?;
+    Ok(c)
+}
+
 /// A device of a suite file as a decoder for the null test.
 fn suite_decoder(d: &SuiteDevice) -> Result<Decoder> {
+    if d.container.is_some() {
+        return Err(Error::Invalid(format!(
+            "device {:?}: the null test runs no containers",
+            d.name
+        )));
+    }
     match d.command {
         None => Ok(Decoder::reference(Some(d.name), d.out_rate, d.gain_db)),
         Some(cmd) => Decoder::command(d.name, cmd, d.input, d.gain_db),
@@ -803,8 +890,7 @@ fn cmd_null_dsd(
     opts: &nulltest::NullOptions,
 ) -> Result<ExitCode> {
     let doc: toml::Table = match s.get_one::<String>("suite") {
-        Some(p) => toml::from_str(&std::fs::read_to_string(p)?)
-            .map_err(|e| Error::Format(format!("{p}: {e}")))?,
+        Some(p) => read_toml(Path::new(p))?,
         None => toml::Table::new(),
     };
     let suite = match doc.is_empty() {
@@ -866,7 +952,7 @@ fn null_status<'a>(results: impl Iterator<Item = (&'a str, &'a Value)>) -> ExitC
 }
 
 #[allow(clippy::too_many_arguments)] // one argument per CLI option
-fn build_device(
+fn build_program(
     spec: &str,
     klass: DeviceClass,
     rate: u32,
@@ -877,27 +963,27 @@ fn build_device(
     cmd_override: Option<&str>,
     source_dsd: Option<u32>,
     input: Kind,
-) -> Result<Box<dyn Device>> {
+) -> Program {
     if spec == "reference" && cmd_override.is_none() {
         let dev = match klass {
             DeviceClass::A => ReferenceDevice::new_class_a(rate, out_rate),
             DeviceClass::B => ReferenceDevice::new(rate),
             DeviceClass::C => ReferenceDevice::new_class_c(rate, target_rate),
         };
-        return Ok(Box::new(dev.with_rates(extra_rates)));
+        return Program::BuiltIn(dev.with_rates(extra_rates));
     }
     let command = cmd_override
         .or_else(|| preset_command(spec))
         .unwrap_or(spec)
         .to_string();
-    Ok(match klass {
+    match klass {
         DeviceClass::A => {
             let mut dev = CliDeviceA::new(spec, command, rate, gain_db);
             dev.rates = extra_rates;
             dev.input_kind = input;
-            Box::new(dev)
+            Program::A(dev)
         }
-        DeviceClass::B => Box::new(CliDevice {
+        DeviceClass::B => Program::B(CliDevice {
             name: spec.into(),
             command,
             dsd_rate: rate,
@@ -905,8 +991,10 @@ fn build_device(
             source_dsd,
             rates: extra_rates,
         }),
-        DeviceClass::C => Box::new(CliDeviceC::new(spec, command, rate, target_rate, gain_db)),
-    })
+        DeviceClass::C => {
+            Program::C(CliDeviceC::new(spec, command, rate, target_rate, gain_db))
+        }
+    }
 }
 
 /// A device of the matrix as `null` writes decoders: a known tool or `NAME=COMMAND`.
@@ -928,7 +1016,7 @@ fn matrix_device(text: &str, klass: DeviceClass, rate: u32) -> Result<Box<dyn De
             command,
             input,
             ..
-        } => build_device(
+        } => Ok(Box::new(Converter::new(build_program(
             &name,
             klass,
             rate,
@@ -939,7 +1027,7 @@ fn matrix_device(text: &str, klass: DeviceClass, rate: u32) -> Result<Box<dyn De
             Some(&command),
             None,
             input,
-        ),
+        )))),
     }
 }
 
@@ -1116,9 +1204,7 @@ fn cmd_run(
     repeat: Option<usize>,
     jobs: usize,
 ) -> Result<ExitCode> {
-    let text = std::fs::read_to_string(suite_path)?;
-    let doc: toml::Table = toml::from_str(&text)
-        .map_err(|e| Error::Format(format!("{}: {e}", suite_path.display())))?;
+    let doc = read_toml(suite_path)?;
     let suite = read_suite(&doc)?;
     let profile = prof_override
         .map(String::as_str)
@@ -1134,24 +1220,7 @@ fn cmd_run(
     // every device and every version before the first measurement, so that an error in the last one does not cost the others
     let mut devs = vec![];
     for d in &suite.devices {
-        let dev = build_device(
-            if d.command.is_some() {
-                d.name
-            } else {
-                "reference"
-            },
-            d.klass,
-            d.dsd_rate,
-            d.out_rate,
-            d.target_rate,
-            d.gain_db,
-            d.rates.clone(),
-            d.command,
-            d.source,
-            d.input,
-        )?;
-        measure::check_dsd_rates(dev.as_ref())?;
-        devs.push(dev);
+        devs.push(suite_converter(d, d.dsd_rate, suite.engine)?);
     }
     let versions = suite
         .devices
@@ -1173,9 +1242,9 @@ fn cmd_run(
             );
         }
         let measured = stereo::measure(
-            dev.as_ref(),
+            dev,
             profile,
-            suite.in_rate,
+            d.in_rate.unwrap_or(suite.in_rate),
             only.as_deref(),
             repeat.unwrap_or(suite.repeat),
             jobs,
@@ -1211,6 +1280,12 @@ fn cmd_run(
         if let Some(v) = version {
             res["device_version"] = json!(v);
         }
+        if d.format != Subtype::Pcm32 {
+            res["run"]["input_format"] = json!(d.format.name());
+        }
+        if let Some(c) = dev.container() {
+            res["container"] = json!({"image": c.image(), "id": c.id()});
+        }
         let dev_dir = out_dir.join(safe_name(name));
         std::fs::create_dir_all(&dev_dir)?;
         std::fs::write(
@@ -1224,6 +1299,79 @@ fn cmd_run(
     } else {
         ExitCode::SUCCESS
     })
+}
+
+fn cmd_compare_devices(s: &clap::ArgMatches) -> Result<ExitCode> {
+    let doc = read_toml(Path::new(s.get_one::<String>("suite").unwrap()))?;
+    let suite = read_suite(&doc)?;
+    let mut entries = vec![];
+    let mut names = BTreeSet::new();
+    for d in &suite.devices {
+        if !names.insert(d.name) {
+            return Err(Error::Invalid(format!(
+                "two devices have the name {:?}: the table could not tell them apart",
+                d.name
+            )));
+        }
+        // every rate is fed to class A by us, and asked of class B in its command
+        let fixed = d.command.is_some_and(|c| !c.contains("{rate}"));
+        if d.klass == DeviceClass::B && !d.rates.is_empty() && fixed {
+            return Err(Error::Invalid(format!(
+                "device {:?}: rates needs {{rate}} in the command",
+                d.name
+            )));
+        }
+        let version = d.version.map(device_version).transpose()?;
+        let mut rates = vec![d.dsd_rate];
+        rates.extend(&d.rates);
+        rates.sort_unstable();
+        rates.dedup();
+        for rate in rates {
+            entries.push(compare_devices::Entry {
+                name: d.name.into(),
+                version: version.clone(),
+                converter: suite_converter(d, rate, suite.engine)?,
+                in_rate: d.in_rate.unwrap_or(suite.in_rate),
+                channels: d.channels,
+            });
+        }
+    }
+    let profile = s.get_one::<String>("profile").map(String::as_str);
+    let settings = compare_devices::Settings {
+        profile: profile.or(suite.profile).unwrap_or("quick"),
+        repeat: repeats(s).unwrap_or(suite.repeat),
+        jobs: jobs(s),
+        sort: s.get_one::<String>("sort").unwrap(),
+    };
+    // before the measurement, which is long
+    let out = s.get_one::<String>("out").map(String::as_str);
+    let out = out.or(suite.out).map(PathBuf::from);
+    if let Some(dir) = &out {
+        std::fs::create_dir_all(dir)?;
+    }
+    if let (Some(name), false) = (suite.name, JSON_PROGRESS.load(Ordering::Relaxed)) {
+        eprintln!("suite {name}");
+    }
+    let ctl = progress_flag();
+    let r = compare_devices::run(&entries, &settings, &ctl)?;
+    end_progress();
+    let json = serde_json::to_string_pretty(&r).unwrap() + "\n";
+    let (markdown, csv) = (compare_devices::markdown(&r), compare_devices::csv(&r));
+    if let Some(dir) = out {
+        for (name, text) in [
+            ("comparison.md", &markdown),
+            ("comparison.csv", &csv),
+            ("comparison.json", &json),
+        ] {
+            std::fs::write(dir.join(name), text)?;
+        }
+    }
+    match s.get_one::<String>("format").unwrap().as_str() {
+        "csv" => print!("{csv}"),
+        "json" => print!("{json}"),
+        _ => print!("{markdown}"),
+    }
+    Ok(ExitCode::from((r["complete"] != true) as u8))
 }
 
 fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
@@ -1376,7 +1524,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 Some(r) => parse_u32_list(r)?,
                 None => vec![],
             };
-            let dev = build_device(
+            let program = build_program(
                 spec,
                 klass,
                 rate,
@@ -1387,11 +1535,12 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 None,
                 source_dsd(s.get_one::<String>("source").map(String::as_str), klass)?,
                 Kind::Dsf,
-            )?;
+            );
+            let dev = Converter::new(program);
             check_device_options(s, spec == "reference", klass)?;
             let ctl = progress_flag();
             let v = stereo::measure(
-                dev.as_ref(),
+                &dev,
                 profile,
                 in_rate,
                 only.as_deref(),
@@ -1429,7 +1578,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             let profile = s.get_one::<String>("profile").unwrap();
             let in_rate = *s.get_one::<u32>("in-rate").unwrap();
             let out_dir = PathBuf::from(s.get_one::<String>("out").unwrap());
-            let dev = build_device(
+            let program = build_program(
                 conv,
                 klass,
                 rate,
@@ -1440,12 +1589,13 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 cmd,
                 source_dsd(s.get_one::<String>("source").map(String::as_str), klass)?,
                 Kind::Dsf,
-            )?;
+            );
+            let dev = Converter::new(program);
             check_device_options(s, conv == "reference" && cmd.is_none(), klass)?;
             let ctl = progress_flag();
             let runs = repeats(s).unwrap_or(1);
             let v = stereo::measure(
-                dev.as_ref(),
+                &dev,
                 profile,
                 in_rate,
                 None,
@@ -1698,6 +1848,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
         }
         Some(("stimuli", s)) => cmd_stimuli(s),
         Some(("matrix", s)) => cmd_matrix(s),
+        Some(("compare-devices", s)) => cmd_compare_devices(s),
         Some(("modcheck", s)) => {
             if let Some(files) = s.get_many::<String>("compare") {
                 let read = |p: &String| -> Result<serde_json::Value> {

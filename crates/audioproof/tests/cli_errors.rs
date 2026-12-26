@@ -184,6 +184,15 @@ fn every_command_rejects_bad_values_with_status_2() {
             ],
         ),
         (
+            "compare-devices",
+            vec![
+                vec!["compare-devices", OK, "--sort", "abc"],
+                vec!["compare-devices", MISSING],
+                vec!["compare-devices", OK, "--bogus"],
+                vec!["compare-devices", ""],
+            ],
+        ),
+        (
             "--repeat",
             vec![
                 vec!["quick", "reference", "--repeat", "0"],
@@ -234,6 +243,7 @@ fn unreadable_input_is_an_error_not_a_panic() {
         vec!["modulate", e, o],
         vec!["null", j, e],
         vec!["run", j],
+        vec!["compare-devices", j],
         vec!["gate", j, e],
         vec!["compare", j, e],
     ];
@@ -409,6 +419,17 @@ fn nothing_in_a_suite_is_ignored() {
         ("class = 'B'\ninput_ext = 'dff'", "input_ext is for"),
         ("source = 'dsd64'", "source = \"dsd64\" is for class B"),
         ("input_ext = 'wav'", "input_ext is dsf or dff"),
+        ("in_rate = 44100", "in_rate is for a class B converter"),
+        ("input_format = 'pcm16'", "input_format is for a class B"),
+        (
+            "class = 'B'\ninput_format = 'pcm8'",
+            "input_format has to be pcm16, pcm24",
+        ),
+        ("container = '-v'", "is no name of a container image"),
+        (
+            "container = 'x'\nversion = 'conv -V'",
+            "version is for a command without a container",
+        ),
     ] {
         let (code, err) = try_suite(&format!("[[device]]\n{cli}{device}\n"));
         assert!(
@@ -422,6 +443,7 @@ fn nothing_in_a_suite_is_ignored() {
             "[suite]: there is no key \"profil\"",
         ),
         ("[suite]\nin_rate = 'x'", "in_rate has to be a rate"),
+        ("[suite]\nengine = 'lxc'", "unknown container engine"),
         ("jobs = 3", "suite file: there is no key \"jobs\""),
     ] {
         let (code, err) = try_suite(&format!(

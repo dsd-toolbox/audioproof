@@ -27,6 +27,16 @@ impl Subtype {
             _ => return Err(Error::Invalid(format!("unknown subtype {s}"))),
         })
     }
+    /// The name [`Self::parse`] reads.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Pcm16 => "pcm16",
+            Self::Pcm24 => "pcm24",
+            Self::Pcm32 => "pcm32",
+            Self::Float32 => "float32",
+            Self::Float64 => "float64",
+        }
+    }
 }
 
 /// The header of a WAV file with `frames` samples in each of `ch` channels, up to and with the size of the data.
