@@ -12,7 +12,9 @@ audioproof reads audio files that tools and devices produce and runs commands yo
 
 ## Reporting a vulnerability
 
-Do not open a public issue. Use the repository's **Security** tab, **Report a vulnerability**, and include the version, the platform and the files or command that trigger the problem.
+Do not open a public issue. Use the [private form](https://github.com/dsd-toolbox/audioproof/security/advisories/new) (**Security** tab, **Report a vulnerability**). Only the maintainers can read it. Include the version, the platform and the files or command that trigger the problem.
+
+The changelog names each fixed vulnerability in the section of the release that fixes it, with its CVE or GitHub number if it has one.
 
 ## Scope
 
