@@ -14,6 +14,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - A check between the channels, in the crosstalk test and in `pcm-stage`: order, gain, delay, polarity and length, and whether the noise is shared. The result is in `channels`.
 - A [stress test](docs/options.md#the-stress-test) for class B and C, `stress`, in `quick`, `measure` and `run`: six signals at full scale and 6 dB above it, the noise, level, offset and longest run of equal bits during each, and how long the converter needs to come back. The profile `full` plays all PCM rates from 44.1 to 384 kHz. The built-in modulator is not given it.
 - A page with the [known answer](docs/known-answers.md) that each figure is tested against, and the allowed error.
+- A [comparison with SoX and ffmpeg](docs/tool-comparison.md) on the same files, with every difference, and one command that repeats it: `sh scripts/compare-tools.sh`.
 - One more test signal for class A, `channels`, and 14 for class B: `channels` and those of the stress test. `audioproof stimuli --check` with a list of 0.4.0 reports them as not in the list.
 - `audio-verify --encoder`: [is what a FLAC encoder writes really lossless?](docs/audio-verify/encoder.md) The encoder gets WAV files that are hard to encode, and each FLAC file is read by the built-in strict reader and by the official FLAC program, where that is installed.
 - The strict FLAC reader takes 32-bit audio, so `identical`, `flac-decode` and `audio-verify` do too.

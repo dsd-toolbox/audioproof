@@ -11,6 +11,7 @@ Which check runs where, and what it proves.
 | `rust-profile` | pull request | the two longest test files: whole measurements with converters of known faults, and the quick profile against the recorded reference results |
 | `rust-checked` | pull request, main | the tests of the library's rules and of the command line in a build with overflow checks; then the [`audio-verify` action](audio-verify/action.md) on a Rust FLAC decoder, and on a command that has to fail |
 | `rust-fuzz` | pull request that changes a file reader; weekly | 60 seconds of fuzzing for each reader, and 10 minutes for each once a week. It does not block the merge; read a red run before merging |
+| `compare-tools` | pull request that changes the analysers or the comparison; weekly | [the same files read by audioproof, SoX and ffmpeg](tool-comparison.md). It does not block the merge; read a red run before merging |
 | `workflows` | pull request, main | security audit of the GitHub workflows |
 | `docs` | pull request | page layout, links, facts and marked command blocks |
 | `CI` on GitHub | after a merge, nightly | every test on Linux x86-64, Linux on ARM and Windows, and a build with Rust 1.85; on Linux x86-64 the library without the command line and the `audio-verify` action; nightly also the full profile of class A and B against the recorded results, on Linux x86-64 |
