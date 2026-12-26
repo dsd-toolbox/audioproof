@@ -418,13 +418,12 @@ impl Converter {
 }
 
 /// The seed of the dither for these samples. Another realisation of a signal gets another dither, and the same samples, for the
-/// converter and its floor or in two channels, get the same one. The samples count in steps of 2^-40: finer than the 32-bit dither
-/// that tells two silent signals apart, and coarser than the last bits, which can differ between machines.
+/// converter and its floor or in two channels, get the same one. Every bit counts, so a machine that calculates the last bit of a
+/// sine differently has another dither.
 fn dither_seed(y: &[f64]) -> u64 {
-    let steps = 2f64.powi(40);
     let mut h = Sha256::new();
     for v in y {
-        h.update(((v * steps).round() as i64).to_le_bytes());
+        h.update(v.to_le_bytes());
     }
     let h = h.finalize();
     h.iter().take(8).fold(0, |s, b| (s << 8) | u64::from(*b))
@@ -636,9 +635,6 @@ mod tests {
                 let file = |x: &Vec<f64>| quantised(std::slice::from_ref(x), format).into_owned();
                 assert_eq!(file(a), file(a));
             }
-            // the last bit of a sample, which another machine may calculate differently, does not change the dither
-            let near: Vec<f64> = tones[0].iter().map(|v| v * (1.0 + f64::EPSILON)).collect();
-            assert_eq!(dither_seed(&near), dither_seed(&tones[0]));
         }
     }
 
