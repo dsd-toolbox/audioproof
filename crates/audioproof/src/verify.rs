@@ -7,6 +7,8 @@
 //! * A valid file: the output must match the reference sample for sample.
 //! * A damaged file: the command must not crash or hang. When the reference still reads it, the output must match too.
 //!   A command that accepts what the reference refuses is counted, not failed: decoders may skip checks.
+//!
+//! The other direction, a FLAC encoder, is [`crate::verify_encoder`].
 
 use crate::control::Control;
 use crate::device::split_command;
@@ -18,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
-const MAX_FAILURES: usize = 100;
+pub(crate) const MAX_FAILURES: usize = 100;
 
 // ------------------------------------------------------------------------------------------------ the corpus
 
@@ -170,7 +172,7 @@ fn write_flac(
     out
 }
 
-fn signal(n: usize, bps: u32, seed: u64) -> Vec<i64> {
+pub(crate) fn signal(n: usize, bps: u32, seed: u64) -> Vec<i64> {
     let mut rng = Pcg64::seed(seed);
     (0..n)
         .map(|i| {
@@ -249,7 +251,7 @@ pub fn corpus() -> Vec<(String, Vec<u8>)> {
 // ------------------------------------------------------------------------------------------------ the damage
 
 /// Single flipped bits spread over the file, and cut ends.
-fn corruptions(b: &[u8], per_file: usize) -> Vec<(String, Vec<u8>)> {
+pub(crate) fn corruptions(b: &[u8], per_file: usize) -> Vec<(String, Vec<u8>)> {
     let (n, mut out) = (b.len(), vec![]);
     if let Some(step) = (n * 8).checked_div(per_file) {
         for bit in (0..n * 8).step_by(step.max(1)) {
@@ -265,7 +267,7 @@ fn corruptions(b: &[u8], per_file: usize) -> Vec<(String, Vec<u8>)> {
 }
 
 /// Overwritten, removed or inserted bytes at random places.
-fn random_damage(b: &[u8], rng: &mut Pcg64) -> Vec<u8> {
+pub(crate) fn random_damage(b: &[u8], rng: &mut Pcg64) -> Vec<u8> {
     let mut below = |n: usize| ((rng.random() * n as f64) as usize).min(n.saturating_sub(1));
     let mut c = b.to_vec();
     if c.is_empty() {
@@ -313,8 +315,23 @@ pub fn read_wav_ints(path: &Path) -> Result<Vec<Vec<i64>>> {
     wav_ints(&std::fs::read(path)?)
 }
 
+/// A PCM WAV file with integer samples.
+pub(crate) struct WavInts {
+    pub rate: u32,
+    /// Bits of a sample in the file: 8, 16, 24 or 32.
+    pub width: u32,
+    /// Bits that count, at the top of the others.
+    pub bits: u32,
+    /// `data[channel][sample]`, `width` bits each.
+    pub data: Vec<Vec<i64>>,
+}
+
 /// [`read_wav_ints`] of the bytes of a file.
 pub fn wav_ints(b: &[u8]) -> Result<Vec<Vec<i64>>> {
+    parse_wav(b).map(|w| w.data)
+}
+
+pub(crate) fn parse_wav(b: &[u8]) -> Result<WavInts> {
     let bad = |t: &str| Err(Error::Format(format!("the output {t}")));
     if b.len() < 12 || &b[..4] != b"RIFF" || &b[8..12] != b"WAVE" {
         return bad("is not a WAV file");
@@ -326,19 +343,21 @@ pub fn wav_ints(b: &[u8]) -> Result<Vec<Vec<i64>>> {
         let body = &b[p + 8..(p + 8).saturating_add(size).min(b.len())];
         match &h[..4] {
             b"fmt " if body.len() >= 16 => {
-                let tag = if u16_at(body, 0) == 0xFFFE && body.len() >= 26 {
-                    u16_at(body, 24)
+                let bits = u16_at(body, 14) as usize;
+                let (tag, valid) = if u16_at(body, 0) == 0xFFFE && body.len() >= 26 {
+                    (u16_at(body, 24), u16_at(body, 18) as usize)
                 } else {
-                    u16_at(body, 0)
+                    (u16_at(body, 0), bits)
                 };
-                fmt = Some((tag, u16_at(body, 2) as usize, u16_at(body, 14) as usize));
+                let rate = u32::from_le_bytes(body[4..8].try_into().unwrap());
+                fmt = Some((tag, u16_at(body, 2) as usize, bits, valid, rate));
             }
             b"data" => data = Some(body),
             _ => {}
         }
         p = p.saturating_add(8 + size + (size & 1));
     }
-    let (Some((tag, ch, bits)), Some(d)) = (fmt, data) else {
+    let (Some((tag, ch, bits, valid, rate)), Some(d)) = (fmt, data) else {
         return bad("has no fmt or data chunk");
     };
     if tag != 1 || ch == 0 || ![8, 16, 24, 32].contains(&bits) {
@@ -360,11 +379,17 @@ pub fn wav_ints(b: &[u8]) -> Result<Vec<Vec<i64>>> {
             });
         }
     }
-    Ok(out)
+    let valid = if (1..=bits).contains(&valid) { valid } else { bits };
+    Ok(WavInts {
+        rate,
+        width: bits as u32,
+        bits: valid as u32,
+        data: out,
+    })
 }
 
 /// Zero bits below a sample in a WAV file: 12 and 20-bit samples sit at the top of their bytes.
-fn padding(bits: u32) -> u32 {
+pub(crate) fn padding(bits: u32) -> u32 {
     bits.div_ceil(8) * 8 - bits
 }
 
@@ -400,33 +425,37 @@ pub fn decode_to_wav(input: &Path, output: &Path) -> Result<()> {
 }
 
 fn first_difference(want: &Flac, got: &[Vec<i64>]) -> Option<String> {
-    if want.data.len() != got.len() {
-        return Some(format!(
-            "{} channels, the reference has {}",
-            got.len(),
-            want.data.len()
-        ));
+    difference("reference", &want.data, padding(want.bits), got, 0)
+}
+
+/// The first sample of `got` that is not the one of `want`, called `whose` in the text. The samples count shifted up by `up` and
+/// `got_up` bits.
+pub(crate) fn difference<A: Copy + Into<i64>, B: Copy + Into<i64>>(
+    whose: &str,
+    want: &[Vec<A>],
+    up: u32,
+    got: &[Vec<B>],
+    got_up: u32,
+) -> Option<String> {
+    let differ = |g: usize, what: &str, w: usize| Some(format!("{g} {what}, the {whose} has {w}"));
+    if want.len() != got.len() {
+        return differ(got.len(), "channels", want.len());
     }
-    if want.data[0].len() != got[0].len() {
-        return Some(format!(
-            "{} samples per channel, the reference has {}",
-            got[0].len(),
-            want.data[0].len()
-        ));
+    if want[0].len() != got[0].len() {
+        return differ(got[0].len(), "samples per channel", want[0].len());
     }
-    let up = padding(want.bits);
     let (mut first, mut n) = (None, 0usize);
-    for (c, (w, g)) in want.data.iter().zip(got).enumerate() {
+    for (c, (w, g)) in want.iter().zip(got).enumerate() {
         for (i, (a, b)) in w.iter().zip(g).enumerate() {
-            let a = (*a as i64) << up;
-            if a != *b {
+            let (a, b) = ((*a).into() << up, (*b).into() << got_up);
+            if a != b {
                 n += 1;
-                first.get_or_insert((c, i, *b, a));
+                first.get_or_insert((c, i, b, a));
             }
         }
     }
     first.map(|(c, i, b, a)| {
-        format!("first difference at channel {c}, sample {i}: got {b}, reference {a} ({n} samples differ)")
+        format!("first difference at channel {c}, sample {i}: got {b}, {whose} {a} ({n} samples differ)")
     })
 }
 
@@ -442,6 +471,101 @@ fn crash_reason(st: ExitStatus) -> Option<String> {
     let code = st.code()? as u32;
     (cfg!(windows) && code >= 0xC000_0000)
         .then(|| format!("ended by Windows error status 0x{code:08X}"))
+}
+
+/// The words of a command line, which has to name `{input}` and `{output}`.
+pub(crate) fn command_words(command: &str) -> Result<Vec<String>> {
+    let words = split_command(command)?;
+    for need in ["{input}", "{output}"] {
+        if !words.iter().any(|w| w.contains(need)) {
+            return Err(Error::Invalid(format!("the command has no {need}")));
+        }
+    }
+    Ok(words)
+}
+
+/// How a command ended.
+pub(crate) enum End {
+    /// With status 0, after this time.
+    Done(Duration),
+    Refused(String),
+    Crash(String),
+}
+
+/// Run a command on `input`, without a shell. An output of an earlier run is removed first.
+pub(crate) fn run_command(
+    words: &[String],
+    input: &Path,
+    output: &Path,
+    timeout: Duration,
+    ctl: &dyn Control,
+) -> Result<End> {
+    if output.exists() {
+        std::fs::remove_file(output)?;
+    }
+    let words: Vec<String> = words
+        .iter()
+        .map(|w| {
+            w.replace("{input}", &input.to_string_lossy())
+                .replace("{output}", &output.to_string_lossy())
+        })
+        .collect();
+    let t0 = Instant::now();
+    let mut child = Command::new(&words[0])
+        .args(&words[1..])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| Error::Invalid(format!("cannot run {:?}: {e}", words[0])))?;
+    let st = loop {
+        if let Some(s) = child.try_wait()? {
+            break s;
+        }
+        let late = t0.elapsed() > timeout;
+        if late || ctl.cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            if !late {
+                return Err(Error::Cancelled);
+            }
+            let s = timeout.as_secs_f64();
+            return Ok(End::Crash(format!("no result within {s} s")));
+        }
+        std::thread::sleep(Duration::from_micros(500));
+    };
+    let time = t0.elapsed();
+    Ok(match crash_reason(st) {
+        Some(r) => End::Crash(r),
+        None if st.success() => End::Done(time),
+        None => End::Refused(st.to_string()),
+    })
+}
+
+/// A name for a kept file, from that of the case.
+pub(crate) fn safe_name(case: &str) -> String {
+    let safe = |c: char| c.is_ascii_alphanumeric() || c == '-';
+    case.chars()
+        .take(60)
+        .map(|c| if safe(c) { c } else { '_' })
+        .collect()
+}
+
+/// The files of a folder with this ending, sorted. None at all is an error.
+pub(crate) fn files_of(folder: &Path, ending: &str) -> Result<Vec<(String, PathBuf)>> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(folder)?
+        .collect::<std::io::Result<Vec<_>>>()?
+        .into_iter()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ending)))
+        .collect();
+    found.sort();
+    if found.is_empty() {
+        let t = format!("{} holds no .{ending} file", folder.display());
+        return Err(Error::Invalid(t));
+    }
+    let name = |p: &PathBuf| p.file_name().unwrap().to_string_lossy().into_owned();
+    Ok(found.into_iter().map(|p| (name(&p), p)).collect())
 }
 
 enum Outcome {
@@ -470,50 +594,14 @@ impl Check<'_> {
             self.dir.path().join("out.wav"),
         );
         std::fs::write(&i, buf)?;
-        if o.exists() {
-            std::fs::remove_file(&o)?;
-        }
-        let words: Vec<String> = self
-            .words
-            .iter()
-            .map(|w| {
-                w.replace("{input}", &i.to_string_lossy())
-                    .replace("{output}", &o.to_string_lossy())
-            })
-            .collect();
-        let mut child = Command::new(&words[0])
-            .args(&words[1..])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| Error::Invalid(format!("cannot run {:?}: {e}", words[0])))?;
-        let t0 = Instant::now();
-        let st = loop {
-            if let Some(s) = child.try_wait()? {
-                break s;
-            }
-            let late = t0.elapsed() > self.opts.timeout;
-            if late || self.ctl.cancelled() {
-                let _ = child.kill();
-                let _ = child.wait();
-                if !late {
-                    return Err(Error::Cancelled);
-                }
-                let s = self.opts.timeout.as_secs_f64();
-                return Ok(Outcome::Crash(format!("no result within {s} s")));
-            }
-            std::thread::sleep(Duration::from_micros(500));
-        };
-        if let Some(r) = crash_reason(st) {
-            return Ok(Outcome::Crash(r));
-        }
-        if !st.success() {
-            return Ok(Outcome::Refused(st.to_string()));
-        }
-        Ok(match read_wav_ints(&o) {
-            Ok(v) => Outcome::Output(v),
-            Err(e) => Outcome::Refused(e.to_string()),
+        let (time, ctl) = (self.opts.timeout, self.ctl);
+        Ok(match run_command(&self.words, &i, &o, time, ctl)? {
+            End::Crash(why) => Outcome::Crash(why),
+            End::Refused(why) => Outcome::Refused(why),
+            End::Done(_) => match read_wav_ints(&o) {
+                Ok(v) => Outcome::Output(v),
+                Err(e) => Outcome::Refused(e.to_string()),
+            },
         })
     }
 
@@ -522,18 +610,7 @@ impl Check<'_> {
         if self.failures.len() < MAX_FAILURES {
             let d = self.opts.out.join("failures");
             std::fs::create_dir_all(&d)?;
-            let safe: String = case
-                .chars()
-                .take(60)
-                .map(|c| {
-                    if c.is_ascii_alphanumeric() || c == '-' {
-                        c
-                    } else {
-                        '_'
-                    }
-                })
-                .collect();
-            let file = format!("{:03}-{safe}.flac", self.failures.len() + 1);
+            let file = format!("{:03}-{}.flac", self.failures.len() + 1, safe_name(case));
             std::fs::write(d.join(&file), buf)?;
             self.failures
                 .push(json!({"case": case, "kind": kind, "detail": detail, "file": format!("failures/{file}")}));
@@ -570,30 +647,10 @@ impl Check<'_> {
 
 /// Run the check and write `report.json` and the failing files into the output folder. `result` is `pass` or `fail`.
 pub fn run(opts: &VerifyOptions, ctl: &dyn Control) -> Result<Value> {
-    let words = split_command(&opts.command)?;
-    for need in ["{input}", "{output}"] {
-        if !words.iter().any(|w| w.contains(need)) {
-            return Err(Error::Invalid(format!("the command has no {need}")));
-        }
-    }
+    let words = command_words(&opts.command)?;
     let mut files = corpus();
     if let Some(d) = &opts.corpus {
-        let mut more: Vec<PathBuf> = std::fs::read_dir(d)?
-            .collect::<std::io::Result<Vec<_>>>()?
-            .into_iter()
-            .map(|e| e.path())
-            .filter(|p| {
-                p.extension()
-                    .is_some_and(|e| e.eq_ignore_ascii_case("flac"))
-            })
-            .collect();
-        more.sort();
-        if more.is_empty() {
-            let t = format!("{} holds no .flac file", d.display());
-            return Err(Error::Invalid(t));
-        }
-        for p in more {
-            let name = p.file_name().unwrap().to_string_lossy().into_owned();
+        for (name, p) in files_of(d, "flac")? {
             files.push((name, std::fs::read(p)?));
         }
     }
