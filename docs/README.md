@@ -30,6 +30,7 @@ The documentation index for audioproof, the tool that checks the audio quality o
 - [Roadmap](roadmap.md): what is planned.
 - [Continuous integration](ci.md): which check runs where.
 - [Release](release.md): how a release is made.
+- [OpenSSF criteria](openssf.md): which rules for a well-kept project are met, with the evidence.
 - [Changelog](../CHANGELOG.md), [contributing](../CONTRIBUTING.md) and [security](../SECURITY.md).
 
 ## See also
