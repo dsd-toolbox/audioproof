@@ -11,7 +11,7 @@ use audioproof::dsd::Kind;
 use audioproof::error::{Error, Result};
 use audioproof::{
     fileanalysis, gate, identical, matrix, measure, modcheck, nulltest, pcm, pcm_stage, plots,
-    repeat, resampler, stimuli, verify,
+    repeat, resampler, stereo, stimuli, verify,
 };
 use clap::{Arg, ArgAction, Command};
 use serde_json::{json, Value};
@@ -157,6 +157,7 @@ fn cli_base() -> Command {
                 .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]).default_value("quick"))
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
                 .arg(only_arg())
+                .arg(channels_arg())
                 .arg(Arg::new("rates").long("rates").help("Comma-separated extra DSD rates for the rate table"))
                 .arg(Arg::new("plots").long("plots").help("Directory to write SVG plots into"))
                 .arg(jobs_arg())
@@ -175,6 +176,7 @@ fn cli_base() -> Command {
                 .arg(Arg::new("target-rate").long("target-rate").value_parser(clap::value_parser!(u32)).default_value("11289600"))
                 .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]).default_value("quick"))
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
+                .arg(channels_arg())
                 .arg(jobs_arg())
                 .arg(repeat_arg())
                 .arg(Arg::new("out").short('o').long("out").default_value("report")),
@@ -274,6 +276,7 @@ fn cli_base() -> Command {
                 .arg(Arg::new("command").long("command").required_unless_present("reference").conflicts_with("reference").help("The stage, with {input} and {output}; run without a shell"))
                 .arg(Arg::new("reference").long("reference").action(ArgAction::SetTrue).help("Measure the built-in stage that changes nothing"))
                 .arg(Arg::new("rate-list").long("rates").num_args(1..).value_delimiter(',').value_name("HZ").value_parser(pcm_stage::parse_rate).help("Sample rates in Hz, from 32000 to 768000 [default: 44100 96000]"))
+                .arg(channels_arg())
                 .arg(Arg::new("target").long("target").value_name("FILE").help("Lines HZ,DB (# starts a comment): report the largest deviation of the response from this curve"))
                 .arg(Arg::new("out").short('o').long("out").help("Write every figure and curve to this JSON file")),
         )
@@ -371,6 +374,20 @@ fn repeat_arg() -> Arg {
 
 fn repeats(m: &clap::ArgMatches) -> Option<usize> {
     m.get_one::<usize>("repeat").copied()
+}
+
+/// `--channels 2`: feed the converter stereo and measure both channels.
+fn channels_arg() -> Arg {
+    Arg::new("channels")
+        .long("channels")
+        .value_name("N")
+        .value_parser(clap::value_parser!(u32).range(1..=2))
+        .default_value("1")
+        .help("2: feed the converter stereo, with another signal in each channel, measure both and report the less good one")
+}
+
+fn channels(m: &clap::ArgMatches) -> u32 {
+    *m.get_one::<u32>("channels").unwrap()
 }
 
 /// `--jobs N`: tests that run side by side.
@@ -502,6 +519,13 @@ fn run_status(name: &str, v: &Value, asked: bool) -> ExitCode {
             eprintln!("{name}: the converter changes the level by {m:+.3} dB ({as_said}); every figure is referred to the level of the input");
         }
     }
+    for r in v["metrics"]["channels"]["remarks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        eprintln!("{name}: {}", r.as_str().unwrap_or(""));
+    }
     let mut bad = false;
     for (test, why) in v["not_run"].as_object().into_iter().flatten() {
         let failed = errors.contains(&test.as_str());
@@ -624,6 +648,7 @@ struct SuiteDevice<'a> {
     gain_db: f64,
     rates: Vec<u32>,
     source: Option<u32>,
+    channels: u32,
 }
 
 fn suite_device(t: &toml::Table) -> Result<SuiteDevice<'_>> {
@@ -684,6 +709,11 @@ fn suite_device(t: &toml::Table) -> Result<SuiteDevice<'_>> {
             })?
             .unwrap_or_default(),
         source: source_dsd(k.text("source")?, klass)?,
+        channels: k
+            .get("channels", "1 or 2", |v| {
+                as_rate(v).filter(|n| (1..=2).contains(n))
+            })?
+            .unwrap_or(1),
     };
     if command.is_some() {
         k.refuse("out_rate", "is for the built-in class A decoder")?;
@@ -1142,16 +1172,29 @@ fn cmd_run(
                 klass.as_str()
             );
         }
-        let mut res = repeat::measure_repeated(
+        let measured = stereo::measure(
             dev.as_ref(),
             profile,
             suite.in_rate,
             only.as_deref(),
             repeat.unwrap_or(suite.repeat),
             jobs,
+            d.channels,
             &ctl,
-        )?;
+        );
         end_progress();
+        let mut res = match measured {
+            // a setting of this device; the others are measured
+            Err(Error::StereoOnly(e)) => {
+                eprintln!("{e}");
+                had_error = true;
+                continue;
+            }
+            r => r?,
+        };
+        if let Some(t) = stereo::table(&res["metrics"]) {
+            println!("{name}\n{t}\n");
+        }
         if let Some(t) = repeat::table(&res["metrics"]) {
             println!("{name}\n{t}\n");
         }
@@ -1340,16 +1383,20 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             )?;
             check_device_options(s, spec == "reference", klass)?;
             let ctl = progress_flag();
-            let v = repeat::measure_repeated(
+            let v = stereo::measure(
                 dev.as_ref(),
                 profile,
                 in_rate,
                 only.as_deref(),
                 repeats(s).unwrap_or(1),
                 jobs(s),
+                channels(s),
                 &ctl,
             )?;
             end_progress();
+            if let Some(t) = stereo::table(&v["metrics"]) {
+                eprintln!("{t}");
+            }
             // the result itself may go to stdout
             if let Some(t) = repeat::table(&v["metrics"]) {
                 eprintln!("{t}");
@@ -1390,16 +1437,20 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             check_device_options(s, conv == "reference" && cmd.is_none(), klass)?;
             let ctl = progress_flag();
             let runs = repeats(s).unwrap_or(1);
-            let v = repeat::measure_repeated(
+            let v = stereo::measure(
                 dev.as_ref(),
                 profile,
                 in_rate,
                 None,
                 runs,
                 jobs(s),
+                channels(s),
                 &ctl,
             )?;
             end_progress();
+            if let Some(t) = stereo::table(&v["metrics"]) {
+                println!("{t}\n");
+            }
             if let Some(t) = repeat::table(&v["metrics"]) {
                 println!("{t}\n");
             }
@@ -1559,7 +1610,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 .map(|t| pcm_stage::Target::load(Path::new(t)))
                 .transpose()?;
             let ctl = progress_flag();
-            let r = pcm_stage::run(command, &rates, target.as_ref(), &ctl)?;
+            let r = pcm_stage::run_channels(command, &rates, target.as_ref(), channels(s), &ctl)?;
             end_progress();
             print!("{}", pcm_stage::table(&r));
             if let Some(out) = s.get_one::<String>("out") {

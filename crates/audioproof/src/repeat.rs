@@ -203,6 +203,19 @@ pub const FIGURES: &[Figure] = &[
     ),
 ];
 
+/// Label, path and better direction of [`FIGURES`], the direction in the words of [`gate::GATE_METRICS`].
+pub(crate) fn figures(
+) -> impl Iterator<Item = (&'static str, &'static [&'static str], &'static str)> {
+    FIGURES.iter().map(|f| {
+        let better = match f.better {
+            Better::Higher => "higher",
+            Better::Lower => "lower",
+            Better::Zero => "abs",
+        };
+        (f.label, f.path, better)
+    })
+}
+
 fn get(m: &Value, path: &[&str]) -> Option<f64> {
     let v = path.iter().try_fold(m, |v, k| v.get(k))?.as_f64()?;
     v.is_finite().then_some(v)
@@ -275,10 +288,10 @@ fn floor_of(
 }
 
 /// The progress of one run as a part of the progress of all.
-struct Part<'a> {
-    inner: &'a dyn Control,
-    run: usize,
-    runs: usize,
+pub(crate) struct Part<'a> {
+    pub inner: &'a dyn Control,
+    pub run: usize,
+    pub runs: usize,
 }
 
 impl Control for Part<'_> {

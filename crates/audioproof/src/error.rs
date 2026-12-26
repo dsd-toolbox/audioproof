@@ -11,6 +11,8 @@ pub enum Error {
     Format(String),
     /// A request that cannot be met (bad rate ratio, bad option).
     Invalid(String),
+    /// The converter does not take one channel, and it does take two: measure it with two.
+    StereoOnly(String),
     /// The caller cancelled the run.
     Cancelled,
 }
@@ -21,7 +23,7 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::Io(e) => write!(f, "{e}"),
-            Error::Format(s) | Error::Invalid(s) => write!(f, "{s}"),
+            Error::Format(s) | Error::Invalid(s) | Error::StereoOnly(s) => write!(f, "{s}"),
             Error::Cancelled => write!(f, "cancelled"),
         }
     }
