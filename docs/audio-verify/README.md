@@ -2,7 +2,7 @@
 
 # audio-verify: is a decoder bit-exact?
 
-`audioproof audio-verify` checks a FLAC decoder in CI: every sample has to be right, and a damaged file must not crash it.
+`audioproof audio-verify` checks a FLAC decoder in CI: every sample has to be right, and a damaged file must not crash it. For the other direction see [is an encoder lossless?](encoder.md)
 
 <!-- docs-run: skip="needs a FLAC decoder" -->
 ```sh
@@ -38,6 +38,7 @@ One file may hold 2^28 samples, all channels counted; it then takes about 1 GiB 
 
 ## See also
 
+- [Encoders](encoder.md): is the file really lossless?
 - [GitHub Action](action.md): the check in the CI of a decoder.
 - [Results](results.md): what has been checked so far.
 - [Disclosure policy](disclosure-policy.md): what to do when the check finds a security problem.

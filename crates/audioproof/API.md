@@ -130,6 +130,10 @@ All return `serde_json::Value` (or plain values) and take a `&dyn Control` where
   returns false from `Device::takes_full_scale`; one that reads files overrides `Device::pcm_to_dsd_float`, which gets samples up to +-2.
 * `identical::compare(reference, test, max_shift_s, ctl) -> Result<Value>`: do two WAV, AIFF or FLAC files hold the same samples? `result` is `identical`,
   `shifted` or `different`, with the shift, the first difference, and what is missing or added at the ends. A reference without sound is an error.
+* `verify::run(&VerifyOptions, ctl) -> Result<Value>`: is a FLAC decoder bit-exact? `verify_encoder::run(&EncoderOptions, ctl) -> Result<Value>`: is a FLAC encoder
+  lossless? Both write `report.json`, and `result` is `pass` or `fail`. `verify_encoder::table(&result) -> String`; `verify_encoder::inputs()` are its WAV files.
+* `flac::read(bytes) -> Result<Flac>`: the strict FLAC reader, 4 to 32 bits. `flac::inspect(bytes) -> Result<Stream>` also lists what a file says wrongly about itself (`faults`)
+  and which rules of the streamable subset it does not keep (`outside_subset`).
 * `resampler`: what a PCM to PCM rate converter does (class D). `resampler::run(command, &[(from, to)], ctl) -> Result<Value>` takes a command with `{input}`, `{output}`
   and `{rate}`, or `None` for the built-in converter; `measure_pair(&converter, from, to, ctl)` takes a function; `table(&result) -> String`. Every level has a `floor_db`,
   and `at_floor` marks a level that is only an upper limit. A pair that could not be measured is in `errors`.

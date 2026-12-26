@@ -13,7 +13,7 @@ use audioproof::error::{Error, Result};
 use audioproof::wav::Subtype;
 use audioproof::{
     compare_devices, fileanalysis, gate, identical, matrix, measure, modcheck, nulltest, pcm,
-    pcm_stage, plots, repeat, resampler, stereo, stimuli, verify,
+    pcm_stage, plots, repeat, resampler, stereo, stimuli, verify, verify_encoder,
 };
 use clap::{Arg, ArgAction, Command};
 use serde_json::{json, Value};
@@ -32,6 +32,7 @@ const TEXT_ARGS: &[&str] = &[
     "output",
     "device",
     "converter",
+    "flac",
     "command",
     "only",
     "rates",
@@ -307,11 +308,14 @@ fn cli_base() -> Command {
         )
         .subcommand(
             Command::new("audio-verify")
-                .about("Check that a FLAC decoder is bit-exact, and that damaged files do not crash it")
-                .long_about("Runs the decoder on a built-in set of FLAC files, on damaged copies and on random damage, and compares its WAV output with the built-in reference reader.\nStatus 0: pass. 1: a mismatch or a crash. 2: the check could not run.")
-                .arg(Arg::new("command").long("command").required(true).help("The decoder, with {input} and {output}; run without a shell"))
+                .about("Check that a FLAC decoder is bit-exact or an encoder lossless, and that damaged files do not crash it")
+                .long_about("Runs the decoder on a built-in set of FLAC files, on damaged copies and on random damage, and compares its WAV output with the built-in reference reader. With --encoder the command is an encoder: it gets WAV files, and what it writes is read by the built-in reader and by the official FLAC program where that is installed.\nStatus 0: pass. 1: a mismatch or a crash. 2: the check could not run.")
+                .arg(Arg::new("command").long("command").required(true).help("The decoder or encoder, with {input} and {output}; run without a shell"))
+                .arg(Arg::new("encoder").long("encoder").action(ArgAction::SetTrue).help("The command is an encoder: {input} is a WAV file, {output} the FLAC file"))
+                .arg(Arg::new("flac").long("flac").value_name("COMMAND").requires("encoder").help("The official FLAC program, 1.4.0 or newer, the second reader [default: flac, if it is there]"))
+                .arg(Arg::new("level").long("level").requires("encoder").value_parser(clap::value_parser!(u32).range(0..=8)).default_value("5").help("Setting of the official program for size and time, compared on the files of --corpus"))
                 .arg(Arg::new("codec").long("codec").value_parser(["flac"]).default_value("flac"))
-                .arg(Arg::new("corpus").long("corpus").help("Folder with more .flac files, all of them valid"))
+                .arg(Arg::new("corpus").long("corpus").help("Folder with more .flac files (.wav with --encoder), all of them valid"))
                 .arg(Arg::new("fuzz").long("fuzz").value_parser(clap::value_parser!(usize)).default_value("200").help("Number of files with random damage"))
                 .arg(Arg::new("seed").long("seed").value_parser(clap::value_parser!(u64)).default_value("1"))
                 .arg(Arg::new("corrupt-per-file").long("corrupt-per-file").value_parser(clap::value_parser!(usize)).default_value("24").help("Flipped bits for each file"))
@@ -1804,6 +1808,30 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             Ok(ExitCode::from(
                 (list("errors") > 0 || list("rates") == 0) as u8,
             ))
+        }
+        Some(("audio-verify", s)) if s.get_flag("encoder") => {
+            let opts = verify_encoder::EncoderOptions {
+                command: s.get_one::<String>("command").unwrap().clone(),
+                out: PathBuf::from(s.get_one::<String>("out").unwrap()),
+                corpus: s.get_one::<String>("corpus").map(PathBuf::from),
+                fuzz: *s.get_one::<usize>("fuzz").unwrap(),
+                seed: *s.get_one::<u64>("seed").unwrap(),
+                corrupt_per_file: *s.get_one::<usize>("corrupt-per-file").unwrap(),
+                timeout: *s.get_one::<std::time::Duration>("timeout").unwrap(),
+                flac: s.get_one::<String>("flac").cloned(),
+                level: *s.get_one::<u32>("level").unwrap(),
+            };
+            let r = verify_encoder::run(&opts, &progress_flag());
+            end_progress();
+            let r = match r {
+                Ok(r) => r,
+                Err(e) => {
+                    eprintln!("error: audio-verify could not run: {e}");
+                    return Ok(ExitCode::from(2));
+                }
+            };
+            print!("{}", verify_encoder::table(&r));
+            Ok(ExitCode::from((r["result"] != "pass") as u8))
         }
         Some(("audio-verify", s)) => {
             let opts = verify::VerifyOptions {

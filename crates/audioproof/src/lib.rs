@@ -42,6 +42,7 @@ pub mod stereo;
 pub mod stimuli;
 pub mod stress;
 pub mod verify;
+pub mod verify_encoder;
 pub mod wav;
 
 pub use error::{Error, Result};
