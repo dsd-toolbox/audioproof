@@ -802,7 +802,10 @@ mod tests {
     fn an_untrue_header_is_a_fault() {
         assert_eq!(fault(|_| {}), None);
         // unknown frame sizes are allowed, an unknown length or MD5 is not what an encoder should leave behind
-        assert_eq!(fault(|p| (p.info.min_frame, p.info.max_frame) = (0, 0)), None);
+        assert_eq!(
+            fault(|p| (p.info.min_frame, p.info.max_frame) = (0, 0)),
+            None
+        );
         assert_eq!(fault(|p| p.info.total = 0), Some("header"));
         assert_eq!(fault(|p| p.info.md5 = [0; 16]), Some("md5"));
         assert_eq!(fault(|p| p.info.md5[3] ^= 1), Some("md5"));
@@ -811,7 +814,10 @@ mod tests {
         assert_eq!(fault(|p| p.info.max_block = 4095), Some("header"));
         assert_eq!(fault(|p| p.info.min_block = 15), Some("header"));
         assert_eq!(fault(|p| p.blocks.push((0, STREAMINFO))), Some("header"));
-        assert_eq!(fault(|p| p.blocks.insert(0, (1, STREAMINFO))), Some("header"));
+        assert_eq!(
+            fault(|p| p.blocks.insert(0, (1, STREAMINFO))),
+            Some("header")
+        );
     }
 
     #[test]
@@ -820,7 +826,10 @@ mod tests {
         assert_eq!(fault(|p| p.frames[1].variable = true), Some("frames"));
         assert_eq!(fault(|p| p.frames[1].rate = Some(48_000)), Some("frames"));
         assert_eq!(fault(|p| p.frames[1].rate = None), None);
-        assert_eq!(fault(|p| p.frames[0].used.wide_residual = true), Some("frames"));
+        assert_eq!(
+            fault(|p| p.frames[0].used.wide_residual = true),
+            Some("frames")
+        );
         // with a variable block size the number is that of the first sample
         let variable = |p: &mut Parsed| p.frames.iter_mut().for_each(|f| f.variable = true);
         assert_eq!(fault(variable), Some("frames"));
