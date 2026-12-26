@@ -1584,7 +1584,7 @@ fn a_dsd_rate_of_the_48_khz_family_is_refused() {
 }
 
 /// Every test needs the level first. A device that fails there is run once, not once more by each test. The only further run is the
-/// one with two channels, which finds a converter for stereo only; one that hangs does not get it, see the next test.
+/// one with two channels, which finds a converter for stereo only; one that hangs does not get it (`a_hanging_converter_is_run_once` in bad_devices.rs).
 #[test]
 fn a_device_that_fails_at_the_level_is_run_once() {
     struct Broken(ReferenceDevice, std::sync::Mutex<Vec<usize>>);

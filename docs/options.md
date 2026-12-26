@@ -89,7 +89,7 @@ The converter always gets stereo, with another signal in each channel. This is f
 
 **What it costs.** The converter has four times as much sound to convert, so a slow one needs up to four times as long. With the built-in converters, which are fast, the quick profile at DSD64 took 57 s instead of 24 s (class A) and 55 s instead of 23 s (class B), and 0.7 GB of memory instead of 0.5 GB, with two tests at a time on two processor cores (2026-12-26). `pcm-stage` converts twice as much.
 
-A converter that takes stereo only and is measured without the option gets one sentence that says so, status 1, and no result.
+A converter that takes stereo only and is measured without the option gets one sentence that says so, status 1, and no result. `run` then removes the `results.json` of an earlier run of that device.
 
 ## The null test
 

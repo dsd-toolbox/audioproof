@@ -576,9 +576,13 @@ fn a_converter_for_stereo_only() {
         "[suite]\nprofile = 'tiny'\n[[device]]\nname = 'one'\ncommand = '''{cmd}'''\n[[device]]\nname = 'two'\nchannels = 2\ncommand = '''{cmd}'''\n"
     );
     std::fs::write(&suite, text).unwrap();
+    // the result of an earlier run does not stay as if it were of this one
+    let old = dir.path().join("one/results.json");
+    std::fs::create_dir(dir.path().join("one")).unwrap();
+    std::fs::write(&old, "{}").unwrap();
     let a = ["run", suite.to_str().unwrap(), "--only", "levels", "--out"];
     let (code, err) = run(&[words(&a), words(&[dir.path().to_str().unwrap()])].concat());
     assert_eq!(code, Some(1), "{err}");
-    assert!(!dir.path().join("one").exists());
+    assert!(!old.exists(), "{err}");
     assert!(dir.path().join("two/results.json").exists(), "{err}");
 }

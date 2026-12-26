@@ -146,6 +146,12 @@ fn the_less_good_channel_is_the_result() {
     // a result of one channel is not compared with one of two
     let bad = audioproof::gate::check_same_conditions(&one, &two).join("; ");
     assert!(bad.contains("number of channels"), "{bad}");
+    for n in [json!("2"), json!(null), json!(0)] {
+        let mut odd = two.clone();
+        odd["run"]["channels"] = n;
+        let bad = audioproof::gate::check_same_conditions(&odd, &odd).join("; ");
+        assert!(bad.contains("not 1 or 2"), "{bad}");
+    }
 }
 
 #[test]
