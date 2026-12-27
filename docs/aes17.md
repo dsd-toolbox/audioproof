@@ -13,7 +13,7 @@ We do not own the standard. The column is taken from public descriptions of it, 
 - [P] [Prism Sound, dScope Series III Applications Manual](https://resources.prismsound.com/tm/dS3_Applications_Manual_LTRnc.pdf), part 4 (1998)
 - [D] [dechamps, audiotools](https://github.com/dechamps/audiotools/blob/master/README.md) (2015)
 - [R] [Room EQ Wizard help](https://www.roomeqwizard.com/help/help_en-GB/html/spectrum.html) (2015)
-- [F] [FADGI, Audio A-to-D Converter Performance, 20 August 2012](https://www.digitizationguidelines.gov/audio-visual/documents/ADC_performIntro_20120820.pdf) (1998)
+- [F] [FADGI, Audio A-to-D Converter Performance, 2012-08-20](https://www.digitizationguidelines.gov/audio-visual/documents/ADC_performIntro_20120820.pdf) (1998)
 - [A] [Audio Precision, AES convention paper, 2003](https://www.cieri.net/Documenti/Misure%20audio/Audio%20Precision%20-%20AES%20Convention%20(2003)%20-%20Testing%20Challenges%20in%20Personal%20Computers%20Audio%20Devices.pdf) (1998)
 - [T] [Texas Instruments, application report SLAA114, 2001](https://www.ti.com/lit/an/slaa114/slaa114.pdf) (1998)
 - [S] [Audio Science Review, a forum thread on the notch](https://www.audiosciencereview.com/forum/index.php?threads/topping-d90le-sinad-measurement-with-e1da-cosmos-apu-notch.35288/) (2015; forum posts, a secondary source)
