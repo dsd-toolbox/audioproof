@@ -151,12 +151,14 @@ A converter that takes stereo only and is measured without the option gets one s
 audioproof measure --device "mymodulator {input} {output}" --class B --profile full --only stress
 ```
 
-Each record is a quiet 1 kHz tone, one second of the loud signal, and one second of the quiet tone again. The loud signals are a 1 kHz square wave, random signs (each sample is plus or minus full scale), white noise, a clipped 1 kHz sine, 20 kHz, and 19 and 20 kHz together.
+Each record is 0.7 s of a quiet 1 kHz tone, one second of the loud signal, and one second of the quiet tone again (2.7 s in total). The loud signals are a 1 kHz square wave, random signs (each sample is plus or minus full scale), white noise, a clipped 1 kHz sine, 20 kHz, and 19 and 20 kHz together.
 
 | Converter | Levels | PCM rates |
 |---|---|---|
 | Class B | full scale, and 6 dB above it in a 32-bit float WAV file | profile `quick`: `--in-rate`; profile `full`: also 44.1, 48, 88.2, 96, 176.4, 192, 352.8 and 384 kHz |
 | Class C | full scale: DSD holds no more | none, it gets DSD |
+
+**What it costs.** For a class B converter at one rate (`quick`), the test adds 12 records of 2.7 s and a 1.6 s check that floating-point input works: 34 s of audio in total (the level and delay runs are shared with the other tests). With `full` and all 8 rates accepted, it adds up to 272 s of stress records and float checks plus 11.2 s to read the level at the 7 extra rates (about 4.7 minutes of audio). For class C, it adds 6 records of 2.7 s (16.2 s of audio), plus encoding the 2.7 s quiet reference DSD once. The wall time depends on the speed of the converter.
 
 **These are faults.** The first line on the terminal starts with `FAIL`, `results.json` starts with the same sentences under the key `FAIL`, and the status is 1. Without a fault there is no such key.
 

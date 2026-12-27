@@ -28,9 +28,11 @@ pub const RATES: [u32; 8] = [
     44_100, 48_000, 88_200, 96_000, 176_400, 192_000, 352_800, 384_000,
 ];
 
-/// An output with equal bits for longer than this stands still. A correct one has 0.5 ms of them, in the square wave.
+/// An output with equal bits for longer than this stands still: four times the 0.5 ms run of a 1 kHz square wave, and equal to
+/// one half-period of 250 Hz.
 pub const STUCK_MS: f64 = 2.0;
-/// A constant offset above this part of full scale is a fault.
+/// A constant offset above this part of full scale is a fault: 5 % leaves wide margin above the small DC drift of a working
+/// modulator while still catching a biased output far below a full rail.
 pub const OFFSET_LIMIT: f64 = 0.05;
 
 /// Repeats of a loud signal in a second.
@@ -45,17 +47,20 @@ const PARTS: [u32; 3] = [7, 10, 10];
 const BEFORE_S: f64 = PARTS[0] as f64 / 10.0;
 const LOUD_S: f64 = PARTS[1] as f64 / 10.0;
 const AFTER_S: f64 = PARTS[2] as f64 / 10.0;
-/// From the start of the loud signal to the part of it that is analysed.
+/// From the start of the loud signal to the part of it that is analysed, so the onset transient has passed.
 const SETTLE_S: f64 = 0.15;
-/// The step in which the noise is followed after the loud signal, and the time after its end that is left out: the filters ring.
+/// The step in which the noise is followed after the loud signal (20 whole periods of the 1 kHz tone, so its sine and cosine are
+/// orthogonal), and the time after its end that is left out: the filters ring.
 const WINDOW_S: f64 = 0.02;
 const EDGE_S: f64 = 0.02;
-/// The noise is back when it is no more than this above the noise from before, and the tone when it is this close to its level.
+/// The noise is back when it is no more than this above the noise from before (3 dB is double the noise power, the same limit as
+/// `overload_recovery` in `measure.rs`, and well above the window-to-window spread of 20 ms noise), and the tone when it is within
+/// 1 dB of its level from before (catches a sustained gain shift or mute without tripping on minor settling).
 const NOISE_BACK_DB: f64 = 3.0;
 const TONE_BACK_DB: f64 = 1.0;
-/// Less than this of the signal in the output is silence.
+/// Less than this of the signal in the output is silence: matches `LOWEST_LEVEL_DB` in `measure.rs`, far below normal limiting.
 const LOST_DB: f64 = -40.0;
-/// The same for the quiet tone after the loud signal, against before.
+/// The same for the quiet tone after the loud signal, against before: 20 dB down puts the -60 dB SACD tone below -80 dB SACD.
 const GONE_DB: f64 = -20.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
