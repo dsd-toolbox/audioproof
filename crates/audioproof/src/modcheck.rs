@@ -907,8 +907,7 @@ fn derive(f_map: &mut Map<String, Value>) {
         .cloned()
         .collect();
     for k in keys {
-        if let (Ok(step), Some(base), Some(val)) = (k[8..].parse::<i32>(), lv0, db_of(&f_map[&k]))
-        {
+        if let (Ok(step), Some(base), Some(val)) = (k[8..].parse::<i32>(), lv0, db_of(&f_map[&k])) {
             let e = val - (base - step as f64);
             if step == 60 || step == 100 {
                 f_map.insert(format!("level_m{step}_error_db"), db_value(e));
@@ -1044,10 +1043,7 @@ fn analyse_tag(
                 f_map.insert("noise_50k_dbfs".into(), out["bands"]["20-50000"].clone());
                 f_map.insert("noise_100k_dbfs".into(), out["bands"]["20-100000"].clone());
                 f_map.insert("noise_a_dbfs".into(), out["a_weighted_dbfs"].clone());
-                f_map.insert(
-                    "dc_zero_dbfs".into(),
-                    an::dc_offset(&y)["dc_dbfs"].clone(),
-                );
+                f_map.insert("dc_zero_dbfs".into(), an::dc_offset(&y)["dc_dbfs"].clone());
                 let mut sp = bitstream_spectrum(stream, 0, 0.5, 1 << 16, 31)?;
                 f_map.insert(
                     "oob_100k_1m_dbfs".into(),

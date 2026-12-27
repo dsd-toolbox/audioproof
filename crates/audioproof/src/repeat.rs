@@ -903,7 +903,10 @@ mod tests {
     fn exact_silence_has_an_interval() {
         let inf = f64::NEG_INFINITY;
         assert_eq!(interval(&[inf; 8]), Some((inf, 0.0)));
-        assert_eq!(interval(&[inf, -140.0, -140.0]), Some((-140.0, f64::INFINITY)));
+        assert_eq!(
+            interval(&[inf, -140.0, -140.0]),
+            Some((-140.0, f64::INFINITY))
+        );
         let of = |mid: Value, half: Value| {
             json!({"repeatability": {"figures": {"noise.unweighted_dbfs":
                 {"mid_db": mid, "half_db": half, "floor_db": -170.0, "at_floor": false}}}})

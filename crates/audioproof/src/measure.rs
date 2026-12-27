@@ -2185,12 +2185,7 @@ impl Ctx<'_, '_> {
         let peak_excess = if after.is_empty() {
             0.0
         } else {
-            20.0 * (after
-                .iter()
-                .map(|&i| rms[i])
-                .fold(0.0, f64::max)
-                / base_rms)
-                .log10()
+            20.0 * (after.iter().map(|&i| rms[i]).fold(0.0, f64::max) / base_rms).log10()
         };
         self.plots.insert(
             "overload".into(),
