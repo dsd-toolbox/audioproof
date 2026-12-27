@@ -44,6 +44,7 @@ Other test files have the known answers for these:
 |---|---|
 | Alias images of a decoder, null of a rate converter, null test | [`step2.rs`](../crates/audioproof/tests/step2.rs) |
 | Ringing, corners and group delay of a DSD decoder, read from single bits | [`onebit.rs`](../crates/audioproof/tests/onebit.rs) |
+| Noise of a DSD file in 20 to 50 kHz (`file`), beside a tone and in silence, DSD128 to DSD512 | [`fileanalysis.rs`](../crates/audioproof/tests/fileanalysis.rs) |
 | Density of ultrasonic noise at a frequency | [`analyse.rs`](../crates/audioproof/tests/analyse.rs) |
 | Faults between two channels | [`stereo.rs`](../crates/audioproof/tests/stereo.rs) |
 | Stress test: noise, level, time to come back | [`stress.rs`](../crates/audioproof/tests/stress.rs) |
