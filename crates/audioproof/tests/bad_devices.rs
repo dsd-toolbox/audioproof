@@ -686,7 +686,10 @@ fn a_killed_converter_is_not_retried_with_other_inputs() {
     assert_eq!(o.status.code(), Some(1));
     let text = String::from_utf8_lossy(&o.stdout);
     assert!(text.contains("out of memory"), "{text}");
-    assert!(!text.contains("no other input that was tried works"), "{text}");
+    assert!(
+        !text.contains("no other input that was tried works"),
+        "{text}"
+    );
     assert_eq!(std::fs::read_to_string(&log).unwrap(), "1 channel(s)\n");
     std::fs::remove_file(&log).unwrap();
     let o = Command::new(env!("CARGO_BIN_EXE_audioproof"))
