@@ -16,7 +16,8 @@ The documentation index for audioproof, the tool that checks the audio quality o
 
 ## Reference
 
-- [Methodology limits](methodology-limits.md): what the tool can and cannot claim, and what follows AES17.
+- [Methodology limits](methodology-limits.md): what the tool can and cannot claim.
+- [AES17 and audioproof](aes17.md): measurement by measurement, what is the same as AES17, what differs and what is missing.
 - [Measurement footprint](footprint.md): what is measured, why and how.
 - [Accuracy](accuracy.md): how the numbers were validated, with tolerances and known limits.
 - [Known answers](known-answers.md): the signal with a known answer behind each figure, and the allowed error.
