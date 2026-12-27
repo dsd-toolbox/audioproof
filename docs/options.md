@@ -28,7 +28,11 @@ Every command of the program. `audioproof COMMAND --help` lists the options of o
 | `stimulus` | writes a sine through the reference modulator |
 | `versions` | prints versions |
 
-`quick`, `run` and `measure` do several tests at a time: one for each processor core, at most four, or as many as `--jobs` says. The figures do not depend on it. Each one takes memory: the quick profile at DSD64 needs about 0.25 GB with one job and 0.75 GB with four.
+`quick`, `run` and `measure` do several tests at a time: one for each processor core, at most four, or as many as `--jobs` says. The figures do not depend on it. Each one takes memory: the quick profile at DSD64 needs about 0.25 GB with one job and 0.75 GB with four, and each converter that runs as a command needs its own.
+
+On Linux, fewer tests run side by side when memory is short, also with `--jobs`. The first, short run of a converter shows what it needs, and from then on one is started beside others only when there is room for it. The memory limit of a container or a service counts (control groups, version 2). In such a group, files that were read lately count as used, so more may be held back there than is needed. When fewer converted side by side than asked, the terminal says how many, and `results.json` has it under `jobs`; with `--repeat` or `--channels 2` it is the number of the run that had the fewest. This is an estimate: a converter that suddenly needs much more can still run out of memory.
+
+A converter that is killed (signal 9, or status 137 from a shell or a container) is reported as out of memory. When the system has not counted such a kill, the message says "most likely".
 
 A wrong option or value ends with status 2 and a message that starts with `error:`. A file that cannot be read ends with status 1.
 

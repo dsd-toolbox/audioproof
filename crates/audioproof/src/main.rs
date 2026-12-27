@@ -427,7 +427,7 @@ fn jobs_arg() -> Arg {
         .long("jobs")
         .short('j')
         .value_parser(clap::value_parser!(u16).range(1..))
-        .help("Tests at a time (default: one for each processor core, at most 4); the figures do not depend on it")
+        .help("Tests at a time (default: one for each processor core, at most 4), or fewer when memory is short; the figures do not depend on it")
 }
 
 fn jobs(m: &clap::ArgMatches) -> usize {
@@ -569,6 +569,9 @@ fn run_status(name: &str, v: &Value, asked: bool) -> ExitCode {
         for t in list.as_array().into_iter().flatten() {
             eprintln!("{name}: {}{side}", t.as_str().unwrap_or(""));
         }
+    }
+    if let (Some(asked), Some(n)) = (v["jobs"]["asked"].as_u64(), v["jobs"]["at_once"].as_u64()) {
+        eprintln!("{name}: not enough memory for {asked} tests at a time, so at most {n} converted side by side");
     }
     let mut bad = v["FAIL"].as_array().is_some_and(|f| !f.is_empty());
     for (test, why) in v["not_run"].as_object().into_iter().flatten() {
