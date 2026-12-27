@@ -5,6 +5,7 @@
 mod common;
 use audioproof::control::NoControl;
 use audioproof::device::{Device, ReferenceDevice};
+use audioproof::levels::db_of;
 use audioproof::measure::measure_device;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -164,7 +165,7 @@ fn outside(class: &str, got: &Value, recorded: &Value, fresh: Option<&Value>) ->
             continue;
         };
         let w = w.as_array().unwrap();
-        match (g.as_f64(), range(w)) {
+        match (db_of(g), range(w)) {
             (Some(x), Some((lo, hi))) => {
                 let eight = recorded[k].as_array().and_then(|r| range(r));
                 let width = eight.map_or(0.0, |(a, b)| b - a).max(hi - lo);

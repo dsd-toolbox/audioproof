@@ -357,9 +357,9 @@ Both results have to come from the same conditions: analysis version, device cla
 A signal of exact zeros has a level of minus infinity. JSON has no number for that, so the results hold the text `"-inf"` in place of the number. The tables print `-inf`. A 24-bit decoder that adds no dither often gives it for the noise.
 
 - The value `null` is something else: the figure was not measured, or it cannot exist. THD and SINAD of a silent output are `null`.
-- `gate` and `compare` count `-inf` as the lowest level there is. When both results have it, they are the same.
+- `gate` and `compare` count `-inf` as the lowest level there is. When both results have it, they are the same. When one has it, the verdict stands and the change is `-` (`null` in JSON).
 - With `--repeat`, a figure that is silent in some runs only has no interval, and `compare` calls it too uneven.
-- The curves under `plots` keep a number, far below every axis, because a line needs one.
+- The curves under `plots`, and the `spectrum` of `file`, keep a number, far below every axis, because a line needs one.
 - The [null test](#the-null-test) is the exception: its lowest level is -400 dB.
 
 ## The suite file

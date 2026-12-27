@@ -30,7 +30,7 @@ use crate::analyse::a_weight_db;
 use crate::control::Control;
 use crate::device::{failed_soon, run_template, Work};
 use crate::error::{Error, Result};
-use crate::levels::{db_of, db_value};
+use crate::levels::{db_of, db_value, SILENT};
 use crate::outformat::AudioFormat;
 use crate::pcm::PcmStream;
 use crate::resampler::{convert_channels, convert_signal, db, gcd, with, Convert};
@@ -1078,7 +1078,10 @@ pub fn table(r: &Value) -> String {
         if v[key].is_null() {
             return "no output".to_string();
         }
-        let below = if v["at_floor"] == true { "<" } else { "" };
+        let below = match v["at_floor"] == true && v[key] != SILENT {
+            true => "<",
+            false => "",
+        };
         format!("{below}{}", num(&v[key], 1))
     };
     let ordinal = |m: u64| match m {

@@ -130,19 +130,19 @@ impl StreamStats {
             let mut p = peak.clone();
             p.sort_by(|a, b| b.partial_cmp(a).unwrap());
             let p2 = p[if nblocks > 1 { 1 } else { 0 }];
-            // silence has no range
+            // silence has no range; sound in one block only has none that is a number, and gives null
             let d = if top_rms > 0.0 {
                 db(p2) - db(top_rms)
             } else {
                 0.0
             };
             drs.push(d);
-            per.push(json!({"dr_db": db_value(d), "rms_top_dbfs": db_value(db(top_rms)), "peak2_dbfs": db_value(db(p2))}));
+            per.push(json!({"dr_db": d, "rms_top_dbfs": db_value(db(top_rms)), "peak2_dbfs": db_value(db(p2))}));
         }
         let mean = drs.iter().sum::<f64>() / drs.len() as f64;
         Ok(
             json!({"method": "Pleasurize Music Foundation DR, audioproof implementation", "blocks": nblocks, "block_s": self.block_s,
-                  "top_share": self.top, "channels": per, "dr_db": db_value(round2(mean)), "dr": mean.is_finite().then(|| half_up(mean))}),
+                  "top_share": self.top, "channels": per, "dr_db": round2(mean), "dr": mean.is_finite().then(|| half_up(mean))}),
         )
     }
 
@@ -300,7 +300,7 @@ pub fn thin_spectrum(freqs: &[f64], psd: &[Vec<f64>]) -> Value {
     idx.dedup();
     idx.retain(|&i| i > 0 && i < freqs.len());
     json!({"f": idx.iter().map(|&i| np_round(freqs[i], 1)).collect::<Vec<_>>(),
-           "db": psd.iter().map(|p| idx.iter().map(|&i| db_value(np_round(10.0 * (p[i] / REF_POWER).log10(), 2))).collect::<Vec<_>>()).collect::<Vec<_>>()})
+           "db": psd.iter().map(|p| idx.iter().map(|&i| np_round(10.0 * (p[i].max(1e-300) / REF_POWER).log10(), 2)).collect::<Vec<_>>()).collect::<Vec<_>>()})
 }
 
 /// Decode `f` to 44.1 kHz PCM chunk by chunk and hand each chunk (`[channel][sample]`) to `each`. Each
