@@ -80,6 +80,8 @@ The [stress test](options.md#the-stress-test) reads the noise while a signal pla
 - **What changes slowly looks like noise.** A gain that still moves puts energy beside the lines.
 - **The noise at the lines is not read.** It is taken to be like the noise beside them.
 - **Recovery is followed for one second,** from 20 ms after the end of the loud signal, because the filters ring there. A converter that needs longer reads "does not come back".
+- **Recovery noise is read from 300 Hz to 20 kHz.** An oscillation below 300 Hz that does not produce a run of equal bits longer than 2 ms or shift the 1 kHz tone is attenuated by the filter and may not be seen.
+- **Constant offset after the burst is checked over the last 0.4 s only,** and the recovery bandpass filter removes constant offsets. A temporary offset that settles before the last 0.4 s is not flagged as a constant offset.
 - **The delay of the converter is measured at one PCM rate.** If it differs at another, the recovery time there is wrong by the difference.
 - **Class C gets its loud signals from a simple modulator** that survives them. It repeats the same bits every 50 ms, so its own noise falls on the lines. The level is compared with what these bits hold.
 
