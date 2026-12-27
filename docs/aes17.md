@@ -29,10 +29,10 @@ The library already has the low-pass, the notch, the CCIR-RMS weighting and the 
 |---|---|---|---|---|
 | Gain | 6.2.2 | 997 Hz at -20 dB, for devices with input and output of the same kind (digital to digital, or analogue to analogue) | E at -20 dBFS and 1000 Hz, D at -6 dBFS; A, B, C: gain error at 1 kHz and 0 dB SACD | Different: tone; in A, B, C and D also the level |
 | Frequency response | 6.2.3 | -20 dB, from 20 Hz in steps of an octave at most, relative to 997 Hz | from 20 Hz in finer steps, relative to 1 kHz; A, B, C at 0 dB SACD, D at -6 dBFS, E at -20 dBFS | Different: level (the same in E) and reference tone |
-| Gain matching between channels | 6.2.4 | 997 Hz at -20 dB in all channels at once | A, B, C: at 1 and 10 kHz at 0 dB SACD; A, B, C, E: the check of two channels | Different: tones and level. Missing for D |
+| Gain matching between channels | 6.2.4 | 997 Hz at -20 dB in all channels at once | A, B, C: at 1 and 10 kHz at 0 dB SACD; A, B, C, D, E: the check of two channels | Different: tones and level |
 | Gain stability | 6.2.5 | 997 Hz at -6 dB, over one hour | - | Missing |
 | Maximum output level | 6.2.6 | measured like the maximum input level | - | Missing. B and C have a [stress test](options.md#the-stress-test) at full scale, B also 6 dB above it |
-| Phase between channels | 6.2.7 | -20 dB, from 20 Hz in steps of an octave at most | A, B, C: phase at 1 and 10 kHz; delay between channels in A, B, C, E | Different: fewer frequencies and another level. Missing for D |
+| Phase between channels | 6.2.7 | -20 dB, from 20 Hz in steps of an octave at most | A, B, C: phase at 1 and 10 kHz; delay between channels in A, B, C, D, E | Different: fewer frequencies and another level |
 | Polarity | 6.2.8 | a burst, an asymmetrical signal or the impulse response, at -20 dB | A, B, C: a pulse; D, E: the sign of the tone | Same quantity, our own signals and levels |
 
 ## Non-linear characteristics
@@ -62,7 +62,7 @@ The library already has the low-pass, the notch, the CCIR-RMS weighting and the 
 | Measurement | Clause | AES17-2020 | audioproof | Result |
 |---|---|---|---|---|
 | Power-line products | 6.5.1 | the mains frequency and its harmonics | - | Does not apply: files have no power supply |
-| Crosstalk | 6.5.2 | -20 dB in one channel and dither alone in the other, from 20 Hz in steps of an octave at most | A, B, C: 0 dB SACD at 1 and 10 kHz, both ways, dithered silence in the other channel. E: a check that the channels are not swapped or mixed | Different: level and frequencies. Missing for D |
+| Crosstalk | 6.5.2 | -20 dB in one channel and dither alone in the other, from 20 Hz in steps of an octave at most | A, B, C: 0 dB SACD at 1 and 10 kHz, both ways, dithered silence in the other channel. D: -20 dBFS from 20 Hz in steps of an octave at most and at 997 Hz, both ways, dither alone in the other channel. E: a check that the channels are not swapped or mixed | Different: level and frequencies in A, B, C. D is close: its band stops at 19 845 Hz at 44.1 kHz, and rates below 32 kHz are not tested |
 | Non-linear crosstalk | 6.5.3, 6.5.4 | analogue inputs only | - | Does not apply |
 | Input to output leakage | 6.5.5 | devices that can put out a signal of their own | - | Does not apply to a converter |
 
@@ -73,7 +73,7 @@ The library already has the low-pass, the notch, the CCIR-RMS weighting and the 
 | Jitter susceptibility | 6.6.1 to 6.6.5 | the clock of the device is jittered; 6.6.5 is for rate converters | - | Outside: a file has no clock. The J-Test here shows the arithmetic of a converter |
 | Alias products | 6.6.6 | analogue inputs, and digital devices that lower the rate: -20 dB, third-octave steps, relative to 997 Hz | A: tones above half the output rate; D: when the rate goes down | Different: our own tones and levels. Missing for C when it lowers the rate |
 | Image products | 6.6.7 | analogue outputs, and digital devices that raise the rate: -20 dB, third-octave steps from 20 Hz, notch and high-pass, or each image by itself | B: images of tones near half the input rate; D: images of all its tones | Different: our own tones and levels, each image by itself. Missing for C when it raises the rate |
-| Overload behaviour | 6.6.8 | 997 Hz at 3 dB over the maximum; THD+N above -14 dB points to roll-over (the output jumping or wrapping round instead of clipping). For diagnosis, also of digital paths with gain or an uneven response | B, C: the [stress test](options.md#the-stress-test) at full scale, B also 6 dB above it. A, B, C: recovery after a short burst (A and C at +3.1 dB SACD, B at full scale) | Different: other tests. Missing for D and E |
+| Overload behaviour | 6.6.8 | 997 Hz at 3 dB over the maximum; THD+N above -14 dB points to roll-over (the output jumping or wrapping round instead of clipping). For diagnosis, also of digital paths with gain or an uneven response | B, C: the [stress test](options.md#the-stress-test) at full scale, B also 6 dB above it. A, B, C: recovery after a short burst (A and C at +3.1 dB SACD, B at full scale). D: 997 Hz at 3 dB above full scale in a floating-point file, and THD+N against -14 dB | Different: other tests in A, B, C. D refers to full scale and not to a measured maximum level, and reads THD+N without a filter. Missing for E |
 
 ## Digital interface and further measurements
 
