@@ -571,7 +571,7 @@ fn run_status(name: &str, v: &Value, asked: bool) -> ExitCode {
         }
     }
     if let (Some(asked), Some(n)) = (v["jobs"]["asked"].as_u64(), v["jobs"]["at_once"].as_u64()) {
-        eprintln!("{name}: not enough memory for {asked} tests at a time, so at most {n} ran side by side");
+        eprintln!("{name}: not enough memory for {asked} tests at a time, so at most {n} converted side by side");
     }
     let mut bad = v["FAIL"].as_array().is_some_and(|f| !f.is_empty());
     for (test, why) in v["not_run"].as_object().into_iter().flatten() {

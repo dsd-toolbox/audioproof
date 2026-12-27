@@ -6,6 +6,7 @@
 
 use crate::control::Control;
 use crate::error::{Error, Result};
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 use std::sync::{Arc, Condvar, Mutex};
@@ -113,10 +114,20 @@ impl Gate {
         })
     }
 
-    /// The most converters that ran side by side, if one had to wait for memory.
-    pub(crate) fn held_back(&self) -> Option<usize> {
+    /// The most converters that ran side by side, if one had to wait for memory and there were never as many as `asked`.
+    pub(crate) fn held_back(&self, asked: usize) -> Option<usize> {
         let state = self.state.lock().unwrap();
-        state.waited.then_some(state.most)
+        (state.waited && state.most < asked).then_some(state.most)
+    }
+}
+
+/// `jobs` of a result made of several runs is that of the run with the fewest converters side by side.
+pub(crate) fn keep_fewest(all: &mut Value, part: &Value) {
+    let at_once = |v: &Value| v["jobs"]["at_once"].as_u64();
+    if let Some(n) = at_once(part) {
+        if at_once(all).is_none_or(|a| n < a) {
+            all["jobs"] = part["jobs"].clone();
+        }
     }
 }
 
@@ -141,7 +152,10 @@ impl Drop for Place {
         let mut state = self.gate.state.lock().unwrap();
         if let Some(i) = state.running.iter().position(|r| r.id == self.id) {
             let r = state.running.swap_remove(i);
-            state.seen.push((r.load, r.peak));
+            // one that ended before it was looked at tells nothing
+            if r.peak > 0 {
+                state.seen.push((r.load, r.peak));
+            }
         }
         self.gate.changed.notify_all();
     }
@@ -149,6 +163,12 @@ impl Drop for Place {
 
 /// The most memory a process and those it started have used so far, in KiB. Linux tells it, and other systems do not here.
 pub(crate) fn peak_kib(pid: u32) -> Option<u64> {
+    peak_below(pid, 16)
+}
+
+/// [`peak_kib`] with at most `depth` generations of processes.
+fn peak_below(pid: u32, depth: u32) -> Option<u64> {
+    let depth = depth.checked_sub(1)?;
     let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
     let own = number_after(&status, "VmHWM:");
     let threads = std::fs::read_dir(format!("/proc/{pid}/task")).ok()?;
@@ -159,7 +179,7 @@ pub(crate) fn peak_kib(pid: u32) -> Option<u64> {
             let pids = c.split_whitespace().filter_map(|p| p.parse().ok());
             pids.collect::<Vec<u32>>()
         })
-        .filter_map(peak_kib)
+        .filter_map(|p| peak_below(p, depth))
         .sum();
     Some(own.unwrap_or(0) + children).filter(|k| *k > 0)
 }
@@ -227,6 +247,7 @@ pub(crate) fn killed(st: ExitStatus, before: Option<u64>) -> Option<String> {
 mod tests {
     use super::*;
     use crate::control::{Flag, NoControl};
+    use serde_json::json;
 
     const GIB: u64 = 1 << 20;
 
@@ -261,7 +282,7 @@ mod tests {
         // 1.1 GiB and the reserve for the one that asks, and 1 GiB for each that runs and has not grown yet
         let places: Vec<Place> = (0..3).map(|_| g.enter(10, &NoControl).unwrap()).collect();
         assert!(!g.state.lock().unwrap().fits(10, four_gib()));
-        assert!(g.held_back().is_none());
+        assert!(!g.state.lock().unwrap().waited);
         // one that has all it needs is in the available memory already
         places[0].saw(Some(GIB));
         assert!(g.state.lock().unwrap().fits(10, four_gib()));
@@ -269,7 +290,7 @@ mod tests {
         let fourth = g.enter(10, &NoControl).unwrap();
         std::thread::scope(|s| {
             let fifth = s.spawn(|| g.enter(10, &NoControl).map(|_| ()));
-            while g.held_back().is_none() {
+            while !g.state.lock().unwrap().waited {
                 std::thread::yield_now();
             }
             assert!(!fifth.is_finished());
@@ -277,8 +298,32 @@ mod tests {
             fifth.join().unwrap().unwrap();
         });
         drop(fourth);
-        assert_eq!(g.held_back(), Some(4));
+        // four ran in the end: too few for six, and no lack for four
+        assert_eq!((g.held_back(6), g.held_back(4)), (Some(4), None));
         assert!(g.state.lock().unwrap().running.is_empty());
+    }
+
+    #[test]
+    fn a_converter_nobody_looked_at_tells_nothing() {
+        let g = gate(four_gib);
+        drop(g.enter(20, &NoControl).unwrap());
+        let state = g.state.lock().unwrap();
+        assert_eq!(state.expected(15), GIB * 3 / 2);
+        assert_eq!(state.expected(20), 2 * GIB);
+    }
+
+    #[test]
+    fn the_run_with_the_fewest_converters_counts() {
+        let of = |n: u64| json!({"jobs": {"asked": 4, "at_once": n}});
+        let mut all = json!({});
+        keep_fewest(&mut all, &json!({}));
+        assert_eq!(all, json!({}));
+        for (part, fewest) in [(3, 3), (2, 2), (3, 2)] {
+            keep_fewest(&mut all, &of(part));
+            assert_eq!(all, of(fewest));
+        }
+        keep_fewest(&mut all, &json!({}));
+        assert_eq!(all, of(2));
     }
 
     #[test]
@@ -293,7 +338,7 @@ mod tests {
         // a system that does not tell its memory
         let g = gate(|| None);
         let _all: Vec<Place> = (0..6).map(|_| g.enter(10, &NoControl).unwrap()).collect();
-        assert_eq!((g.workers(6), g.held_back()), (6, None));
+        assert_eq!((g.workers(6), g.held_back(7)), (6, None));
         assert_eq!(gate(|| Some(GIB)).workers(6), 4);
     }
 

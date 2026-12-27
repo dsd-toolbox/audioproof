@@ -18,6 +18,7 @@ use crate::error::{Error, Result};
 use crate::gate::GATE_METRICS;
 use crate::levels::{db_to_amp, ref_dbfs};
 use crate::measure::{audio_band, cfreq, nfft_for, tpdf, REF_NFFT};
+use crate::memory::keep_fewest;
 use crate::outformat::AudioFormat;
 use crate::repeat::{self, measure_repeated, Part};
 use crate::rng::Pcg64;
@@ -593,6 +594,7 @@ fn merge(mut left: Value, mut right: Value) -> Value {
             }
         }
     }
+    keep_fewest(&mut left, &right);
     if let Some(o) = right.as_object_mut() {
         o.remove("plots"); // those of the left channel are there
     }
