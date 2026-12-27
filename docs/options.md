@@ -241,6 +241,15 @@ audioproof matrix --decoder "old=mydecoder {input} {output}" --modulator "new=my
 
 The built-in decoder and modulator are always in the table, as the figure to compare with. A tool that is not installed is named under the table, and the run is incomplete: status 1, as for a row that fails. If you do not want the rows of a tool, say so with `--without sox` or `--without ffmpeg`; `complete` in the JSON file says whether every row that was asked for has its figures. `--sox` and `--ffmpeg` name the programs when they are not on the search path; the usual SoX has no DSD and counts as not installed. `--decoder` takes a decoder as the [null test](#the-null-test) does, without `dsd:` and `pcm44100:`. `--rate` sets the DSD rate.
 
+A class B device gets 32-bit WAV files with one channel at 88200 Hz, and a class A device DSD with one channel. For a converter that does not take that, `--in-rate` sets the PCM rate (44100, 88200, 176400 or 352800 Hz) and `--channels 2` feeds stereo:
+
+<!-- docs-run: skip="needs a converter" -->
+```sh
+audioproof matrix --modulator "cd=mymodulator {input} {output}" --in-rate 44100 --channels 2
+```
+
+Both options hold for every device in the table, the built-in ones too; `--in-rate` does nothing for class A. With two channels the same signal is in both and the left one is measured: [`--channels 2` of `quick`](#two-channels) measures both. When a converter fails with the first signal, the matrix tries the other number of channels, and for class B also another rate. If one works, the row says that the converter does not take the input, and names the options to use. If none works, the row says that too. `input` in the JSON file has the rate and the channels.
+
 Each row has the gain, SINAD, THD and dynamic range of a 1 kHz tone, and the intermodulation of 19 and 20 kHz, from two seconds of each signal. Compare within the table: it is a shorter measurement than `quick`. One run with ffmpeg 8.1.4 and SoX-DSD on Linux x86-64, 2026-12-24, DSD64:
 
 | Device | With | SINAD (dB) | THD (dB) | DR(A) (dB) | IMD (dB) |

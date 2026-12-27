@@ -179,6 +179,18 @@ impl DsdOut {
             gain: self.gain,
         })
     }
+    /// The first channel of this stream, `channels` times side by side. The file stays when the value goes.
+    pub(crate) fn repeated(&self, channels: usize) -> Result<Self> {
+        let (f, c) = self.map[0];
+        Ok(DsdOut {
+            files: vec![DsdFile::open(&self.files[f].path)?],
+            map: vec![(0, c); channels],
+            rate: self.rate,
+            log: vec![],
+            borrowed: true,
+            gain: self.gain,
+        })
+    }
     /// One channel of a stereo stream.
     pub(crate) fn only(mut self, ch: usize) -> Result<Self> {
         if self.map.len() != 2 {

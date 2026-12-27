@@ -50,6 +50,8 @@ fn spoil(kind: &str, mut x: Vec<Vec<f64>>, rate: u32, float: bool) -> Option<Vec
         "nofloat" if float => std::process::exit(5),
         // no fault: a converter that refuses one channel
         "stereoonly" if x.len() == 1 => std::process::exit(4),
+        // no fault: a converter that reads the format of a CD only
+        "cdonly" if x.len() != 2 || rate != 44_100 => std::process::exit(4),
         "crashing" => std::process::exit(3),
         // hangs, and leaves a line in the file it is told about, so that its runs can be counted
         "counted" => {
@@ -420,6 +422,61 @@ fn matrix() {
     }
 }
 
+/// A converter that refuses the input of the matrix is told from a broken one, and the options that are named measure it.
+#[test]
+fn matrix_with_the_input_a_converter_takes() {
+    let dir = tempfile::tempdir().unwrap();
+    let json = dir.path().join("m.json");
+    let go = |option: &str, kind: &str, rate: &str, more: &[&str]| {
+        let o = Command::new(env!("CARGO_BIN_EXE_audioproof"))
+            .args(["matrix", option, &format!("x={}", converter(kind, rate))])
+            .args(["--without", "sox,ffmpeg", "--out"])
+            .arg(&json)
+            .args(more)
+            .output()
+            .unwrap();
+        let text = String::from_utf8(o.stdout).unwrap();
+        println!("{text}{}", String::from_utf8_lossy(&o.stderr));
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&json).unwrap()).unwrap();
+        (o.status.code(), text, v)
+    };
+    for (option, kind, rate, said, more) in [
+        (
+            "--modulator",
+            "cdonly",
+            "2822400",
+            "does not take mono PCM at 88200 Hz, but it takes stereo PCM at 44100 Hz: measure it with --in-rate 44100 --channels 2.",
+            &["--in-rate", "44100", "--channels", "2"][..],
+        ),
+        (
+            "--decoder",
+            "stereoonly",
+            "0",
+            "does not take mono DSD, but it takes stereo DSD: measure it with --channels 2.",
+            &["--channels", "2"][..],
+        ),
+    ] {
+        let (code, text, _) = go(option, kind, rate, &[]);
+        assert_eq!(code, Some(1), "{text}");
+        assert!(text.contains(said), "{text}");
+        let (code, text, v) = go(option, kind, rate, more);
+        assert_eq!(code, Some(0), "{text}");
+        assert_eq!(v["input"]["channels"], 2);
+        let rows = v["rows"].as_array().unwrap();
+        assert!(rows.iter().any(|r| r["device"] == "x"), "{v}");
+        for r in rows {
+            // the converters here do nothing to the level
+            assert!(r["gain_db"].as_f64().unwrap().abs() < 0.01, "{r}");
+            assert!(r["sinad_db"].as_f64().unwrap() > 90.0, "{r}");
+        }
+    }
+    let (code, text, _) = go("--modulator", "crashing", "2822400", &[]);
+    assert_eq!(code, Some(1));
+    let said = "fails with mono PCM at 88200 Hz, and no other input that was tried works";
+    assert!(text.contains(said), "{text}");
+}
+
 /// A PCM rate converter is described as well: half the level is its gain, and a delay is its delay.
 #[test]
 fn resampler() {
@@ -598,6 +655,17 @@ fn a_hanging_converter_is_run_once() {
     assert_eq!(o.status.code(), Some(1));
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(err.contains("--timeout"), "{err}");
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "1 channel(s)\n");
+    std::fs::remove_file(&log).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_audioproof"))
+        .env("BAD_CONVERTER_LOG", &log)
+        .args(["matrix", "--without", "sox,ffmpeg", "--timeout", "4"])
+        .args(["--modulator", &format!("x={}", converter("counted", "0"))])
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    let text = String::from_utf8_lossy(&o.stdout);
+    assert!(text.contains("--timeout"), "{text}");
     assert_eq!(std::fs::read_to_string(&log).unwrap(), "1 channel(s)\n");
 }
 
