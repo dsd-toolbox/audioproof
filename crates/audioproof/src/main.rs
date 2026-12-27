@@ -346,7 +346,7 @@ fn cli_base() -> Command {
                 .arg(Arg::new("old").required(true))
                 .arg(Arg::new("new").required(true))
                 .arg(Arg::new("scale").long("scale").value_parser(clap::value_parser!(f64)).default_value("1").help("Widen (above 1) or narrow the repeatability of every figure"))
-                .arg(Arg::new("accept").long("accept").action(ArgAction::Append).value_name("FIGURE").help("A figure that may be missing, for example alias_tones.worst_image_db; may be given more than once"))
+                .arg(Arg::new("accept").long("accept").action(ArgAction::Append).value_name("FIGURE").help("A figure that may be missing, or a noise figure that may be silent, for example alias_tones.worst_image_db; may be given more than once"))
                 .arg(Arg::new("json").long("json")),
         )
         .subcommand(

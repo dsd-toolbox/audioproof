@@ -23,6 +23,17 @@ pub fn db_of(v: &Value) -> Option<f64> {
     }
 }
 
+/// A noise level below this is exact silence: older results have about -2997 dBFS for it.
+const SILENT_BELOW_DBFS: f64 = -1000.0;
+
+/// [`db_of`] for a noise figure of a result that may be an older one: minus infinity for silence in both forms.
+pub(crate) fn noise_of(v: &Value) -> Option<f64> {
+    match db_of(v) {
+        Some(db) if db < SILENT_BELOW_DBFS => Some(f64::NEG_INFINITY),
+        db => db,
+    }
+}
+
 /// 0 dB SACD in dBFS.
 pub fn ref_dbfs() -> f64 {
     20.0 * 0.5f64.log10()

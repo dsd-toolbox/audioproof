@@ -11,7 +11,7 @@ use crate::device::{Device, DeviceClass};
 use crate::error::{Error, Result};
 use crate::floor::{chain_range, limit_for, reference_floor_at, MARGIN_DB};
 use crate::gate;
-use crate::levels::{db_of, db_value};
+use crate::levels::{db_of, db_value, noise_of};
 use crate::measure::{measure_once, profile_tests, DesignFloors, STEPS};
 use crate::memory::keep_fewest;
 use crate::signals as sg;
@@ -510,7 +510,8 @@ pub fn check_comparable(old: &Value, new: &Value) -> Vec<String> {
 /// Two results (their `metrics`) figure by figure. `better` or `worse`: the intervals do not overlap. With one of the two at the
 /// floor the true difference is at least that large (`at_least`), because the floor hides how good that one is. Otherwise the
 /// verdict says why nothing is marked: `not told apart`, `at the floor` (both are, the less good one with every run),
-/// `floor not known`, `too uneven` (the intervals are wider than [`MAX_WIDTH_DB`]) or `not in both`.
+/// `floor not known`, `silent` (a noise figure is exact silence in the new result only, which is no lower noise), `too uneven` (the
+/// intervals are wider than [`MAX_WIDTH_DB`]) or `not in both`.
 pub fn compare(old: &Value, new: &Value) -> Vec<Value> {
     let mut rows = vec![];
     for fig in FIGURES {
@@ -523,7 +524,16 @@ pub fn compare(old: &Value, new: &Value) -> Vec<Value> {
         }
         let (mut change, mut half) = (Value::Null, Value::Null);
         let mut at_least = false;
-        let verdict = match (cell(a), cell(b)) {
+        let noise = gate::is_noise(fig.path);
+        let read = |v: &Value| {
+            let (mid, half) = cell(v)?;
+            let mid = if noise { noise_of(&v["mid_db"])? } else { mid };
+            Some((mid, half))
+        };
+        let verdict = match (read(a), read(b)) {
+            (Some((ma, _)), Some((mb, _))) if noise && mb < ma && mb == f64::NEG_INFINITY => {
+                "silent"
+            }
             (Some((ma, ha)), Some((mb, hb))) => {
                 let d = if ma == mb { 0.0 } else { mb - ma };
                 (change, half) = (json!(d), json!(ha + hb));
@@ -570,7 +580,7 @@ pub fn compare(old: &Value, new: &Value) -> Vec<Value> {
 }
 
 /// The verdicts that leave the question open.
-const NO_ANSWER: [&str; 3] = ["floor not known", "too uneven", "not in both"];
+const NO_ANSWER: [&str; 4] = ["floor not known", "silent", "too uneven", "not in both"];
 
 /// `Some(false)`: a figure of the new result is worse. `None`: none is, but one could not be compared, or there is none at all.
 /// `Some(true)`: every figure was compared and none is worse.
@@ -916,6 +926,7 @@ mod tests {
         let silent = of(json!("-inf"), json!(0.0));
         let noisy = of(json!(-140.0), json!(0.1));
         let partly = of(json!(-140.0), Value::Null);
+        let old_form = of(json!(-2997.1), json!(0.1));
         let verdict = |a: &Value, b: &Value| {
             let rows = compare(a, b);
             println!("{}", format_comparison(&rows, "old", "new"));
@@ -923,7 +934,11 @@ mod tests {
         };
         assert_eq!(verdict(&silent, &silent), "not told apart");
         assert_eq!(verdict(&silent, &noisy), "worse");
-        assert_eq!(verdict(&noisy, &silent), "better");
+        // a converter that mutes its output is not a quieter one, and the question stays open
+        assert_eq!(verdict(&noisy, &silent), "silent");
+        assert_eq!(super::verdict(&compare(&noisy, &silent)), None);
+        assert_eq!(verdict(&noisy, &old_form), "silent");
+        assert_eq!(verdict(&old_form, &silent), "not told apart");
         assert_eq!(verdict(&noisy, &partly), "too uneven");
     }
 

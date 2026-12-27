@@ -55,6 +55,7 @@ audioproof compare old new
 | `not told apart` | the intervals overlap or touch |
 | `at the floor` | both figures are within 6 dB of the floor of the reference chain or beyond it, and if the intervals are apart, the less good one with every run |
 | `floor not known` | the intervals do not overlap, but no floor was measured for this figure |
+| `silent` | the noise is exact silence in the new result only: the converter gave no noise to read, which is not a lower noise |
 | `too uneven` | the intervals overlap only because they are wider than 20 dB together, for example when a converter was mute in one run |
 | `not in both` | one result does not have the figure |
 
@@ -90,7 +91,7 @@ input_format = "pcm16"
 container = "localhost/two:1.4"
 ```
 
-The table is printed as Markdown, or as `--format csv` or `json`. With `-o FOLDER`, or `out` in the file, all three are written there as `comparison.md`, `.csv` and `.json`. `--sort` takes `sinad` (default), `thd`, `dr`, `noise`, `imd`, `images`, `speed` or `memory`, and the best comes first. Rows of another class or DSD rate cannot be compared, so they are sorted by themselves.
+The table is printed as Markdown, or as `--format csv` or `json`. With `-o FOLDER`, or `out` in the file, all three are written there as `comparison.md`, `.csv` and `.json`. `--sort` takes `sinad` (default), `thd`, `dr`, `noise`, `imd`, `images`, `speed` or `memory`, and the best comes first. A converter whose noise is [exact silence](#exact-silence) comes last when sorted by noise. Rows of another class or DSD rate cannot be compared, so they are sorted by themselves.
 
 - **The floor of the method** stands below the converters: the built-in converter of the same class and rate, measured in the same way with the same kind of file. A figure within 6 dB of it or beyond it has a `*`: the converter may be better than the figure.
 - **Levels are made equal.** Every figure is referred to the level of the input, so a converter that is 6 dB quieter does not look better or worse for it. The column Level says what each one does to the level ([why](methodology-limits.md#what-the-figures-refer-to)).
@@ -352,6 +353,8 @@ What it cannot show:
 
 `audioproof gate OLD NEW` compares two results and ends with status 1 when a figure of the new one is worse than its repeatability allows.
 
+**Silence is not a low noise.** When a noise figure is [exact silence](#exact-silence) in the new result only, its verdict is `silent` and the gate fails. If your converter is meant to do that, name the figures: `--accept noise.a_weighted_dbfs --accept noise.unweighted_dbfs`.
+
 **Nothing measured is never a pass.** The gate fails when a figure is missing in the old result, the new one or both. There are two exceptions: a figure that cannot exist for the device (only a class A device has alias images, and only below 352.8 kHz), and a figure you name with `--accept`, for example `--accept alias_tones.worst_image_db`. A test that failed, such as a converter that did not start or a silent output, is no result to compare: the gate refuses it.
 
 Both results have to come from the same conditions: analysis version, device class, DSD rate, output rate, profile, tests, number of channels, rate and source of the test signals. They are in `results.json` under `run` and `metrics`. `--scale 2` doubles what every figure may move.
@@ -361,7 +364,8 @@ Both results have to come from the same conditions: analysis version, device cla
 A signal of exact zeros has a level of minus infinity. JSON has no number for that, so the results hold the text `"-inf"` in place of the number. The tables print `-inf`. A 24-bit decoder that adds no dither often gives it for the noise.
 
 - The value `null` is something else: the figure was not measured, or it cannot exist. THD and SINAD of a silent output are `null`.
-- `gate` and `compare` count `-inf` as the lowest level there is. When both results have it, they are the same. When one has it, the verdict stands and the change is `-` (`null` in JSON).
+- `gate` and `compare` count `-inf` as the lowest level there is. When both results have it, they are the same. When one has it, the change is `-` (`null` in JSON).
+- **Silence never wins a noise figure**, because a converter that mutes its output there has no noise to read. When only the new result is silent, the verdict of `gate` and `compare` is `silent`, not `better`: `gate` fails unless you accept the figure, and `compare` ends with status 2 when nothing is worse. When only the old result is silent, the new one is `worse`. `compare-devices` puts silence last. A stored noise below -1000 dBFS, as older versions wrote it, counts as silence.
 - With `--repeat`, a figure that is silent in some runs only has no interval, and `compare` calls it too uneven.
 - The curves under `plots`, and the `spectrum` of `file`, keep a number, far below every axis, because a line needs one.
 - The [null test](#the-null-test) is the exception: its lowest level is -400 dB.
