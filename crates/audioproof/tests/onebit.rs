@@ -181,9 +181,11 @@ fn a_converter_that_cannot_be_measured_is_refused() {
     let f = sinc(1601, 30_000.0, 2_822_400.0);
     let e = measure(&f, 88_200, |_, y| y.fill(0.0)).err().unwrap();
     assert!(e.contains("single bits do not come through"), "{e}");
+    // Noise far above the response, whose peak is 0.02. With a tenth of it the peak is 6 to 9 times the error and the limit is 8:
+    // the answer then hangs on which bits are turned, and those differ from one system's `sin` to another's.
     let e = measure(&f, 88_200, |i, y| {
         let mut g = Pcg64::seed(i as u64);
-        y.iter_mut().for_each(|v| *v += 0.05 * (g.random() - 0.5));
+        y.iter_mut().for_each(|v| *v += 0.5 * (g.random() - 0.5));
     })
     .err()
     .unwrap();
