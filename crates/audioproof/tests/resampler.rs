@@ -487,6 +487,11 @@ fn what_happens_above_full_scale_is_told_apart() {
     assert_eq!(i["result"], "above_full_scale", "{i}");
     near(&i["expected_peak_dbfs"], over, 0.02, "true peak");
     assert_eq!(kept["full_scale"]["sine"]["result"], "intact");
+    // the part that is read holds no whole number of periods, and that must not count as distortion
+    for key in ["sine", "inter_sample", "overload"] {
+        let f = &kept["full_scale"][key];
+        assert!(num(&f["thdn_db"]) < -120.0, "{key}: {f}");
+    }
 
     let clipped = measured(Subtype::Float64, |y| each(y, &|v| v.clamp(-1.0, 1.0)));
     let i = &clipped["full_scale"]["inter_sample"];
@@ -508,6 +513,13 @@ fn what_happens_above_full_scale_is_told_apart() {
     let i = &clipped["full_scale"]["overload"];
     assert_eq!(i["result"], "clips", "{i}");
     assert_eq!(i["above_rollover_limit"], false, "{i}");
+    // a sine of amplitude a cut at 1: its power, and its part at the tone
+    let a = 10f64.powf(3.0 / 20.0);
+    let t = (1.0 / a).asin();
+    let power = 2.0 / PI * (a * a / 2.0 * (t - t.sin() * t.cos()) + PI / 2.0 - t);
+    let tone = 2.0 / PI * (a * t + t.cos());
+    let thdn = 10.0 * ((power - tone * tone / 2.0) / power).log10();
+    near(&i["thdn_db"], thdn, 0.02, "THD+N of a clipped sine");
     let i = &wrapped["full_scale"]["overload"];
     assert_eq!(
         (&i["result"], &i["above_rollover_limit"]),
@@ -602,7 +614,8 @@ fn a_fault_of_a_measured_pair_fails_the_command() {
         "{text}"
     );
     assert!(
-        text.contains("3 dB above    goes above full scale"),
+        text.contains("3 dB above    goes above full scale")
+            && text.contains("inter-sample  goes above full scale"),
         "{text}"
     );
     assert_eq!(r["errors"].as_array().unwrap().len(), 0);

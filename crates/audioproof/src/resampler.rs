@@ -724,8 +724,8 @@ fn crosstalk(with_converter: &Convert, from: u32, to: u32) -> Result<Value> {
             if y.iter().any(|c| c.len() < b) {
                 return Err(Error::Format("the output ends before the tones do".into()));
             }
-            let own = fit(&y[driven][a..b], hz, to).0;
-            let other = fit(&y[1 - driven][a..b], hz, to).0;
+            let own = fit(&y[driven][a..b], hz, to).amp;
+            let other = fit(&y[1 - driven][a..b], hz, to).amp;
             levels.push(if own > 0.0 {
                 db_value(amp_to_db(other / own))
             } else {
@@ -805,8 +805,15 @@ fn loud(hz: f64, amp: f64, phase: f64, fs: u32) -> Vec<f64> {
         .collect()
 }
 
-/// Amplitude of the sine at `hz` that fits `y` best, and the largest sample of what is left.
-fn fit(y: &[f64], hz: f64, fs: u32) -> (f64, f64) {
+/// The sine at one frequency that fits a record best.
+struct Fit {
+    amp: f64,
+    /// Of what is left without it: the largest sample, and the mean square.
+    left: f64,
+    left_ms: f64,
+}
+
+fn fit(y: &[f64], hz: f64, fs: u32) -> Fit {
     let w = 2.0 * PI * hz / fs as f64;
     let (mut ss, mut cc, mut sc, mut ys, mut yc) = (0.0, 0.0, 0.0, 0.0, 0.0);
     for (k, v) in y.iter().enumerate() {
@@ -819,15 +826,18 @@ fn fit(y: &[f64], hz: f64, fs: u32) -> (f64, f64) {
     }
     let det = ss * cc - sc * sc;
     let (a, b) = ((ys * cc - yc * sc) / det, (yc * ss - ys * sc) / det);
-    let left = y
-        .iter()
-        .enumerate()
-        .map(|(k, v)| {
-            let (s, c) = (w * k as f64).sin_cos();
-            (v - a * s - b * c).abs()
-        })
-        .fold(0.0, f64::max);
-    (a.hypot(b), left)
+    let (mut left, mut sum) = (0.0f64, 0.0);
+    for (k, v) in y.iter().enumerate() {
+        let (s, c) = (w * k as f64).sin_cos();
+        let e = v - a * s - b * c;
+        left = left.max(e.abs());
+        sum += e * e;
+    }
+    Fit {
+        amp: a.hypot(b),
+        left,
+        left_ms: sum / y.len() as f64,
+    }
 }
 
 /// What a converter does with one signal that reaches full scale or goes above it between the samples.
@@ -865,7 +875,11 @@ fn check_loud(
         Err(Error::Cancelled) => return Err(Error::Cancelled),
         Err(e) => return not(e.to_string()),
     };
-    let (quiet_amp, left) = fit(&quiet, hz, to);
+    let Fit {
+        amp: quiet_amp,
+        left,
+        ..
+    } = fit(&quiet, hz, to);
     if quiet_amp < 0.05 || left > 0.05 * quiet_amp {
         return not("the tone 6 dB under the test level does not come out as a tone".into());
     }
@@ -896,9 +910,8 @@ fn check_loud(
         "limits"
     };
     // what is not the tone, against everything that came out
-    let (full_amp, _) = fit(&full, hz, to);
     let mean_square = full.iter().map(|v| v * v).sum::<f64>() / full.len() as f64;
-    let rest = (mean_square - full_amp * full_amp / 2.0).max(0.0);
+    let rest = fit(&full, hz, to).left_ms;
     let thdn_db = (mean_square > 0.0).then(|| 10.0 * (rest / mean_square).max(1e-30).log10());
     Ok(json!({
         "tested": true,
@@ -1150,7 +1163,7 @@ pub fn table(r: &Value) -> String {
         );
         for (name, key) in [
             ("full scale", "sine"),
-            ("between samples", "inter_sample"),
+            ("inter-sample", "inter_sample"),
             ("3 dB above", "overload"),
         ] {
             let f = &p["full_scale"][key];
