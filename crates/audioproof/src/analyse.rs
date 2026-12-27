@@ -318,10 +318,10 @@ pub fn tone_metrics(
         );
         res.insert("thd_wide_hz".into(), json!(wide.min(0.45 * fs)));
     }
-    res.insert("thd_percent".into(), db_value(100.0 * (hp / fund).sqrt()));
+    res.insert("thd_percent".into(), json!(100.0 * (hp / fund).sqrt()));
     res.insert(
         "thdn_percent".into(),
-        db_value(100.0 * (noise_total / fund).sqrt()),
+        json!(100.0 * (noise_total / fund).sqrt()),
     );
     Value::Object(res)
 }
@@ -899,7 +899,7 @@ pub fn step_metrics(s: &[f64], fs: f64) -> Value {
         0
     };
     let settle = last.map_or(0.0, |l| (l as f64 - start as f64) / fs * 1000.0);
-    json!({"overshoot_percent": db_value(over), "settle_1pct_ms": settle, "final": fin})
+    json!({"overshoot_percent": over, "settle_1pct_ms": settle, "final": fin})
 }
 
 /// Magnitude (dB) and unwrapped phase of an impulse response, frequency axis in Hz.
