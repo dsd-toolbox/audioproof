@@ -33,7 +33,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Fixed
 
-- `file`: at DSD256 and above, a loud tone in the audio band leaked into the noise of 20 to 50 kHz, which then read up to 25 dB too high. The spectrum of files above DSD64 now has a better window and lines 43 Hz apart, as DSD64 has. Files at DSD64 read as before.
+- `file`: at DSD256 and above, a loud tone in the audio band leaked into the noise of 20 to 50 kHz, which then read too high: by 10 to 25 dB at DSD256, and by about 60 dB at DSD512. The spectrum of files above DSD64 now has a window that does not leak, and lines 43 Hz apart, as DSD64 has. Files at DSD64 read as before.
 
 ## 0.4.0 - 2026-12-25
 
