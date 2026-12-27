@@ -22,7 +22,7 @@ pub const CHUNK_S: f64 = 20.0;
 pub const MAX_CHUNK: usize = 1 << 24;
 pub const MAX_WINDOW: usize = 1 << 25;
 pub const MARGIN_OUT: usize = 4096;
-/// Points of one spectrum segment at DSD64; see [`psd_segment`] for the other rates.
+/// Points of one spectrum segment at DSD64; see `psd_segment` for the other rates.
 pub const PSD_NPERSEG: usize = 1 << 16;
 /// Kaiser window of the spectrum above DSD64: side lobes more than 200 dB down.
 const PSD_KAISER_BETA: f64 = 30.0;
@@ -181,7 +181,7 @@ fn psd_segment(rate: u32) -> (usize, Vec<f64>) {
 }
 
 /// Mean power spectral density of the bitstream, per channel, from evenly spaced windows, one
-/// segment ([`psd_segment`]) at a time. Returns `(freqs, psd[channel][bin])`.
+/// segment (`psd_segment`) at a time. Returns `(freqs, psd[channel][bin])`.
 pub fn spectrum(
     f: &DsdFile,
     ctl: &dyn Control,
