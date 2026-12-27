@@ -291,7 +291,7 @@ fn cli_base() -> Command {
         .subcommand(
             Command::new("resampler")
                 .about("Measure a PCM to PCM rate converter (class D)")
-                .long_about("Pass band, stop band, images, aliases, impulse response and group delay for each pair of rates, each with its measurement floor. Nothing is judged.\nStatus 0: every pair was measured. 1: at least one was not.")
+                .long_about("Pass band, stop band, images, aliases, impulse response and group delay for each pair of rates, each with its measurement floor. Also two channels and signals at full scale. The levels are not judged.\nStatus 0: every pair was measured, without a fault. 1: a pair was not measured, two channels came out wrong, or the output wrapped round.")
                 .arg(Arg::new("command").long("command").required_unless_present("reference").conflicts_with("reference").help("The converter, with {input}, {output} and {rate}; run without a shell"))
                 .arg(Arg::new("reference").long("reference").action(ArgAction::SetTrue).help("Measure the built-in converter"))
                 .arg(Arg::new("pairs").long("pairs").num_args(1..).value_delimiter(',').value_name("FROM:TO").value_parser(resampler::parse_pair).help("Pairs of rates in Hz [default: 44100:48000 48000:44100 44100:96000 96000:44100]"))

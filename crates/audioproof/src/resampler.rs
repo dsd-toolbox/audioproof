@@ -12,6 +12,15 @@
 //! An integer output has a second floor: without dither, a signal below half a step is rounded to silence. Where the output is
 //! that small, half a step is the floor.
 //!
+//! **Two channels.** A second file has another signal in each of two channels ([`crate::stereo`]): swapped, mixed or copied
+//! channels, and a difference in level, delay, polarity or length between them, are faults. The crosstalk is read as AES17-2020
+//! clause 6.5.2 describes it. A converter that does not write two channels is not tested for this.
+//!
+//! **Full scale.** A 997 Hz sine at full scale, and a tone at a quarter of the input rate, 45 degrees, whose samples are just
+//! under full scale and whose waveform peaks 3 dB above it (the signal of case 19 of EBU Tech 3341). Each is converted a second
+//! time 6 dB lower: twice that output is what the loud one has to be. An output that wraps round is a fault. A third signal is the
+//! 997 Hz sine 3 dB above full scale of AES17-2020 clause 6.6.8, in a floating-point file.
+//!
 //! **Proof.** Before a converter is measured, a linear interpolation goes the same way. Its images are strong and known in closed
 //! form: the lines have to agree with the formula in level and phase, or the pair is not measured.
 
@@ -20,6 +29,8 @@ use crate::device::{run_template, Work};
 use crate::error::{Error, Result};
 use crate::outformat;
 use crate::pcm::PcmStream;
+use crate::rng::Pcg64;
+use crate::stereo;
 use crate::wav::{write_wav, Subtype};
 use dsd_signal::fft::rfft;
 use dsd_signal::fir::firwin_lowpass;
@@ -407,8 +418,19 @@ pub(crate) fn convert_channels(
     with: &Convert,
     work: &mut Work,
 ) -> Result<(Vec<Vec<f64>>, outformat::AudioFormat)> {
+    convert_as(x, Subtype::Pcm32, (from, to), with, work)
+}
+
+/// [`convert_channels`] with an input file of another sample type.
+fn convert_as(
+    x: &[Vec<f64>],
+    input: Subtype,
+    (from, to): (u32, u32),
+    with: &Convert,
+    work: &mut Work,
+) -> Result<(Vec<Vec<f64>>, outformat::AudioFormat)> {
     let (i, o) = (work.path("input.wav"), work.path("output.wav"));
-    write_wav(&i, x, from, Subtype::Pcm32)?;
+    write_wav(&i, x, from, input)?;
     let done = with(&i, &o, to, work);
     let _ = std::fs::remove_file(&i);
     done?;
@@ -655,6 +677,280 @@ fn figures(p: &Plan, a: &Analysis, proof: f64) -> Result<Value> {
     }))
 }
 
+/// Below this rate the tones of the check between channels do not fit.
+const STEREO_MIN_RATE: u32 = 32_000;
+
+/// Level of the driven channel for the crosstalk, AES17-2020 clause 6.5.2.
+const CROSSTALK_DBFS: f64 = -20.0;
+/// Each tone of the crosstalk record, in seconds, and the part of it that is read.
+const STEP_S: f64 = 0.5;
+const STEP_READ_S: (f64, f64) = (0.2, 0.45);
+
+/// From 20 Hz in steps of an octave at most to the top of the band, with 997 Hz.
+fn crosstalk_tones(top: f64) -> Vec<f64> {
+    let mut f: Vec<f64> = (0..)
+        .map(|k| 20.0 * f64::from(1 << k))
+        .take_while(|&f| f < top)
+        .collect();
+    f.extend([997.0, top]);
+    f.sort_by(f64::total_cmp);
+    f
+}
+
+/// Crosstalk at each tone, both ways: one channel plays it at -20 dBFS and the other holds dither alone (clause 6.5.2). The
+/// figure is the level in the other channel relative to the level in the driven one; `None` where nothing at all is there.
+fn crosstalk(with_converter: &Convert, from: u32, to: u32) -> Result<Value> {
+    let tones = crosstalk_tones((0.9 * f64::from(from.min(to)) / 2.0).min(20_000.0));
+    let n = (STEP_S * f64::from(from)) as usize;
+    let amp = 10f64.powf(CROSSTALK_DBFS / 20.0);
+    let played: Vec<f64> = tones
+        .iter()
+        .flat_map(|&hz| {
+            (0..n).map(move |k| amp * (2.0 * PI * hz * k as f64 / f64::from(from)).sin())
+        })
+        .collect();
+    let quiet = crate::measure::tpdf(played.len(), &mut Pcg64::seed(17));
+    let mut ways = vec![];
+    for driven in 0..2 {
+        let mut x = vec![quiet.clone(), quiet.clone()];
+        x[driven] = played.clone();
+        let (y, _) = convert_channels(&x, from, to, with_converter, &mut Work::new(None)?)?;
+        let mut levels = vec![];
+        for (step, &hz) in tones.iter().enumerate() {
+            let at = |s: f64| ((step as f64 * STEP_S + s) * f64::from(to)) as usize;
+            let (a, b) = (at(STEP_READ_S.0), at(STEP_READ_S.1));
+            if y.iter().any(|c| c.len() < b) {
+                return Err(Error::Format("the output ends before the tones do".into()));
+            }
+            let own = fit(&y[driven][a..b], hz, to).0;
+            let other = fit(&y[1 - driven][a..b], hz, to).0;
+            levels.push((own > 0.0 && other > 0.0).then(|| db(other / own)));
+        }
+        ways.push(levels);
+    }
+    let rows: Vec<Value> = tones
+        .iter()
+        .enumerate()
+        .map(|(k, &hz)| {
+            json!({"hz": hz, "left_to_right_db": ways[0][k], "right_to_left_db": ways[1][k]})
+        })
+        .collect();
+    Ok(json!({"clause": "AES17-2020 6.5.2", "level_dbfs": CROSSTALK_DBFS, "rows": rows}))
+}
+
+/// Another signal in each of two channels: do they come out as they went in? `tested` is false, with the reason in `why`,
+/// where that cannot be said; it is never a pass.
+fn check_channels(with_converter: &Convert, from: u32, to: u32) -> Result<Value> {
+    let not = |why: String| Ok(json!({"tested": false, "why": why}));
+    if from.min(to) < STEREO_MIN_RATE {
+        return not(format!(
+            "the test tones need rates of {STEREO_MIN_RATE} Hz or more"
+        ));
+    }
+    let x = stereo::check_signal(from);
+    let check =
+        convert_channels(&x, from, to, with_converter, &mut Work::new(None)?).and_then(|(y, _)| {
+            let mut c = stereo::check_outputs(&y, to)?;
+            if c["order"] == "as_given" {
+                c["crosstalk"] = crosstalk(with_converter, from, to)?;
+            }
+            Ok(c)
+        });
+    match check {
+        Ok(mut c) => {
+            c["tested"] = json!(true);
+            Ok(c)
+        }
+        Err(Error::Cancelled) => Err(Error::Cancelled),
+        Err(e) => not(e.to_string()),
+    }
+}
+
+/// Length of a full-scale record, and the part of the output that is read, in seconds: clear of the fades for every delay
+/// that the impulse test accepts.
+const LOUD_S: f64 = 1.0;
+const LOUD_READ_S: (f64, f64) = (0.5, 0.75);
+const FADE_S: f64 = 0.01;
+/// The amplitude of EBU Tech 3341 case 19, as a part of full scale.
+const INTER_SAMPLE_AMP: f64 = 1.41;
+/// An output this close to twice the output of the quieter record was not changed by the level.
+const INTACT: f64 = 0.01;
+/// A sample this far from where it has to be has gone round to the other side: clipping this signal moves it by 0.41 at most.
+const WRAPPED: f64 = 0.9;
+/// The overload signal of AES17-2020 clause 6.6.8: 3 dB over the maximum level, and the THD+N above which it names roll-over.
+const OVERLOAD_DB: f64 = 3.0;
+const ROLLOVER_DB: f64 = -14.0;
+
+/// `amp * sin(2 pi hz t + phase)` with faded ends.
+fn loud(hz: f64, amp: f64, phase: f64, fs: u32) -> Vec<f64> {
+    let n = (LOUD_S * fs as f64) as usize;
+    let ramp = (FADE_S * fs as f64) as usize;
+    (0..n)
+        .map(|k| {
+            let edge = k.min(n - 1 - k);
+            let fade = if edge < ramp {
+                0.5 - 0.5 * (PI * edge as f64 / ramp as f64).cos()
+            } else {
+                1.0
+            };
+            amp * fade * (2.0 * PI * hz * k as f64 / fs as f64 + phase).sin()
+        })
+        .collect()
+}
+
+/// Amplitude of the sine at `hz` that fits `y` best, and the largest sample of what is left.
+fn fit(y: &[f64], hz: f64, fs: u32) -> (f64, f64) {
+    let w = 2.0 * PI * hz / fs as f64;
+    let (mut ss, mut cc, mut sc, mut ys, mut yc) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    for (k, v) in y.iter().enumerate() {
+        let (s, c) = (w * k as f64).sin_cos();
+        ss += s * s;
+        cc += c * c;
+        sc += s * c;
+        ys += v * s;
+        yc += v * c;
+    }
+    let det = ss * cc - sc * sc;
+    let (a, b) = ((ys * cc - yc * sc) / det, (yc * ss - ys * sc) / det);
+    let left = y
+        .iter()
+        .enumerate()
+        .map(|(k, v)| {
+            let (s, c) = (w * k as f64).sin_cos();
+            (v - a * s - b * c).abs()
+        })
+        .fold(0.0, f64::max);
+    (a.hypot(b), left)
+}
+
+/// What a converter does with one signal that reaches full scale or goes above it between the samples.
+fn check_loud(
+    with_converter: &Convert,
+    (from, to): (u32, u32),
+    hz: f64,
+    amp: f64,
+    phase: f64,
+) -> Result<Value> {
+    // only a floating-point file holds a sample above full scale
+    let input = if amp > 1.0 && phase == 0.0 {
+        Subtype::Float32
+    } else {
+        Subtype::Pcm32
+    };
+    let not = |why: String| Ok(json!({"tested": false, "tone_hz": hz, "why": why}));
+    let mut work = Work::new(None)?;
+    let mut play = |amp: f64| -> Result<Vec<f64>> {
+        let x = loud(hz, amp, phase, from);
+        let (mut y, _) = convert_as(&[x], input, (from, to), with_converter, &mut work)?;
+        let mut y = y.remove(0);
+        let (a, b) = (
+            (LOUD_READ_S.0 * to as f64) as usize,
+            (LOUD_READ_S.1 * to as f64) as usize,
+        );
+        if y.len() < b {
+            return Err(Error::Format("the output ends before the tone does".into()));
+        }
+        y.truncate(b);
+        Ok(y.split_off(a))
+    };
+    let (full, quiet) = match play(amp).and_then(|f| Ok((f, play(amp / 2.0)?))) {
+        Ok(v) => v,
+        Err(Error::Cancelled) => return Err(Error::Cancelled),
+        Err(e) => return not(e.to_string()),
+    };
+    let (quiet_amp, left) = fit(&quiet, hz, to);
+    if quiet_amp < 0.05 || left > 0.05 * quiet_amp {
+        return not("the tone 6 dB under the test level does not come out as a tone".into());
+    }
+    let expected = 2.0 * top(&quiet);
+    let off = full
+        .iter()
+        .zip(&quiet)
+        .map(|(f, q)| (f - 2.0 * q).abs())
+        .fold(0.0, f64::max);
+    let gain_db = db(2.0 * quiet_amp / amp);
+    let result = if off > WRAPPED {
+        "wraps"
+    } else if off <= INTACT {
+        if expected > 1.0 + INTACT {
+            "above_full_scale"
+        } else if gain_db < -0.1 {
+            "keeps_headroom"
+        } else {
+            "intact"
+        }
+    } else if top(&full) >= 1.0 - INTACT {
+        "clips"
+    } else {
+        "limits"
+    };
+    // what is not the tone, against everything that came out
+    let (full_amp, _) = fit(&full, hz, to);
+    let mean_square = full.iter().map(|v| v * v).sum::<f64>() / full.len() as f64;
+    let rest = (mean_square - full_amp * full_amp / 2.0).max(0.0);
+    Ok(json!({
+        "tested": true,
+        "thdn_db": 10.0 * (rest / mean_square).max(1e-30).log10(),
+        "tone_hz": hz,
+        "result": result,
+        "gain_db": gain_db,
+        "peak_dbfs": db(top(&full)),
+        "expected_peak_dbfs": db(expected),
+        "largest_difference": off,
+    }))
+}
+
+fn full_scale(with_converter: &Convert, from: u32, to: u32) -> Result<Value> {
+    let sine = check_loud(with_converter, (from, to), 997.0, 1.0, 0.0)?;
+    let quarter = from as f64 / 4.0;
+    let inter_sample = if quarter > 0.45 * to as f64 {
+        json!({"tested": false, "tone_hz": quarter,
+               "why": "a quarter of the input rate is above the pass band of this pair"})
+    } else {
+        check_loud(
+            with_converter,
+            (from, to),
+            quarter,
+            INTER_SAMPLE_AMP,
+            PI / 4.0,
+        )?
+    };
+    let amp = 10f64.powf(OVERLOAD_DB / 20.0);
+    let mut overload = check_loud(with_converter, (from, to), 997.0, amp, 0.0)?;
+    overload["clause"] = json!("AES17-2020 6.6.8");
+    if let Some(v) = overload["thdn_db"].as_f64() {
+        overload["above_rollover_limit"] = json!(v > ROLLOVER_DB);
+    }
+    Ok(json!({"sine": sine, "inter_sample": inter_sample, "overload": overload}))
+}
+
+/// The strongest crosstalk of any tone and direction.
+fn strongest_crosstalk(channels: &Value) -> Option<f64> {
+    let rows = channels["crosstalk"]["rows"].as_array()?;
+    rows.iter()
+        .flat_map(|r| [&r["left_to_right_db"], &r["right_to_left_db"]])
+        .filter_map(Value::as_f64)
+        .max_by(f64::total_cmp)
+}
+
+/// What fails a pair that was measured.
+fn faults(r: &Value) -> Vec<String> {
+    let mut out = vec![];
+    if let Some(p) = stereo::problem(&r["channels"]) {
+        out.push(format!("between the channels: {p}"));
+    }
+    for (key, what) in [
+        ("sine", "a full-scale sine"),
+        ("inter_sample", "a tone that peaks 3 dB above full scale"),
+        ("overload", "a sine 3 dB above full scale"),
+    ] {
+        if r["full_scale"][key]["result"] == "wraps" {
+            out.push(format!("the output wraps round on {what}"));
+        }
+    }
+    out
+}
+
 /// Everything about one pair of rates.
 pub fn measure_pair(
     with_converter: &Convert,
@@ -675,6 +971,8 @@ pub fn measure_pair(
     let mut r = figures(&p, &analyse(&p, &y, step, ctl)?, proof)?;
     r["samples_too_many"] = json!(y.len() as i64 - due as i64);
     r["output_format"] = format.to_json();
+    r["channels"] = check_channels(with_converter, from, to)?;
+    r["full_scale"] = full_scale(with_converter, from, to)?;
     Ok(r)
 }
 
@@ -685,12 +983,8 @@ fn reference(i: &Path, o: &Path, rate: u32, _: &mut Work) -> Result<()> {
     let (up, down) = (rate as usize / g, from as usize / g);
     let widest = up.max(down);
     let h = firwin_lowpass(256 * widest + 1, 0.96 / widest as f64, Window::Kaiser(16.0));
-    write_wav(
-        o,
-        &[resample_poly(&x[0], up, down, &h)],
-        rate,
-        Subtype::Float64,
-    )
+    let y: Vec<Vec<f64>> = x.iter().map(|c| resample_poly(c, up, down, &h)).collect();
+    write_wav(o, &y, rate, Subtype::Float64)
 }
 
 /// Measures the converter for every pair of rates; `None` is the built-in one. A pair that cannot be measured is in `errors`.
@@ -723,7 +1017,13 @@ pub fn run(command: Option<&str>, pairs: &[(u32, u32)], ctl: &dyn Control) -> Re
     for (i, &(from, to)) in pairs.iter().enumerate() {
         ctl.progress(i as f64 / pairs.len() as f64, &format!("{from} to {to} Hz"));
         match measure_pair(converter, from, to, ctl) {
-            Ok(r) => results.push(r),
+            Ok(r) => {
+                for f in faults(&r) {
+                    errors
+                        .push(json!({"from_hz": from, "to_hz": to, "error": f, "measured": true}));
+                }
+                results.push(r);
+            }
             Err(Error::Cancelled) => return Err(Error::Cancelled),
             Err(e) => errors.push(json!({"from_hz": from, "to_hz": to, "error": e.to_string()})),
         }
@@ -824,6 +1124,44 @@ pub fn table(r: &Value) -> String {
                 g["error_us"].as_f64().unwrap_or(f64::NAN)
             ),
         );
+        let c = &p["channels"];
+        line(
+            "channels",
+            match (c["why"].as_str(), stereo::problem(c)) {
+                (Some(why), _) => format!("not tested: {why}"),
+                (None, Some(f)) => format!("FAULT: {f}"),
+                (None, None) => format!(
+                    "in order, with the same gain and delay; strongest crosstalk {} dB",
+                    num(&json!(strongest_crosstalk(c)), 0)
+                ),
+            },
+        );
+        for (name, key) in [
+            ("full scale", "sine"),
+            ("between samples", "inter_sample"),
+            ("overload +3 dB", "overload"),
+        ] {
+            let f = &p["full_scale"][key];
+            line(
+                name,
+                match f["why"].as_str() {
+                    Some(why) => format!("not tested: {why}"),
+                    None => format!(
+                        "{}: peak {} dBFS, gain {} dB",
+                        match f["result"].as_str().unwrap_or("") {
+                            "wraps" => "FAULT, wraps round",
+                            "clips" => "clips",
+                            "limits" => "changes with the level",
+                            "keeps_headroom" => "keeps headroom",
+                            "above_full_scale" => "goes above full scale, nothing cut",
+                            _ => "nothing cut",
+                        },
+                        num(&f["peak_dbfs"], 2),
+                        num(&f["gain_db"], 2)
+                    ),
+                },
+            );
+        }
         line(
             "gain",
             format!(
@@ -841,7 +1179,11 @@ pub fn table(r: &Value) -> String {
     for e in r["errors"].as_array().into_iter().flatten() {
         let text = e["error"].as_str().unwrap_or("").to_string();
         line(
-            "NOT MEASURED",
+            if e["measured"] == true {
+                "FAIL"
+            } else {
+                "NOT MEASURED"
+            },
             format!("{} to {}: {text}", hz(&e["from_hz"]), hz(&e["to_hz"])),
         );
     }

@@ -356,3 +356,189 @@ fn a_command_is_measured() {
     assert!(text.contains("NOT MEASURED"), "{text}");
     assert!(r["pairs"].as_array().unwrap().is_empty());
 }
+
+/// The long filter on every channel, then `fault` on the channels together.
+fn stereo_converter(
+    kind: Subtype,
+    fault: impl Fn(Vec<Vec<f64>>) -> Vec<Vec<f64>>,
+) -> impl Fn(&Path, &Path, u32, &mut Work) -> Result<()> {
+    move |i, o, rate, _| {
+        let (x, from) = PcmStream::open(i)?.read_all()?;
+        let y = x.iter().map(|c| long_filter(c, from, rate)).collect();
+        write_wav(o, &fault(y), rate, kind)
+    }
+}
+
+fn measured(kind: Subtype, fault: impl Fn(Vec<Vec<f64>>) -> Vec<Vec<f64>>) -> Value {
+    measure_pair(&stereo_converter(kind, fault), 44_100, 48_000, &NoControl).unwrap()
+}
+
+/// A fault that leaves one channel alone, so that only a fault of two channels shows.
+fn two(y: Vec<Vec<f64>>, f: impl Fn(&[f64], &[f64]) -> [Vec<f64>; 2]) -> Vec<Vec<f64>> {
+    match y.as_slice() {
+        [l, r] => f(l, r).to_vec(),
+        _ => y,
+    }
+}
+
+fn faults_of(r: &Value) -> String {
+    r["channels"]["faults"].to_string()
+}
+
+#[test]
+fn a_good_converter_of_two_channels_passes() {
+    let r = measured(Subtype::Float64, |y| y);
+    let c = &r["channels"];
+    assert_eq!(c["tested"], true, "{c}");
+    assert_eq!(c["order"], "as_given");
+    assert_eq!(faults_of(&r), "[]");
+    near(&c["delay_difference_us"], 0.0, 1e-3, "delay");
+    for row in c["crosstalk"]["rows"].as_array().unwrap() {
+        for side in ["right_to_left_db", "left_to_right_db"] {
+            // nothing but what the dither of the quiet channel holds at that frequency
+            assert!(row[side].as_f64().unwrap_or(-400.0) < -120.0, "{row}");
+        }
+    }
+}
+
+#[test]
+fn swapped_mixed_and_copied_channels_are_faults() {
+    let swapped = measured(Subtype::Float64, |mut y| {
+        y.reverse();
+        y
+    });
+    assert_eq!(swapped["channels"]["order"], "swapped");
+    assert!(faults_of(&swapped).contains("swapped"));
+    let mixed = measured(Subtype::Float64, |y| {
+        two(y, |l, r| {
+            let sum: Vec<f64> = l.iter().zip(r).map(|(a, b)| (a + b) / 2.0).collect();
+            [sum.clone(), sum]
+        })
+    });
+    assert_eq!(mixed["channels"]["order"], "mixed");
+    assert!(faults_of(&mixed).contains("both inputs"));
+    let copied = measured(Subtype::Float64, |y| {
+        two(y, |l, _| [l.to_vec(), l.to_vec()])
+    });
+    assert_eq!(copied["channels"]["order"], "mixed");
+    assert!(faults_of(&copied).contains("the right output the left input"));
+}
+
+/// 1 % of the right channel in the left one is -40 dB, and the channels are still in order.
+#[test]
+fn crosstalk_and_a_late_channel_are_read() {
+    let r = measured(Subtype::Float64, |y| {
+        two(y, |l, r| {
+            [
+                l.iter().zip(r).map(|(a, b)| a + 0.01 * b).collect(),
+                r.to_vec(),
+            ]
+        })
+    });
+    let x = &r["channels"]["crosstalk"];
+    assert_eq!(x["level_dbfs"], -20.0);
+    let rows = x["rows"].as_array().unwrap();
+    let hz: Vec<f64> = rows.iter().map(|r| r["hz"].as_f64().unwrap()).collect();
+    assert_eq!((hz[0], hz[hz.len() - 1]), (20.0, 19_845.0));
+    assert!(hz.contains(&997.0) && hz.windows(2).all(|w| w[1] <= 2.0 * w[0]));
+    for row in rows {
+        near(&row["right_to_left_db"], -40.0, 0.05, "crosstalk");
+        assert!(
+            row["left_to_right_db"].as_f64().unwrap_or(-400.0) < -120.0,
+            "{row}"
+        );
+    }
+    let late = measured(Subtype::Float64, |y| {
+        two(y, |l, r| {
+            let mut late = vec![0.0];
+            late.extend_from_slice(&r[..r.len() - 1]);
+            [l.to_vec(), late]
+        })
+    });
+    near(
+        &late["channels"]["delay_difference_us"],
+        1e6 / 48_000.0,
+        0.01,
+        "delay",
+    );
+    assert!(faults_of(&late).contains("later"));
+}
+
+#[test]
+fn a_converter_of_one_channel_is_not_tested_for_channels() {
+    let r = faulty(44_100, 48_000, Subtype::Float64, |y| y).unwrap();
+    let c = &r["channels"];
+    assert_eq!(c["tested"], false, "{c}");
+    assert!(c["why"].as_str().unwrap().contains("wrote 1"), "{c}");
+    assert!(c.get("order").is_none() && c.get("faults").is_none());
+}
+
+/// The waveform of the second tone peaks at 1.41 of full scale, +2.98 dBFS.
+#[test]
+fn what_happens_above_full_scale_is_told_apart() {
+    let each = |y: Vec<Vec<f64>>, f: &dyn Fn(f64) -> f64| -> Vec<Vec<f64>> {
+        y.iter()
+            .map(|c| c.iter().map(|&v| f(v)).collect())
+            .collect()
+    };
+    let over = 20.0 * 1.41f64.log10();
+    let kept = measured(Subtype::Float64, |y| y);
+    let i = &kept["full_scale"]["inter_sample"];
+    assert_eq!(i["result"], "above_full_scale", "{i}");
+    near(&i["expected_peak_dbfs"], over, 0.02, "true peak");
+    assert_eq!(kept["full_scale"]["sine"]["result"], "intact");
+
+    let clipped = measured(Subtype::Float64, |y| each(y, &|v| v.clamp(-1.0, 1.0)));
+    let i = &clipped["full_scale"]["inter_sample"];
+    assert_eq!(i["result"], "clips", "{i}");
+    near(&i["peak_dbfs"], 0.0, 1e-4, "peak of a clean clip");
+    near(&i["expected_peak_dbfs"], over, 0.02, "true peak");
+
+    let wrapped = measured(Subtype::Float64, |y| {
+        each(y, &|v| (v + 1.0).rem_euclid(2.0) - 1.0)
+    });
+    assert_eq!(wrapped["full_scale"]["inter_sample"]["result"], "wraps");
+
+    let low = measured(Subtype::Float64, |y| each(y, &|v| 0.7 * v));
+    let i = &low["full_scale"]["inter_sample"];
+    assert_eq!(i["result"], "keeps_headroom", "{i}");
+    near(&i["gain_db"], 20.0 * 0.7f64.log10(), 0.01, "gain");
+
+    // the overload signal of 6.6.8: a clean clip stays under the -14 dB it names, a wrap does not
+    let i = &clipped["full_scale"]["overload"];
+    assert_eq!(i["result"], "clips", "{i}");
+    assert_eq!(i["above_rollover_limit"], false, "{i}");
+    let i = &wrapped["full_scale"]["overload"];
+    assert_eq!(
+        (&i["result"], &i["above_rollover_limit"]),
+        (&"wraps".into(), &true.into()),
+        "{i}"
+    );
+
+    // a tone at a quarter of 96 kHz cannot be in an output of 44.1 kHz
+    let down = measure_pair(
+        &stereo_converter(Subtype::Float64, |y| y),
+        96_000,
+        44_100,
+        &NoControl,
+    )
+    .unwrap();
+    assert_eq!(down["full_scale"]["inter_sample"]["tested"], false);
+}
+
+/// A fault fails the run, and the pair is still measured.
+#[cfg(all(unix, feature = "cli"))]
+#[test]
+fn a_fault_of_a_measured_pair_fails_the_command() {
+    use std::process::Command;
+    let o = Command::new(env!("CARGO_BIN_EXE_audioproof"))
+        .args(["resampler", "--reference", "--pairs", "44100:48000"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8(o.stdout).unwrap();
+    assert_eq!(o.status.code(), Some(0), "{text}");
+    assert!(
+        text.contains("in order, with the same gain and delay"),
+        "{text}"
+    );
+}

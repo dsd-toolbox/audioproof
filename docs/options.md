@@ -278,7 +278,7 @@ What a PCM to PCM converter (class D) does to the signal, for each pair of rates
 audioproof resampler --command "sox {input} -b 32 {output} rate -v {rate}" --pairs 44100:48000 96000:44100 -o result.json
 ```
 
-The command gets a 32-bit WAV file with one channel and writes a WAV file at `{rate}`. Without `--pairs` it is measured from 44100 to 48000 and 96000 Hz and back. `--reference` measures the built-in converter instead of a command.
+The command gets a 32-bit WAV file and writes a WAV file at `{rate}`: one channel for the figures and the full-scale signals, two for the check between channels. Without `--pairs` it is measured from 44100 to 48000 and 96000 Hz and back. `--reference` measures the built-in converter instead of a command.
 
 | Figure | Meaning |
 |---|---|
@@ -289,8 +289,14 @@ The command gets a 32-bit WAV file with one channel and writes a WAV file at `{r
 | impulse | how long the response rings before and after its peak, down to -60 dB. The JSON file has the samples |
 | group delay | at 1 kHz, and how much it varies up to the band edge. A converter that does not remove the delay of its filter shows it here |
 | gain | the level at 1 kHz, and whether the polarity is inverted |
+| channels | another signal in each of two channels: swapped, mixed or copied channels, or a difference of more than 0.01 dB or 0.02 microseconds, in polarity or in length. Also the crosstalk, both ways, from 20 Hz to the band edge in steps of an octave at -20 dBFS (AES17-2020 clause 6.5.2). A converter that does not write two channels is **not tested**, and so are rates below 32000 Hz |
+| overload +3 dB | a 997 Hz sine 3 dB above full scale, in a floating-point file (AES17-2020 clause 6.6.8): as below, and whether THD+N is above -14 dB, which the standard names as a sign of roll-over. A converter that cannot read floating point is not tested |
+| full scale | a 997 Hz sine at full scale: whether the output is intact, clips or wraps round |
+| between samples | a tone at a quarter of the input rate, 45 degrees, peaking 3 dB above full scale between its samples (the signal of case 19 of [EBU Tech 3341](https://tech.ebu.ch/docs/tech/tech3341.pdf)): whether the output keeps headroom, goes above full scale (floating point), clips, changes otherwise with the level, or wraps round. Not tested where that tone is above the pass band of the pair |
 
-**Nothing is judged.** There is no pass or fail, because no published limit for these figures is used here.
+**The levels are not judged**: no published limit for these figures is used here. **Two things fail the command** (status 1), because they are never wanted: a fault between the channels, and an output that wraps round at full scale or above it. Clipping is reported and does not fail. In the JSON file the figures are in `channels` and `full_scale` of each pair, and a fault is in `errors` with `"measured": true`.
+
+The full-scale signals are converted twice, the second time 6 dB lower: twice that output is what the loud one has to be. This holds for a converter that works the same at every level.
 
 **Every figure has a floor or an error.** The floor of a level is the noise in the same output, so it includes the word length the converter writes. An integer output that is nearly silent hides whatever is below half a step, and that is then the floor. A level less than 16 dB above its floor is printed as `below`: it is an upper limit, not a measured image. The floor of the impulse response is the peak of the silence before it, or half a step.
 
