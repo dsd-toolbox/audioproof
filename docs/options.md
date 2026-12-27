@@ -55,6 +55,7 @@ audioproof compare old new
 | `not told apart` | the intervals overlap or touch |
 | `at the floor` | both figures are within 6 dB of the floor of the reference chain or beyond it, and if the intervals are apart, the less good one with every run |
 | `floor not known` | the intervals do not overlap, but no floor was measured for this figure |
+| `silent` | the noise is exact silence in the new result only: the converter gave no noise to read, which is not a lower noise |
 | `too uneven` | the intervals overlap only because they are wider than 20 dB together, for example when a converter was mute in one run |
 | `not in both` | one result does not have the figure |
 
@@ -90,7 +91,7 @@ input_format = "pcm16"
 container = "localhost/two:1.4"
 ```
 
-The table is printed as Markdown, or as `--format csv` or `json`. With `-o FOLDER`, or `out` in the file, all three are written there as `comparison.md`, `.csv` and `.json`. `--sort` takes `sinad` (default), `thd`, `dr`, `noise`, `imd`, `images`, `speed` or `memory`, and the best comes first. Rows of another class or DSD rate cannot be compared, so they are sorted by themselves.
+The table is printed as Markdown, or as `--format csv` or `json`. With `-o FOLDER`, or `out` in the file, all three are written there as `comparison.md`, `.csv` and `.json`. `--sort` takes `sinad` (default), `thd`, `dr`, `noise`, `imd`, `images`, `speed` or `memory`, and the best comes first. A converter whose noise is [exact silence](#exact-silence) comes last when sorted by noise. Rows of another class or DSD rate cannot be compared, so they are sorted by themselves.
 
 - **The floor of the method** stands below the converters: the built-in converter of the same class and rate, measured in the same way with the same kind of file. A figure within 6 dB of it or beyond it has a `*`: the converter may be better than the figure.
 - **Levels are made equal.** Every figure is referred to the level of the input, so a converter that is 6 dB quieter does not look better or worse for it. The column Level says what each one does to the level ([why](methodology-limits.md#what-the-figures-refer-to)).
@@ -278,7 +279,7 @@ What a PCM to PCM converter (class D) does to the signal, for each pair of rates
 audioproof resampler --command "sox {input} -b 32 {output} rate -v {rate}" --pairs 44100:48000 96000:44100 -o result.json
 ```
 
-The command gets a 32-bit WAV file and writes a WAV file at `{rate}`: one channel for the figures and the full-scale signals, two for the check between channels. Without `--pairs` it is measured from 44100 to 48000 and 96000 Hz and back. `--reference` measures the built-in converter instead of a command.
+The command gets a 32-bit WAV file (floating point for the signal 3 dB above full scale) and writes a WAV file at `{rate}`: one channel for the figures and the full-scale signals, two for the check between channels. Without `--pairs` it is measured from 44100 to 48000 and 96000 Hz and back. `--reference` measures the built-in converter instead of a command.
 
 | Figure | Meaning |
 |---|---|
@@ -289,10 +290,10 @@ The command gets a 32-bit WAV file and writes a WAV file at `{rate}`: one channe
 | impulse | how long the response rings before and after its peak, down to -60 dB. The JSON file has the samples |
 | group delay | at 1 kHz, and how much it varies up to the band edge. A converter that does not remove the delay of its filter shows it here |
 | gain | the level at 1 kHz, and whether the polarity is inverted |
-| channels | another signal in each of two channels: swapped, mixed or copied channels, or a difference of more than 0.01 dB or 0.02 microseconds, in polarity or in length. Also the crosstalk, both ways, from 20 Hz to the band edge in steps of an octave at -20 dBFS (AES17-2020 clause 6.5.2). A converter that does not write two channels is **not tested**, and so are rates below 32000 Hz |
-| overload +3 dB | a 997 Hz sine 3 dB above full scale, in a floating-point file (AES17-2020 clause 6.6.8): as below, and whether THD+N is above -14 dB, which the standard names as a sign of roll-over. A converter that cannot read floating point is not tested |
+| channels | another signal in each of two channels: swapped, mixed or copied channels, or a difference of more than 0.01 dB or 0.02 microseconds, in polarity or in length. Also the crosstalk, both ways, from 20 Hz to the band edge in steps of an octave at -20 dBFS, with dither alone in the other channel (signals after AES17-2020 clause 6.5.2). A converter that does not write two channels is **not tested**, and so are rates below 32000 Hz |
 | full scale | a 997 Hz sine at full scale: whether the output is intact, clips or wraps round |
 | between samples | a tone at a quarter of the input rate, 45 degrees, peaking 3 dB above full scale between its samples (the signal of case 19 of [EBU Tech 3341](https://tech.ebu.ch/docs/tech/tech3341.pdf)): whether the output keeps headroom, goes above full scale (floating point), clips, changes otherwise with the level, or wraps round. Not tested where that tone is above the pass band of the pair |
+| 3 dB above | a 997 Hz sine 3 dB above full scale, in a floating-point file (signal after AES17-2020 clause 6.6.8): the same, and in the JSON file whether THD+N is above -14 dB, which the standard names as a sign of roll-over. A converter that cannot read floating point is not tested |
 
 **The levels are not judged**: no published limit for these figures is used here. **Two things fail the command** (status 1), because they are never wanted: a fault between the channels, and an output that wraps round at full scale or above it. Clipping is reported and does not fail. In the JSON file the figures are in `channels` and `full_scale` of each pair, and a fault is in `errors` with `"measured": true`.
 
@@ -309,7 +310,7 @@ What it cannot show:
 - Harmonics are not listed, but everything that is not a tone, image or alias is summed for the 1 kHz tone (`noise_and_distortion_db`).
 - The rates have to be from 8000 to 768000 Hz with a common divisor of at least 25 Hz.
 
-Status 1 means that a pair could not be measured, for example because the output has another rate, is silent or is too short. The signal of a pair is held in memory.
+Status 1 means that a pair has one of the two faults above or could not be measured, for example because the output has another rate, is silent or is too short. The signal of a pair is held in memory.
 
 ## PCM stages
 
@@ -358,9 +359,22 @@ What it cannot show:
 
 `audioproof gate OLD NEW` compares two results and ends with status 1 when a figure of the new one is worse than its repeatability allows.
 
+**Silence is not a low noise.** When a noise figure is [exact silence](#exact-silence) in the new result only, its verdict is `silent` and the gate fails. If your converter is meant to do that, name the figures: `--accept noise.a_weighted_dbfs --accept noise.unweighted_dbfs`.
+
 **Nothing measured is never a pass.** The gate fails when a figure is missing in the old result, the new one or both. There are two exceptions: a figure that cannot exist for the device (only a class A device has alias images, and only below 352.8 kHz), and a figure you name with `--accept`, for example `--accept alias_tones.worst_image_db`. A test that failed, such as a converter that did not start or a silent output, is no result to compare: the gate refuses it.
 
 Both results have to come from the same conditions: analysis version, device class, DSD rate, output rate, profile, tests, number of channels, rate and source of the test signals. They are in `results.json` under `run` and `metrics`. `--scale 2` doubles what every figure may move.
+
+## Exact silence
+
+A signal of exact zeros has a level of minus infinity. JSON has no number for that, so the results hold the text `"-inf"` in place of the number. The tables print `-inf`. A 24-bit decoder that adds no dither often gives it for the noise.
+
+- The value `null` is something else: the figure was not measured, or it cannot exist. THD and SINAD of a silent output are `null`.
+- `gate` and `compare` count `-inf` as the lowest level there is. When both results have it, they are the same. When one has it, the change is `-` (`null` in JSON).
+- **Silence never wins a noise figure**, because a converter that mutes its output there has no noise to read. When only the new result is silent, the verdict of `gate` and `compare` is `silent`, not `better`: `gate` fails unless you accept the figure, and `compare` ends with status 2 when nothing is worse. When only the old result is silent, the new one is `worse`. `compare-devices` puts silence last. A stored noise below -1000 dBFS, as older versions wrote it, counts as silence.
+- With `--repeat`, a figure that is silent in some runs only has no interval, and `compare` calls it too uneven.
+- The curves under `plots`, and the `spectrum` of `file`, keep a number, far below every axis, because a line needs one.
+- The [null test](#the-null-test) is the exception: its lowest level is -400 dB.
 
 ## The suite file
 

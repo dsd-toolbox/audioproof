@@ -48,7 +48,9 @@ Other test files have the known answers for these:
 | Density of ultrasonic noise at a frequency | [`analyse.rs`](../crates/audioproof/tests/analyse.rs) |
 | Faults between two channels | [`stereo.rs`](../crates/audioproof/tests/stereo.rs) |
 | Stress test: noise, level, time to come back | [`stress.rs`](../crates/audioproof/tests/stress.rs) |
-| Rate converters (class D) | [`resampler.rs`](../crates/audioproof/tests/resampler.rs) |
+| Rate converters (class D): response, images, aliases, delay | [`resampler.rs`](../crates/audioproof/tests/resampler.rs) |
+| Rate converters, two channels: swapped, mixed and copied channels, one a sample late (within 0.01 microseconds), 1 % of one channel in the other (-40 dB, within 0.05 dB at every tone) | the same |
+| Rate converters at full scale: an output that goes above it, clips, wraps round or keeps headroom; a true peak of +2.98 dBFS (within 0.02 dB) | the same |
 | PCM stages (class E) | [`pcm_stage.rs`](../crates/audioproof/tests/pcm_stage.rs) |
 
 ## What the allowed error covers
@@ -58,7 +60,7 @@ It is the error of the calculation from samples to figure, for these signals. It
 - **Chance.** Noise and the modulator differ from run to run. [`--repeat 8`](options.md#repeatability-intervals) measures this for your converter; the [table of the built-in chain](accuracy.md#repeatability) shows the size, for example 0.14 dB standard deviation for SINAD.
 - **The floor of the chain.** Near the [reference floor](accuracy.md#the-last-bits-of-the-design) a figure describes audioproof and not the converter.
 - **Tones off the grid.** The signals above have a whole number of periods in the record. At output rates of the 48 kHz family the tones do not, and the window then leaves a floor of about [-160 dB](accuracy.md#known-limits).
-- **The definition.** Another analyser may count other things: see [what follows AES17](methodology-limits.md#what-follows-aes17).
+- **The definition.** Another analyser may count other things: see [AES17 and audioproof](aes17.md).
 
 ## Without a test of this kind
 

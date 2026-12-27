@@ -11,6 +11,7 @@ use crate::decoders::versions;
 use crate::device::{Device, DeviceClass, ReferenceDevice};
 use crate::error::{Error, Result};
 use crate::floor::MARGIN_DB;
+use crate::levels::{db_of, db_value, noise_of};
 use crate::measure::{check_dsd_rates, Profile};
 use crate::repeat::Part;
 use crate::stereo;
@@ -161,12 +162,12 @@ fn writes(metrics: &Value) -> Value {
 fn figure(metrics: &Value, c: &Column) -> Option<(f64, Option<f64>)> {
     c.paths.iter().find_map(|path| {
         let interval = &metrics["repeatability"]["figures"][path.join(".")];
-        if let (Some(mid), Some(half)) = (interval["mid_db"].as_f64(), interval["half_db"].as_f64())
+        if let (Some(mid), Some(half)) = (db_of(&interval["mid_db"]), interval["half_db"].as_f64())
         {
             return Some((mid, Some(half)));
         }
-        let v = path.iter().try_fold(metrics, |v, k| v.get(k))?.as_f64()?;
-        v.is_finite().then_some((v, None))
+        let v = db_of(path.iter().try_fold(metrics, |v, k| v.get(k))?)?;
+        (v < f64::INFINITY).then_some((v, None))
     })
 }
 
@@ -224,7 +225,7 @@ fn measure(
         if found.is_none() && col.needed && problems.is_empty() {
             problems.push(format!("no figure for {}", col.title));
         }
-        figures.insert(col.key.into(), json!(found.map(|f| f.0)));
+        figures.insert(col.key.into(), json!(found.map(|f| db_value(f.0))));
         halves.insert(col.key.into(), json!(found.and_then(|f| f.1)));
     }
     let mut speed = Value::Null;
@@ -260,15 +261,17 @@ fn measure(
     }))
 }
 
+/// The figure a row is ranked by. Silence is no noise level: a converter that mutes its output has none.
 fn sort_value(row: &Value, key: &str) -> Option<f64> {
     match key {
         "speed" => row["speed"]["times_real_time"].as_f64(),
         "memory" => row["speed"]["peak_memory_mib"].as_f64(),
-        _ => row["figures"][key].as_f64(),
+        "noise" => noise_of(&row["figures"][key]).filter(|v| *v > f64::NEG_INFINITY),
+        _ => db_of(&row["figures"][key]),
     }
 }
 
-/// Best first; a row without the figure comes last.
+/// Best first; a row without the figure, or with a silent noise, comes last.
 fn order(a: &Value, b: &Value, key: &str) -> Ordering {
     let higher = key == "speed" || FIGURES.iter().any(|c| c.key == key && c.higher);
     let by_figure = match (sort_value(a, key), sort_value(b, key)) {
@@ -281,16 +284,10 @@ fn order(a: &Value, b: &Value, key: &str) -> Ordering {
 
 /// The figures of `row` within [`MARGIN_DB`] of the floor or beyond it: they say more about the method than about the converter.
 fn at_floor(row: &Value, floor: &Value) -> Vec<&'static str> {
-    let near = |c: &&Column| {
-        let pair = (
-            row["figures"][c.key].as_f64(),
-            floor["figures"][c.key].as_f64(),
-        );
-        match pair {
-            (Some(v), Some(f)) if c.higher => v >= f - MARGIN_DB,
-            (Some(v), Some(f)) => v <= f + MARGIN_DB,
-            _ => false,
-        }
+    let near = |c: &&Column| match (sort_value(row, c.key), sort_value(floor, c.key)) {
+        (Some(v), Some(f)) if c.higher => v >= f - MARGIN_DB,
+        (Some(v), Some(f)) => v <= f + MARGIN_DB,
+        _ => false,
     };
     FIGURES.iter().filter(near).map(|c| c.key).collect()
 }
@@ -431,7 +428,7 @@ pub fn markdown(r: &Value) -> String {
             number(row["level_db"].as_f64(), 2),
         ];
         for c in &FIGURES {
-            let mut cell = number(row["figures"][c.key].as_f64(), 1);
+            let mut cell = number(db_of(&row["figures"][c.key]), 1);
             if let Some(half) = row["half_db"][c.key].as_f64() {
                 cell += &format!(" +- {}", number(Some(half), 1));
             }
@@ -451,6 +448,9 @@ pub fn markdown(r: &Value) -> String {
     );
     if rows_of(r).any(|r| !texts(&r["at_floor"]).is_empty()) {
         s += &format!("\n\\* Within {MARGIN_DB} dB of the floor of the method or beyond it: the converter may be better than this.\n");
+    }
+    if rows_of(r).any(|r| noise_of(&r["figures"]["noise"]) == Some(f64::NEG_INFINITY)) {
+        s += "\nA noise of -inf is exact silence: the converter gave no noise to read, so it is not ranked as the lowest.\n";
     }
     if rows_of(r).any(|r| !r["container"].is_null() && !r["speed"].is_null()) {
         s += "\nThe time of a converter in a container includes the start of the container.\n";
@@ -565,6 +565,29 @@ mod tests {
         assert_eq!(names(&two), ["y", "x"]);
     }
 
+    /// Silence is no noise level: a converter that mutes its output does not rank first for noise.
+    #[test]
+    fn a_muted_output_does_not_rank_first_for_noise() {
+        let column = FIGURES.iter().find(|c| c.key == "noise").unwrap();
+        let measured = |name: &str, x: &[f64]| {
+            let bands = [(20.0, 20000.0)];
+            let noise = crate::analyse::noise_floor(x, 176_400.0, 1 << 14, 4, &bands).0;
+            let found = figure(&json!({"noise": noise}), column);
+            let mut r = row(name, None, None);
+            r["figures"]["noise"] = json!(found.map(|f| crate::levels::db_value(f.0)));
+            r
+        };
+        let hiss: Vec<f64> = (0..1 << 17)
+            .map(|k| 1e-8 * ((k as f64 * 12.9898).sin() * 43758.5453).fract())
+            .collect();
+        let mut rows = [
+            measured("muted", &vec![0.0; 1 << 17]),
+            measured("honest", &hiss),
+        ];
+        rows.sort_by(|a, b| order(a, b, "noise"));
+        assert_eq!(rows[0]["name"], "honest", "{rows:?}");
+    }
+
     #[test]
     fn a_figure_near_the_floor_is_marked() {
         let floor = row("floor", Some(140.0), None);
@@ -575,6 +598,16 @@ mod tests {
         let mut far = row("a", Some(133.0), None);
         far["figures"]["thd"] = json!(-143.0);
         assert!(at_floor(&far, &floor).is_empty());
+        // silence is not a noise near the floor or beyond it
+        let mut quiet = floor.clone();
+        quiet["figures"]["noise"] = json!(-150.0);
+        far["figures"]["noise"] = json!(-151.0);
+        assert_eq!(at_floor(&far, &quiet), ["noise"]);
+        far["figures"]["noise"] = json!("-inf");
+        assert!(at_floor(&far, &quiet).is_empty());
+        let table = |row: &Value| markdown(&json!({"rows": [row], "sorted_by": "noise"}));
+        assert!(table(&far).contains("exact silence"));
+        assert!(!table(&quiet).contains("exact silence"));
     }
 
     #[test]

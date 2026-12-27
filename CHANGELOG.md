@@ -6,7 +6,8 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Added
 
-- `resampler`: two channels with different signals, so that swapped, mixed or copied channels, a late channel and crosstalk are found, and two signals at full scale, one with peaks 3 dB above it between the samples ([rate converters](docs/options.md#rate-converters)). Results get the keys `channels` and `full_scale`; a fault between the channels or an output that wraps round ends with status 1. The other figures do not change.
+- `resampler`: two channels with different signals, so that swapped, mixed or copied channels, a late channel and crosstalk are found, and signals at full scale, with peaks 3 dB above it between the samples, and 3 dB above it ([rate converters](docs/options.md#rate-converters)). Results get the keys `channels` and `full_scale`; a fault between the channels or an output that wraps round ends with status 1. The other figures do not change.
+- A table of [AES17 against audioproof](docs/aes17.md): every measurement of AES17-2020 with its clause, and what audioproof does the same, differently or not at all.
 - `compare-devices FILE.toml`: every converter of a suite file is measured with the same signals, and one table (Markdown, CSV and JSON) has them all, sorted, with the level, speed and memory of each and the floor of the method beside them ([many converters in one table](docs/options.md#many-converters-in-one-table)).
 - Suite file: `in_rate` and `input_format` for a class B converter that reads only some PCM files, such as 16 bits at 44.1 kHz. `gate` and `compare` refuse results with different input formats.
 - Suite file: `container` starts a converter in a container without network, with `podman` or `docker` ([how](docs/options.md#a-converter-in-a-container)).
@@ -38,6 +39,8 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Fixed
 
+- **Exact digital silence** read as a large finite number, such as -2997 dBFS. It is `"-inf"` in the results now, a text because JSON has no such number, and `-inf` in the tables ([silence](docs/options.md#exact-silence)). THD, THD+N and SINAD of a silent output are `null`, not a perfect figure. `gate` and `compare` take both.
+- **A converter that mutes quiet input** was rated better for its noise. Exact silence never wins a noise figure now: `gate` and `compare` have the verdict `silent` for it, `gate` fails unless the figure is accepted, and `compare-devices` puts it last.
 - A converter that was killed for lack of memory (signal 9 or status 137) is reported as out of memory. Before, the report had only the number.
 - `file`: at DSD256 and above, a loud tone in the audio band leaked into the noise of 20 to 50 kHz, which then read too high: by 10 to 25 dB at DSD256, and by about 60 dB at DSD512. The spectrum of files above DSD64 now has a window that does not leak, and lines 43 Hz apart, as DSD64 has. Files at DSD64 read as before.
 

@@ -526,19 +526,96 @@ fn what_happens_above_full_scale_is_told_apart() {
     assert_eq!(down["full_scale"]["inter_sample"]["tested"], false);
 }
 
+/// A converter that brings every file to the same peak does not wrap: its output keeps the sign.
+#[test]
+fn a_converter_that_sets_the_level_itself_does_not_wrap() {
+    let r = measured(Subtype::Float64, |y| {
+        let top = y.iter().flatten().fold(0.0f64, |m, v| m.max(v.abs()));
+        y.iter()
+            .map(|c| c.iter().map(|v| v / top).collect())
+            .collect()
+    });
+    for key in ["sine", "inter_sample", "overload"] {
+        let f = &r["full_scale"][key];
+        assert_eq!(f["tested"], true, "{f}");
+        assert_ne!(f["result"], "wraps", "{key}: {f}");
+        assert!(num(&f["largest_difference"]) > 0.9, "{key}: {f}");
+    }
+}
+
+/// The program that the next test starts as a converter: `KIND INPUT OUTPUT RATE` after its own name.
+#[test]
+fn child_converter() {
+    let args: Vec<String> = std::env::args().collect();
+    let Some(at) = args.iter().position(|a| a == "child_converter") else {
+        return;
+    };
+    let [kind, input, output, rate] = &args[at + 1..] else {
+        return;
+    };
+    let fault = |mut y: Vec<Vec<f64>>| {
+        match kind.as_str() {
+            "swaps" => y.reverse(),
+            "wraps" => y
+                .iter_mut()
+                .flatten()
+                .for_each(|v| *v = (*v + 1.0).rem_euclid(2.0) - 1.0),
+            _ => {}
+        }
+        y
+    };
+    stereo_converter(Subtype::Float64, fault)(
+        Path::new(input),
+        Path::new(output),
+        rate.parse().unwrap(),
+        &mut Work::new(None).unwrap(),
+    )
+    .unwrap();
+}
+
 /// A fault fails the run, and the pair is still measured.
-#[cfg(all(unix, feature = "cli"))]
+#[cfg(feature = "cli")]
 #[test]
 fn a_fault_of_a_measured_pair_fails_the_command() {
     use std::process::Command;
-    let o = Command::new(env!("CARGO_BIN_EXE_audioproof"))
-        .args(["resampler", "--reference", "--pairs", "44100:48000"])
-        .output()
-        .unwrap();
-    let text = String::from_utf8(o.stdout).unwrap();
-    assert_eq!(o.status.code(), Some(0), "{text}");
+    let me = std::env::current_exe().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let json = dir.path().join("r.json");
+    let go = |kind: &str| {
+        let o = Command::new(env!("CARGO_BIN_EXE_audioproof"))
+            .args(["resampler", "--pairs", "44100:48000", "-o"])
+            .arg(&json)
+            .arg("--command")
+            .arg(format!(
+                "'{}' --exact child_converter {kind} {{input}} {{output}} {{rate}}",
+                me.display()
+            ))
+            .output()
+            .unwrap();
+        let r: Value = serde_json::from_slice(&std::fs::read(&json).unwrap()).unwrap();
+        (o.status.code(), String::from_utf8(o.stdout).unwrap(), r)
+    };
+    let (code, text, r) = go("good");
+    assert_eq!(code, Some(0), "{text}");
     assert!(
         text.contains("in order, with the same gain and delay"),
         "{text}"
     );
+    assert!(
+        text.contains("3 dB above    goes above full scale"),
+        "{text}"
+    );
+    assert_eq!(r["errors"].as_array().unwrap().len(), 0);
+    for (kind, says) in [("swaps", "channels are swapped"), ("wraps", "wraps round")] {
+        let (code, text, r) = go(kind);
+        assert_eq!(code, Some(1), "{kind}: {text}");
+        assert!(
+            text.contains("FAIL") && !text.contains("NOT MEASURED"),
+            "{text}"
+        );
+        assert_eq!(r["pairs"].as_array().unwrap().len(), 1, "{kind}");
+        let e = &r["errors"][0];
+        assert_eq!(e["measured"], true, "{e}");
+        assert!(e["error"].as_str().unwrap().contains(says), "{e}");
+    }
 }

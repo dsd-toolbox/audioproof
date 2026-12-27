@@ -16,7 +16,7 @@ use crate::dsd::{DsdFile, Kind};
 use crate::encodefile::encode_to_file;
 use crate::error::{Error, Result};
 use crate::gate::GATE_METRICS;
-use crate::levels::{db_to_amp, ref_dbfs};
+use crate::levels::{db_of, db_to_amp, db_value, ref_dbfs};
 use crate::measure::{audio_band, cfreq, nfft_for, tpdf, REF_NFFT};
 use crate::memory::keep_fewest;
 use crate::outformat::AudioFormat;
@@ -503,7 +503,8 @@ fn less_good(better: &str, a: f64, b: f64) -> Option<usize> {
         "abs" => b.abs() - a.abs(),
         _ => 0.0,
     };
-    (d != 0.0).then_some((d > 0.0) as usize)
+    // not a number: both are silent
+    (d != 0.0 && !d.is_nan()).then_some((d > 0.0) as usize)
 }
 
 /// One figure of both channels. `None` when neither has it.
@@ -519,12 +520,13 @@ pub(crate) fn row(
         (None, None) => return None,
         (Some(a), Some(b)) => {
             worse = less_good(better, a, b).map(|i| SIDES[i]);
-            difference = Some(b - a);
+            // two silent channels do not differ
+            difference = Some(if a == b { 0.0 } else { b - a });
         }
         _ => {}
     }
     Some(
-        json!({"label": label, "key": key, "left": left, "right": right, "worse": worse, "difference_db": difference}),
+        json!({"label": label, "key": key, "left": left.map(db_value), "right": right.map(db_value), "worse": worse, "difference_db": difference}),
     )
 }
 
@@ -540,15 +542,15 @@ fn merge(mut left: Value, mut right: Value) -> Value {
     let mut rows = vec![];
     for (label, path, better) in figures.chain(more) {
         let key = path.join(".");
-        let read = |v: &mut Value| at(&mut v["metrics"], path).and_then(|v| v.as_f64());
+        let read = |v: &mut Value| at(&mut v["metrics"], path).and_then(|v| db_of(v));
         let (a, b) = (read(&mut left), read(&mut right));
         let Some(r) = row(label, &key, better, a, b) else {
             continue;
         };
         if let Some(v) = at(&mut left["metrics"], path) {
             *v = match (a, b) {
-                (Some(_), Some(b)) if r["worse"] == SIDES[1] => json!(b),
-                (Some(a), Some(_)) => json!(a),
+                (Some(_), Some(b)) if r["worse"] == SIDES[1] => db_value(b),
+                (Some(a), Some(_)) => db_value(a),
                 _ => Value::Null,
             };
         }
@@ -560,7 +562,7 @@ fn merge(mut left: Value, mut right: Value) -> Value {
         }
         let path = ["metrics", "repeatability", "figures", &key];
         if let (Some(a), Some(b)) = (at(&mut left, &path), other) {
-            if let (Some(x), Some(y)) = (a["mid_db"].as_f64(), b["mid_db"].as_f64()) {
+            if let (Some(x), Some(y)) = (db_of(&a["mid_db"]), db_of(&b["mid_db"])) {
                 if less_good(better, x, y) == Some(1) {
                     *a = b;
                 }
@@ -665,7 +667,7 @@ pub fn measure(
 
 /// The rows of a comparison as text.
 pub(crate) fn rows_table(rows: &[Value]) -> String {
-    let num = |v: &Value, sign: bool| match v.as_f64() {
+    let num = |v: &Value, sign: bool| match db_of(v) {
         Some(x) if sign => format!("{x:+.2}"),
         Some(x) => format!("{x:.2}"),
         None => "-".into(),

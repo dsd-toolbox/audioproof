@@ -13,13 +13,13 @@
 //! that small, half a step is the floor.
 //!
 //! **Two channels.** A second file has another signal in each of two channels ([`crate::stereo`]): swapped, mixed or copied
-//! channels, and a difference in level, delay, polarity or length between them, are faults. The crosstalk is read as AES17-2020
-//! clause 6.5.2 describes it. A converter that does not write two channels is not tested for this.
+//! channels, and a difference in level, delay, polarity or length between them, are faults. The crosstalk is read with
+//! signals after AES17-2020 clause 6.5.2. A converter that does not write two channels is not tested for this.
 //!
 //! **Full scale.** A 997 Hz sine at full scale, and a tone at a quarter of the input rate, 45 degrees, whose samples are just
 //! under full scale and whose waveform peaks 3 dB above it (the signal of case 19 of EBU Tech 3341). Each is converted a second
-//! time 6 dB lower: twice that output is what the loud one has to be. An output that wraps round is a fault. A third signal is the
-//! 997 Hz sine 3 dB above full scale of AES17-2020 clause 6.6.8, in a floating-point file.
+//! time 6 dB lower: twice that output is what the loud one has to be. An output that wraps round is a fault. A third signal, after
+//! AES17-2020 clause 6.6.8, is a 997 Hz sine 3 dB above full scale, in a floating-point file.
 //!
 //! **Proof.** Before a converter is measured, a linear interpolation goes the same way. Its images are strong and known in closed
 //! form: the lines have to agree with the formula in level and phase, or the pair is not measured.
@@ -27,6 +27,7 @@
 use crate::control::Control;
 use crate::device::{run_template, Work};
 use crate::error::{Error, Result};
+use crate::levels::{amp_to_db, db_of, db_value};
 use crate::outformat;
 use crate::pcm::PcmStream;
 use crate::rng::Pcg64;
@@ -680,7 +681,7 @@ fn figures(p: &Plan, a: &Analysis, proof: f64) -> Result<Value> {
 /// Below this rate the tones of the check between channels do not fit.
 const STEREO_MIN_RATE: u32 = 32_000;
 
-/// Level of the driven channel for the crosstalk, AES17-2020 clause 6.5.2.
+/// Level of the driven channel for the crosstalk, after AES17-2020 clause 6.5.2.
 const CROSSTALK_DBFS: f64 = -20.0;
 /// Each tone of the crosstalk record, in seconds, and the part of it that is read.
 const STEP_S: f64 = 0.5;
@@ -697,8 +698,9 @@ fn crosstalk_tones(top: f64) -> Vec<f64> {
     f
 }
 
-/// Crosstalk at each tone, both ways: one channel plays it at -20 dBFS and the other holds dither alone (clause 6.5.2). The
-/// figure is the level in the other channel relative to the level in the driven one; `None` where nothing at all is there.
+/// Crosstalk at each tone, both ways: one channel plays it at -20 dBFS and the other holds dither alone. The figure is
+/// the level in the other channel relative to the level in the driven one: minus infinity where the other one is silent, `null`
+/// where the driven one is.
 fn crosstalk(with_converter: &Convert, from: u32, to: u32) -> Result<Value> {
     let tones = crosstalk_tones((0.9 * f64::from(from.min(to)) / 2.0).min(20_000.0));
     let n = (STEP_S * f64::from(from)) as usize;
@@ -724,7 +726,11 @@ fn crosstalk(with_converter: &Convert, from: u32, to: u32) -> Result<Value> {
             }
             let own = fit(&y[driven][a..b], hz, to).0;
             let other = fit(&y[1 - driven][a..b], hz, to).0;
-            levels.push((own > 0.0 && other > 0.0).then(|| db(other / own)));
+            levels.push(if own > 0.0 {
+                db_value(amp_to_db(other / own))
+            } else {
+                Value::Null
+            });
         }
         ways.push(levels);
     }
@@ -735,7 +741,7 @@ fn crosstalk(with_converter: &Convert, from: u32, to: u32) -> Result<Value> {
             json!({"hz": hz, "left_to_right_db": ways[0][k], "right_to_left_db": ways[1][k]})
         })
         .collect();
-    Ok(json!({"clause": "AES17-2020 6.5.2", "level_dbfs": CROSSTALK_DBFS, "rows": rows}))
+    Ok(json!({"signal_after": "AES17-2020 6.5.2", "level_dbfs": CROSSTALK_DBFS, "rows": rows}))
 }
 
 /// Another signal in each of two channels: do they come out as they went in? `tested` is false, with the reason in `why`,
@@ -775,9 +781,10 @@ const FADE_S: f64 = 0.01;
 const INTER_SAMPLE_AMP: f64 = 1.41;
 /// An output this close to twice the output of the quieter record was not changed by the level.
 const INTACT: f64 = 0.01;
-/// A sample this far from where it has to be has gone round to the other side: clipping this signal moves it by 0.41 at most.
+/// A sample this far from where it has to be, with the other sign, has gone round to the other side: clipping moves it by 0.41 at
+/// most and keeps the sign, and so does a converter that sets the level itself.
 const WRAPPED: f64 = 0.9;
-/// The overload signal of AES17-2020 clause 6.6.8: 3 dB over the maximum level, and the THD+N above which it names roll-over.
+/// The overload signal, after AES17-2020 clause 6.6.8: 3 dB over full scale, and the THD+N above which it names roll-over.
 const OVERLOAD_DB: f64 = 3.0;
 const ROLLOVER_DB: f64 = -14.0;
 
@@ -869,7 +876,11 @@ fn check_loud(
         .map(|(f, q)| (f - 2.0 * q).abs())
         .fold(0.0, f64::max);
     let gain_db = db(2.0 * quiet_amp / amp);
-    let result = if off > WRAPPED {
+    let wraps = full
+        .iter()
+        .zip(&quiet)
+        .any(|(f, q)| f * q < 0.0 && (f - 2.0 * q).abs() > WRAPPED);
+    let result = if wraps {
         "wraps"
     } else if off <= INTACT {
         if expected > 1.0 + INTACT {
@@ -888,13 +899,14 @@ fn check_loud(
     let (full_amp, _) = fit(&full, hz, to);
     let mean_square = full.iter().map(|v| v * v).sum::<f64>() / full.len() as f64;
     let rest = (mean_square - full_amp * full_amp / 2.0).max(0.0);
+    let thdn_db = (mean_square > 0.0).then(|| 10.0 * (rest / mean_square).max(1e-30).log10());
     Ok(json!({
         "tested": true,
-        "thdn_db": 10.0 * (rest / mean_square).max(1e-30).log10(),
+        "thdn_db": thdn_db,
         "tone_hz": hz,
         "result": result,
         "gain_db": gain_db,
-        "peak_dbfs": db(top(&full)),
+        "peak_dbfs": db_value(amp_to_db(top(&full))),
         "expected_peak_dbfs": db(expected),
         "largest_difference": off,
     }))
@@ -917,7 +929,7 @@ fn full_scale(with_converter: &Convert, from: u32, to: u32) -> Result<Value> {
     };
     let amp = 10f64.powf(OVERLOAD_DB / 20.0);
     let mut overload = check_loud(with_converter, (from, to), 997.0, amp, 0.0)?;
-    overload["clause"] = json!("AES17-2020 6.6.8");
+    overload["signal_after"] = json!("AES17-2020 6.6.8");
     if let Some(v) = overload["thdn_db"].as_f64() {
         overload["above_rollover_limit"] = json!(v > ROLLOVER_DB);
     }
@@ -929,7 +941,7 @@ fn strongest_crosstalk(channels: &Value) -> Option<f64> {
     let rows = channels["crosstalk"]["rows"].as_array()?;
     rows.iter()
         .flat_map(|r| [&r["left_to_right_db"], &r["right_to_left_db"]])
-        .filter_map(Value::as_f64)
+        .filter_map(db_of)
         .max_by(f64::total_cmp)
 }
 
@@ -1045,7 +1057,7 @@ pub fn table(r: &Value) -> String {
         out.push_str(format!("  {name:<14}{text}").trim_end());
         out.push('\n');
     };
-    let num = |v: &Value, digits: usize| match v.as_f64() {
+    let num = |v: &Value, digits: usize| match db_of(v) {
         Some(x) => {
             let text = format!("{x:.digits$}");
             match text.strip_prefix('-') {
@@ -1132,14 +1144,14 @@ pub fn table(r: &Value) -> String {
                 (None, Some(f)) => format!("FAULT: {f}"),
                 (None, None) => format!(
                     "in order, with the same gain and delay; strongest crosstalk {} dB",
-                    num(&json!(strongest_crosstalk(c)), 0)
+                    num(&strongest_crosstalk(c).map_or(Value::Null, db_value), 0)
                 ),
             },
         );
         for (name, key) in [
             ("full scale", "sine"),
             ("between samples", "inter_sample"),
-            ("overload +3 dB", "overload"),
+            ("3 dB above", "overload"),
         ] {
             let f = &p["full_scale"][key];
             line(

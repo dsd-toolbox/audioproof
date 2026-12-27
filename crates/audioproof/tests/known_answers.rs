@@ -630,3 +630,59 @@ fn recovery_from_an_overload() {
     let true_ms = TROUBLE_S * 1000.0;
     assert!((true_ms - 0.5..true_ms + 11.0).contains(&ms), "{ms} ms");
 }
+
+/// A decoder that switches its output off while its input is silent (the records of the noise test), and is the reference
+/// decoder otherwise.
+struct MutesOnSilence(ReferenceDevice);
+
+impl Device for MutesOnSilence {
+    fn name(&self) -> &str {
+        "mutes on silence"
+    }
+    fn dsd_rate(&self) -> u32 {
+        self.0.dsd_rate()
+    }
+    fn klass(&self) -> DeviceClass {
+        DeviceClass::A
+    }
+    fn dsd_to_pcm(
+        &self,
+        d: &DsdOut,
+        tag: &str,
+        w: &mut Work,
+        c: &dyn Control,
+    ) -> Result<(Vec<Vec<f64>>, u32)> {
+        let (mut y, fs) = self.0.dsd_to_pcm(d, tag, w, c)?;
+        if tag.starts_with("noise") {
+            y.iter_mut().for_each(|ch| ch.fill(0.0));
+        }
+        Ok((y, fs))
+    }
+}
+
+/// A converter that switches its output off has no noise to read: that is not a lower noise than any other.
+#[test]
+fn a_muted_output_is_not_better() {
+    let only = ["levels".to_string(), "noise".to_string()];
+    let run =
+        |dev: &dyn Device| measure_device(dev, "tiny", 88_200, Some(&only), &NoControl).unwrap();
+    let reference = || ReferenceDevice::new_class_a(2_822_400, 352_800);
+    let (plain, muted) = (run(&reference()), run(&MutesOnSilence(reference())));
+    // alias tones are not measured here, so that one row is accepted
+    let accept = ["alias_tones.worst_image_db".to_string()];
+    let rows = audioproof::gate::compare(&plain, &muted, 1.0, &accept).unwrap();
+    println!(
+        "{}",
+        audioproof::gate::format_table(&rows, "plain", "muted")
+    );
+    for r in rows
+        .iter()
+        .filter(|r| r["key"].as_str().unwrap().starts_with("noise."))
+    {
+        assert_ne!(r["verdict"], "better", "{r}");
+    }
+    assert!(
+        !audioproof::gate::passed(&rows),
+        "a muting converter passes the gate"
+    );
+}
