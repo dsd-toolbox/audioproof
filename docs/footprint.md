@@ -70,7 +70,7 @@ The set is a synthesis of public practice; it copies no private test and no text
 | [Audio Science Review (ASR)](https://www.audiosciencereview.com/) | The SINAD dashboard, the 32-tone multitone, the filter and impulse plots, THD+N against level, the J-Test |
 | [Stereophile (John Atkinson)](https://www.stereophile.com/content/measurements-maps-precision) | Impulse and step response, frequency response, spectra at 16 and 24 bit, the J-Test, linearity error, the 15 kHz composite |
 | [RMAA](http://audio.rightmark.org/) | Noise level dB(A), dynamic range, THD, IMD (SMPTE), crosstalk, frequency response |
-| AES17 | The 20 kHz measurement bandwidth and the dBFS reference (a full-scale sine). Not followed: the 997 Hz tone, the CCIR-RMS weighting, the notch width and the dither; see [methodology limits](methodology-limits.md#what-follows-aes17) |
+| AES17 | The 20 kHz measurement bandwidth and the dBFS reference (a full-scale sine). What differs or is missing: [AES17 and audioproof](aes17.md) |
 
 The [dsd2pcm quality tools](https://github.com/dsd-toolbox/dsd2pcm-rs) (tools/quality, MIT OR Apache-2.0) are a sister project that measures DSD to PCM decoders in the same spirit. From them we took the SoX-DSD filter per DSD rate (CLANS-8, 7 and 6, from Archimago's 2022 tests), the Legendre-zero modulator design that our reference modulator extends to higher order, and the observation that a wide decoder filter folds 300 to 400 kHz DSD noise into the audio band. Not yet taken: their separate low-pass step for comparing a 30 kHz decoder filter with a wide decode.
 
