@@ -32,6 +32,10 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - A converter that takes stereo only gets one sentence that names `--channels 2`, and no longer a failure for every test. No `results.json` is written then, and `run` removes the one of an earlier run.
 - The program is about 7 % smaller: it is compiled as one unit, and the parts that read options and suite files and write plots are built for size.
 
+### Fixed
+
+- `file`: at DSD256 and above, a loud tone in the audio band leaked into the noise of 20 to 50 kHz, which then read too high: by 10 to 25 dB at DSD256, and by about 60 dB at DSD512. The spectrum of files above DSD64 now has a window that does not leak, and lines 43 Hz apart, as DSD64 has. Files at DSD64 read as before.
+
 ## 0.4.0 - 2026-12-25
 
 **Stored results have to be measured again.** The analysis version is 5. `gate` and `compare` refuse a result of an older version, with status 1: "analysis version differs". If your CI compares with a stored result:
