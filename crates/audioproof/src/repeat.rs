@@ -13,6 +13,7 @@ use crate::floor::{chain_range, limit_for, reference_floor_at, MARGIN_DB};
 use crate::gate;
 use crate::levels::{db_of, db_value};
 use crate::measure::{measure_once, profile_tests, DesignFloors, STEPS};
+use crate::memory::keep_fewest;
 use crate::signals as sg;
 use serde_json::{json, Map, Value};
 use std::f64::consts::PI;
@@ -377,6 +378,7 @@ pub fn measure_repeated(
                 all.push(n.clone());
             }
         }
+        keep_fewest(&mut first, &r);
         // a test that fails in a later run is an error of the whole measurement
         for name in r["errors"].as_array().into_iter().flatten() {
             let name = name.as_str().unwrap_or("");

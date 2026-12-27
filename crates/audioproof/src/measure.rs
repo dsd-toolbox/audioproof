@@ -13,6 +13,7 @@ use crate::error::{Error, Result};
 use crate::fileanalysis::round2;
 use crate::floor::{self, slice};
 use crate::levels::{amp_to_db, db_of, db_value, peak_dbfs, ref_dbfs};
+use crate::memory::Gate;
 use crate::onebit;
 use crate::outformat;
 use crate::repeat::Realisation;
@@ -2524,6 +2525,7 @@ fn run_step(
     lat: &SharedDelay,
     levels: &Levels,
     floors: &DesignFloors,
+    memory: Option<&Arc<Gate>>,
     ctl: &dyn Control,
 ) -> Result<Step> {
     let t0 = Instant::now();
@@ -2531,6 +2533,7 @@ fn run_step(
     ch.lat = lat.clone();
     ch.levels = levels.clone();
     ch.real = real;
+    ch.work.memory = memory.cloned();
     let mut ctx = Ctx {
         ch: &mut ch,
         dev,
@@ -2634,7 +2637,8 @@ pub fn check_dsd_rates(dev: &dyn Device) -> Result<()> {
     Ok(())
 }
 
-/// [`measure_device`] with `jobs` tests at a time. The figures are the same for every number of jobs; the memory grows with it.
+/// [`measure_device`] with `jobs` tests at a time, or fewer when the memory does not allow it: `jobs` in the result then has both
+/// numbers. The figures are the same for every number of jobs; the memory grows with it.
 pub fn measure_device_jobs(
     dev: &dyn Device,
     profile: &str,
@@ -2697,12 +2701,17 @@ pub(crate) fn measure_once(
     order.sort_by_key(|&i| LONGEST.iter().position(|n| *n == list[i]).unwrap_or(99));
     let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let (lat, levels) = (Arc::default(), Levels::default());
+    let gate = Arc::new(Gate::new());
+    let asked = jobs.clamp(1, list.len().max(1));
+    let workers = gate.workers(asked);
+    let memory = (workers > 1).then_some(&gate);
     // the level first: a converter that takes stereo only is named once, and not by every test
     let mut ntf = Map::new();
     if list.iter().any(|t| *t != "reference_floor") {
         let mut ch = Chain::new(dev, in_rate, ctl)?;
         ch.levels = levels.clone();
         ch.real = real;
+        ch.work.memory = memory.cloned(); // its need is the first that is known
         let t0 = Instant::now();
         match ch.level() {
             Ok(_) => {}
@@ -2726,7 +2735,7 @@ pub(crate) fn measure_once(
                 Err(Error::Cancelled)
             } else {
                 run_step(
-                    dev, profile, &prof, in_rate, list[i], real, &lat, &levels, floors, ctl,
+                    dev, profile, &prof, in_rate, list[i], real, &lat, &levels, floors, memory, ctl,
                 )
             };
             results.lock().unwrap()[i] = Some(r);
@@ -2735,7 +2744,7 @@ pub(crate) fn measure_once(
         }
     };
     std::thread::scope(|s| {
-        for _ in 1..jobs.clamp(1, list.len().max(1)) {
+        for _ in 1..workers {
             s.spawn(work);
         }
         work();
@@ -2790,6 +2799,11 @@ pub(crate) fn measure_once(
         "output_rate": out_rate});
     let fail = m.get("stress").map(|s| s["fail"].clone());
     let mut res = json!({"run": run, "metrics": m, "plots": plots, "not_run": not_run, "not_applicable": not_for, "errors": errors, "notes": notes, "timing_s": timing, "reference_chain_ntf": ntf});
+    let fewer = (workers < asked).then_some(workers);
+    let at_once = gate.held_back(asked).or(fewer);
+    if let Some(n) = at_once {
+        res["jobs"] = json!({"asked": asked, "at_once": n});
+    }
     // faults of the device in plain words. In capitals the key is the first one of the file, and it is there only with a fault
     if let Some(fail) = fail.filter(|f| f.as_array().is_some_and(|f| !f.is_empty())) {
         res["FAIL"] = fail;
@@ -2823,7 +2837,7 @@ mod tests {
             let real = Realisation::default();
             let c = &crate::control::NoControl;
             let s = run_step(
-                &dev, "tiny", &prof, 88_200, "impulse", real, &lat, &levels, &floors, c,
+                &dev, "tiny", &prof, 88_200, "impulse", real, &lat, &levels, &floors, None, c,
             );
             let s = s.unwrap();
             (s.m, s.not_run)

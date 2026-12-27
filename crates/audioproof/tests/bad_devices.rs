@@ -53,6 +53,8 @@ fn spoil(kind: &str, mut x: Vec<Vec<f64>>, rate: u32, float: bool) -> Option<Vec
         // no fault: a converter that reads the format of a CD only
         "cdonly" if x.len() != 2 || rate != 44_100 => std::process::exit(4),
         "crashing" => std::process::exit(3),
+        // the status a shell or a container gives for a program the kernel killed
+        "killed" => std::process::exit(137),
         // hangs, and leaves a line in the file it is told about, so that its runs can be counted
         "counted" => {
             use std::io::Write;
@@ -636,6 +638,25 @@ fn pcm_stage() {
     table("pcm-stage", "0", &DESCRIBED, &|cmd, _| {
         words(&["pcm-stage", "--command", cmd, "--rates", "44100"])
     });
+}
+
+/// The status of a program that was killed is explained: it is how a lack of memory ends.
+#[test]
+fn a_killed_converter_is_said_to_be_out_of_memory() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("r.json");
+    for (jobs, hint) in [("1", false), ("2", true)] {
+        let args = ["measure", "--class", "A", "--profile", "tiny", "--only"];
+        let more = ["levels,noise", "--jobs", jobs, "--device"];
+        let cmd = converter("killed", "0");
+        let last = [&cmd, "--out", out.to_str().unwrap()];
+        let (code, err) = run(&words(&[&args[..], &more[..], &last[..]].concat()));
+        assert_eq!(code, Some(1), "{err}");
+        assert!(err.contains("out of memory"), "{err}");
+        assert_eq!(err.contains("--jobs 1"), hint, "{err}");
+        let r = std::fs::read_to_string(&out).unwrap();
+        assert!(r.contains("out of memory"), "{r}");
+    }
 }
 
 /// A converter that hangs is stopped once, and not started again: not by the other tests, and not with two channels. Every further
