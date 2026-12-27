@@ -32,6 +32,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - **A fault between the channels ends with status 1**: swapped or mixed channels, more than 0.01 dB or 0.02 microseconds between them, one inverted, or one that ends earlier. Before, only the crosstalk figures showed some of these, with status 0.
 - `matrix`: a converter that refuses its input is told from a broken one. The row says which input it does not take, which one it takes, and the options for that.
 - A converter that takes stereo only gets one sentence that names `--channels 2`, and no longer a failure for every test. No `results.json` is written then, and `run` removes the one of an earlier run.
+- The program is about 7 % smaller: it is compiled as one unit, and the parts that read options and suite files and write plots are built for size.
 
 ### Fixed
 
