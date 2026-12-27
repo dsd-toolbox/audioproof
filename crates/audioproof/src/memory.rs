@@ -215,7 +215,9 @@ fn room(dir: &Path) -> Option<u64> {
     let read = |name: &str| std::fs::read_to_string(dir.join(name)).ok();
     let number = |name: &str| read(name)?.trim().parse::<u64>().ok();
     let limit = number("memory.max")?; // "max" is no limit
-    let files = number_after(&read("memory.stat")?, "inactive_file ").unwrap_or(0);
+    let files = read("memory.stat")
+        .and_then(|s| number_after(&s, "inactive_file "))
+        .unwrap_or(0);
     let used = number("memory.current")?.saturating_sub(files);
     Some(limit.saturating_sub(used) / 1024)
 }
@@ -224,6 +226,9 @@ fn room(dir: &Path) -> Option<u64> {
 pub(crate) fn kernel_kills() -> Option<u64> {
     number_after(&std::fs::read_to_string("/proc/vmstat").ok()?, "oom_kill ")
 }
+
+const KILLED_SURE: &str = "the device command ran out of memory and was killed (";
+const KILLED_LIKELY: &str = "the device command was killed (";
 
 /// Words for a converter that was killed from outside, which is how a lack of memory ends: signal 9, or status 137 when a shell or a
 /// container is in between. `before` is [`kernel_kills`] at its start. `None` for every other end.
@@ -237,10 +242,20 @@ pub(crate) fn killed(st: ExitStatus, before: Option<u64>) -> Option<String> {
     }
     let sure = before.is_some_and(|b| kernel_kills().is_some_and(|now| now > b));
     Some(if sure {
-        format!("the device command ran out of memory and was killed ({st})")
+        format!("{KILLED_SURE}{st})")
     } else {
-        format!("the device command was killed ({st}), most likely because it ran out of memory")
+        format!("{KILLED_LIKELY}{st}), most likely because it ran out of memory")
     })
+}
+
+/// Whether `e` came from [`killed`]: retrying such a converter with another input or stereo risks killing it again.
+/// `Chain::level` wraps device errors in [`Error::Invalid`], so both text variants are checked.
+pub(crate) fn is_killed_error(e: &Error) -> bool {
+    matches!(
+        e,
+        Error::Format(s) | Error::Invalid(s)
+            if s.starts_with(KILLED_SURE) || s.starts_with(KILLED_LIKELY)
+    )
 }
 
 #[cfg(test)]
@@ -359,6 +374,9 @@ mod tests {
         limit(&root.path().join("a"), "8388608", 5 << 20, 1 << 20);
         assert_eq!(least_room(root.path(), "a/b"), Some(4 << 10));
         limit(&inner, "2097152", 1 << 20, 0);
+        assert_eq!(least_room(root.path(), "a/b"), Some(1 << 10));
+        // a group whose memory.stat cannot be read still keeps its limit
+        std::fs::remove_file(inner.join("memory.stat")).unwrap();
         assert_eq!(least_room(root.path(), "a/b"), Some(1 << 10));
         assert_eq!(least_room(root.path(), ""), None);
     }

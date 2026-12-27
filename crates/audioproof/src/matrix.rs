@@ -14,6 +14,7 @@ use crate::encodefile::encode_to_file_with;
 use crate::error::{Error, Result};
 use crate::levels::{db_to_amp, ref_dbfs};
 use crate::measure::{nfft_for, REF_FS, REF_NFFT};
+use crate::memory;
 use crate::pcm::PcmStream;
 use crate::signals as sg;
 use crate::wav::{write_wav, Subtype};
@@ -145,7 +146,7 @@ fn outputs<T>(
     let first = match convert(0, input) {
         Ok(v) => v,
         Err(Error::Cancelled) => return Err(Error::Cancelled),
-        Err(e) if !failed_soon(started.elapsed()) => return Err(e),
+        Err(e) if memory::is_killed_error(&e) || !failed_soon(started.elapsed()) => return Err(e),
         Err(e) => {
             let fed = input.name(klass);
             for other in input.others(klass, d.dsd_rate()) {
