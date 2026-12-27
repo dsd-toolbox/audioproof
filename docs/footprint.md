@@ -178,7 +178,7 @@ Each entry gives the signal, the analysis, the metric, the plot and why it is me
 ### 7. Dynamic range (-60 dB method)
 
 - **Signal:** a coherent 1 kHz sine at -60 dB below 0 dB SACD (-66 dBFS).
-- **Analysis:** FFT 2^18, A-weighted and unweighted. The tone is removed with a notch at 1 kHz (not the AES17 notch: its width is as narrow as the window allows, far narrower than the standard's Q of 1.2 to 3), the rest of the 20 Hz to 20 kHz band is integrated.
+- **Analysis:** FFT 2^18, A-weighted and unweighted. The tone is removed with a notch at 1 kHz (not the AES17 notch: its width is as narrow as the window allows, far narrower than the standard's, see [AES17 and audioproof](aes17.md)), the rest of the 20 Hz to 20 kHz band is integrated.
 - **Metric:** the level the converter itself writes for a tone at 0 dB SACD, minus the level of the residual noise, in dB, reported unweighted and A-weighted. This is a -60 dB-method figure referred to 0 dB SACD, not the AES17 dynamic range. A converter that turns the level down gains nothing by it ([what the figures refer to](methodology-limits.md#what-the-figures-refer-to)).
 - **Plot:** spectrum of the -66 dBFS tone, y -160 to -60 dB, x log 20 Hz to 20 kHz.
 - **Why:** it is the plain "how quiet is it?" number; it is the RMAA dynamic range figure.
@@ -415,6 +415,6 @@ Rules for adapters:
 - [Archimago's Musings](https://archimago.blogspot.com/) for the DSD measurement series that shaped this set
 - [Audio Science Review](https://www.audiosciencereview.com/) for the dashboard and multitone conventions
 - [Stereophile](https://www.stereophile.com/content/measurements-maps-precision) (John Atkinson) for the digital measurement set
-- [AES17](https://www.aes.org/publications/standards/) for the measurement method for digital audio equipment (only the band edge and the dBFS reference are followed)
+- [AES17](https://www.aes.org/publications/standards/) for the measurement method for digital audio equipment ([what is followed](aes17.md))
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
