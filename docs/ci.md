@@ -33,10 +33,10 @@ A merge does not repeat `rust-test`, `rust-profile` and `docs`: GitHub runs thei
 |---|---|---|
 | every test of `rust-test` and `rust-profile` | `CI` on GitHub | yes |
 | the library without the command line | `CI` on GitHub | yes |
-| program size | the limit of 6 MB, in `CI` on GitHub | the limit, and 5 MB for the Linux program, because the Windows one is 19 % larger |
+| program size | the limit of 6 MB, in `CI` on GitHub | the limit, and 4.8 MB for the Linux program, because the Windows one is 20 to 27 % larger |
 | page layout, links, facts, markers of the command blocks | `docs` on GitHub | yes |
 
-The 5 MB for the Linux program are checked on pull requests and in the gate only. It is a warning in advance: pull requests build no Windows program.
+The 4.8 MB for the Linux program are checked on pull requests and in the gate only. It is a warning in advance: pull requests build no Windows program.
 
 No check runs Python code of this product. The recorded reference results come from the last Python version; the scripts that made them are in the history of this repository, at commit `9bf11baa8789`.
 

@@ -9,7 +9,9 @@ license = "MIT OR Apache-2.0"
 rust-version = "1.85"
 
 [profile.release]
-opt-level = 3
+# The crate audioproof is built for size: on Windows that saves 12 %, and `quick` takes as long as before. The crates that calculate are below, with 3.
+# Do not turn this round: with an entry of its own under [profile.release.package], audioproof loses strip = "symbols" (seen with Cargo 1.100).
+opt-level = "s"
 debug = false
 # the table of function names is a sixth of the file, and only a backtrace would use it
 strip = "symbols"
@@ -17,8 +19,10 @@ strip = "symbols"
 codegen-units = 1
 # no fused multiply-add: Rust never contracts a*b+c on its own, keep it that way.
 
-# Reading options and suite files and writing plots takes no time that anybody would notice: built for size. Nothing that measures is here.
+# The numerical routines and every dependency are built for speed, except the ones named here, which read options and suite files and write plots.
 [profile.release.package]
+dsd-signal = { opt-level = 3 }
+"*" = { opt-level = 3 }
 clap_builder = { opt-level = "s" }
 clap_lex = { opt-level = "s" }
 toml = { opt-level = "s" }
