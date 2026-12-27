@@ -30,6 +30,7 @@ use crate::analyse::a_weight_db;
 use crate::control::Control;
 use crate::device::{failed_soon, run_template, Work};
 use crate::error::{Error, Result};
+use crate::levels::{db_of, db_value, SILENT};
 use crate::outformat::AudioFormat;
 use crate::pcm::PcmStream;
 use crate::resampler::{convert_channels, convert_signal, db, gcd, with, Convert};
@@ -509,7 +510,7 @@ fn level(amplitude: f64, floor: f64) -> Value {
 /// Noise referred to the input: its mean square divided by the square of the gain, floors too.
 fn noise_json(n: &Noise, gain: f64, extra: Value) -> Value {
     // a full-scale sine has the mean square 1/2
-    let lv = |ms: f64| 10.0 * (2.0 * ms.max(1e-40) / (gain * gain)).log10();
+    let lv = |ms: f64| 10.0 * (2.0 * ms / (gain * gain)).log10();
     let thirds: Vec<Value> = n
         .thirds
         .iter()
@@ -518,20 +519,20 @@ fn noise_json(n: &Noise, gain: f64, extra: Value) -> Value {
             let d = lv(ms / width);
             json!({
                 "centre_hz": fc, "from_hz": a, "to_hz": z,
-                "density_dbfs_per_hz": d,
-                "at_floor": d < lv(n.floor_bin) + NOISE_MARGIN_DB,
+                "density_dbfs_per_hz": db_value(d),
+                "at_floor": d <= lv(n.floor_bin) + NOISE_MARGIN_DB,
             })
         })
         .collect();
     with(
         json!({
-            "level_dbfs": lv(n.ms),
-            "a_weighted_dbfs": lv(n.ms_a),
-            "floor_db": lv(n.floor_ms),
-            "a_weighted_floor_db": lv(n.floor_ms_a),
-            "at_floor": lv(n.ms) < lv(n.floor_ms) + NOISE_MARGIN_DB,
-            "a_weighted_at_floor": lv(n.ms_a) < lv(n.floor_ms_a) + NOISE_MARGIN_DB,
-            "density_floor_db": lv(n.floor_bin),
+            "level_dbfs": db_value(lv(n.ms)),
+            "a_weighted_dbfs": db_value(lv(n.ms_a)),
+            "floor_db": db_value(lv(n.floor_ms)),
+            "a_weighted_floor_db": db_value(lv(n.floor_ms_a)),
+            "at_floor": lv(n.ms) <= lv(n.floor_ms) + NOISE_MARGIN_DB,
+            "a_weighted_at_floor": lv(n.ms_a) <= lv(n.floor_ms_a) + NOISE_MARGIN_DB,
+            "density_floor_db": db_value(lv(n.floor_bin)),
             "third_octaves": thirds,
         }),
         extra,
@@ -889,7 +890,7 @@ fn measure_both(
     let rows: Vec<Value> = compared()
         .iter()
         .filter_map(|(label, key, better)| {
-            let of = |v: &Value| v.pointer(key).and_then(Value::as_f64);
+            let of = |v: &Value| v.pointer(key).and_then(db_of);
             stereo::row(label, key, better, of(&left), of(&right))
         })
         .collect();
@@ -1062,7 +1063,7 @@ pub fn table(r: &Value) -> String {
         out.push_str(format!("  {name:<14}{text}").trim_end());
         out.push('\n');
     };
-    let num = |v: &Value, digits: usize| match v.as_f64() {
+    let num = |v: &Value, digits: usize| match db_of(v) {
         Some(x) => {
             let text = format!("{x:.digits$}");
             match text.strip_prefix('-') {
@@ -1077,7 +1078,10 @@ pub fn table(r: &Value) -> String {
         if v[key].is_null() {
             return "no output".to_string();
         }
-        let below = if v["at_floor"] == true { "<" } else { "" };
+        let below = match v["at_floor"] == true && v[key] != SILENT {
+            true => "<",
+            false => "",
+        };
         format!("{below}{}", num(&v[key], 1))
     };
     let ordinal = |m: u64| match m {
@@ -1278,7 +1282,7 @@ mod tests {
         });
         let (r, fault) = measure_channels(&noisy, RATE, None, 2, &NoControl).unwrap();
         assert_eq!(fault, None);
-        let noise = |v: &Value| v["noise"]["silent_input"]["level_dbfs"].as_f64().unwrap();
+        let noise = |v: &Value| db_of(&v["noise"]["silent_input"]["level_dbfs"]).unwrap();
         // the left one is silent while the right one plays 1 kHz at -1 dBFS
         assert!(noise(&r) < -150.0, "{}", noise(&r));
         // uniform noise 2.45e-4 wide: -80 dBFS, and of that the part up to 20 kHz

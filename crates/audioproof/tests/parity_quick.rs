@@ -5,6 +5,7 @@
 mod common;
 use audioproof::control::NoControl;
 use audioproof::device::{Device, ReferenceDevice};
+use audioproof::levels::db_of;
 use audioproof::measure::measure_device;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -164,7 +165,7 @@ fn outside(class: &str, got: &Value, recorded: &Value, fresh: Option<&Value>) ->
             continue;
         };
         let w = w.as_array().unwrap();
-        match (g.as_f64(), range(w)) {
+        match (db_of(g), range(w)) {
             (Some(x), Some((lo, hi))) => {
                 let eight = recorded[k].as_array().and_then(|r| range(r));
                 let width = eight.map_or(0.0, |(a, b)| b - a).max(hi - lo);
@@ -267,6 +268,17 @@ fn a_figure_that_moved_is_named() {
     assert_eq!(names(Some(moved)), ["/fixed", "/noise_db", "/word"]);
     let other = json!({"/noise_db": [-120.1], "/fixed": [5.0], "/new": [1.0]});
     assert_eq!(names(Some(other)), ["/new", "/word"]);
+}
+
+/// Exact silence agrees with a Python figure that is only rounding noise, and with no other.
+#[test]
+fn silence_agrees_only_with_no_signal() {
+    let got = json!({"null_db": "-inf"});
+    let bad = |python: Value| outside("A", &got, &json!({ "/null_db": python }), None);
+    assert!(bad(json!([-368.7, -368.8])).is_empty());
+    assert_eq!(bad(json!([-368.7, -289.0])).len(), 1);
+    assert_eq!(bad(json!([-140.0, -140.1])).len(), 1);
+    assert_eq!(bad(json!([null])).len(), 1);
 }
 
 #[test]

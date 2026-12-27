@@ -11,6 +11,7 @@ use crate::device::{Device, DeviceClass};
 use crate::error::{Error, Result};
 use crate::floor::{chain_range, limit_for, reference_floor_at, MARGIN_DB};
 use crate::gate;
+use crate::levels::{db_of, db_value};
 use crate::measure::{measure_once, profile_tests, DesignFloors, STEPS};
 use crate::memory::keep_fewest;
 use crate::signals as sg;
@@ -218,12 +219,12 @@ pub(crate) fn figures(
 }
 
 fn get(m: &Value, path: &[&str]) -> Option<f64> {
-    let v = path.iter().try_fold(m, |v, k| v.get(k))?.as_f64()?;
-    v.is_finite().then_some(v)
+    db_of(path.iter().try_fold(m, |v, k| v.get(k))?).filter(|v| *v < f64::INFINITY)
 }
 
 /// The middle and the half width of the interval over `values`: the median, and the distance from it to the farthest value.
-/// Both have two decimals and the width is rounded up, so the printed interval holds every value.
+/// Both have two decimals and the width is rounded up, so the printed interval holds every value. Where only some values are minus
+/// infinity (exact silence) the width is infinite.
 pub fn interval(values: &[f64]) -> Option<(f64, f64)> {
     let mut v = values.to_vec();
     v.sort_by(f64::total_cmp);
@@ -416,7 +417,7 @@ pub fn measure_repeated(
         };
         figures.insert(
             fig.path.join("."),
-            json!({"mid_db": mid, "half_db": half, "values": v, "floor_db": floor, "at_floor": at}),
+            json!({"mid_db": db_value(mid), "half_db": half, "values": v.iter().copied().map(db_value).collect::<Vec<_>>(), "floor_db": floor, "at_floor": at}),
         );
     }
     // an interval that was asked for and is not there is no success
@@ -450,11 +451,20 @@ fn wholly_at_floor(better: Better, f: &Value) -> bool {
 }
 
 fn cell(v: &Value) -> Option<(f64, f64)> {
-    Some((v["mid_db"].as_f64()?, v["half_db"].as_f64()?))
+    Some((db_of(&v["mid_db"])?, v["half_db"].as_f64()?))
+}
+
+/// Exact silence in some of the runs only: there is a middle, and no width that is a number.
+fn partly_silent(v: &Value) -> bool {
+    !v["mid_db"].is_null() && v["half_db"].is_null()
 }
 
 fn print_cell(v: &Value) -> String {
-    cell(v).map_or("-".into(), |(m, h)| format!("{m:.2} +- {h:.2}"))
+    match cell(v) {
+        Some((m, h)) => format!("{m:.2} +- {h:.2}"),
+        None if partly_silent(v) => "partly silent".into(),
+        None => "-".into(),
+    }
 }
 
 /// The table of one result (its `metrics`), or None when it was not measured over several realisations.
@@ -515,7 +525,7 @@ pub fn compare(old: &Value, new: &Value) -> Vec<Value> {
         let mut at_least = false;
         let verdict = match (cell(a), cell(b)) {
             (Some((ma, ha)), Some((mb, hb))) => {
-                let d = mb - ma;
+                let d = if ma == mb { 0.0 } else { mb - ma };
                 (change, half) = (json!(d), json!(ha + hb));
                 // intervals that touch overlap; the small number is for the last bits of the sums
                 let apart = d.abs() > ha + hb + 1e-9;
@@ -545,6 +555,9 @@ pub fn compare(old: &Value, new: &Value) -> Vec<Value> {
                         }
                     }
                 }
+            }
+            _ if !a.is_null() && !b.is_null() && (partly_silent(a) || partly_silent(b)) => {
+                "too uneven"
             }
             _ => "not in both",
         };
@@ -879,12 +892,39 @@ mod tests {
             json!(["noise (realisation 1)", "repeatability"])
         );
         assert!(!check_comparable(&error, &error).is_empty());
-        // silence is a figure, far away from the others: the interval becomes so wide that it says nothing
+        // silence is a figure, endlessly far away from the others: the interval says nothing
         let mute = measure(false);
         assert_eq!(mute["errors"], json!([]));
         let rows = compare(&mute["metrics"], &mute["metrics"]);
         println!("{}", format_comparison(&rows, "mute", "mute"));
         assert_ne!(verdict(&rows), Some(true));
+    }
+
+    /// A decoder that rounds to 24 bits gives exact silence for dithered silence: in every run that is a figure.
+    #[test]
+    fn exact_silence_has_an_interval() {
+        let inf = f64::NEG_INFINITY;
+        assert_eq!(interval(&[inf; 8]), Some((inf, 0.0)));
+        assert_eq!(
+            interval(&[inf, -140.0, -140.0]),
+            Some((-140.0, f64::INFINITY))
+        );
+        let of = |mid: Value, half: Value| {
+            json!({"repeatability": {"figures": {"noise.unweighted_dbfs":
+                {"mid_db": mid, "half_db": half, "floor_db": -170.0, "at_floor": false}}}})
+        };
+        let silent = of(json!("-inf"), json!(0.0));
+        let noisy = of(json!(-140.0), json!(0.1));
+        let partly = of(json!(-140.0), Value::Null);
+        let verdict = |a: &Value, b: &Value| {
+            let rows = compare(a, b);
+            println!("{}", format_comparison(&rows, "old", "new"));
+            rows[0]["verdict"].clone()
+        };
+        assert_eq!(verdict(&silent, &silent), "not told apart");
+        assert_eq!(verdict(&silent, &noisy), "worse");
+        assert_eq!(verdict(&noisy, &silent), "better");
+        assert_eq!(verdict(&noisy, &partly), "too uneven");
     }
 
     #[test]
