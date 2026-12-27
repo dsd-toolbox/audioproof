@@ -7,6 +7,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 ### Added
 
 - A table of [AES17 against audioproof](docs/aes17.md): every measurement of AES17-2020 with its clause, and what audioproof does the same, differently or not at all.
+- Library: the module `aes17`, with filters and test signals that AES17-2020 asks for: low-pass, notch, CCIR-RMS weighting and a dithered 997 Hz sine. No figure uses them yet, and no figure changes.
 - `compare-devices FILE.toml`: every converter of a suite file is measured with the same signals, and one table (Markdown, CSV and JSON) has them all, sorted, with the level, speed and memory of each and the floor of the method beside them ([many converters in one table](docs/options.md#many-converters-in-one-table)).
 - Suite file: `in_rate` and `input_format` for a class B converter that reads only some PCM files, such as 16 bits at 44.1 kHz. `gate` and `compare` refuse results with different input formats.
 - Suite file: `container` starts a converter in a container without network, with `podman` or `docker` ([how](docs/options.md#a-converter-in-a-container)).
