@@ -11,7 +11,7 @@ use crate::device::{failed_soon, Device, DeviceClass, DsdOut};
 use crate::dsd::{write_file, DsdFile, Kind};
 use crate::encodefile::encode_to_file;
 use crate::error::{Error, Result};
-use crate::levels::{db_to_amp, ref_dbfs};
+use crate::levels::{amp_to_db, db_to_amp, db_value, ref_dbfs};
 use crate::measure::Chain;
 use crate::modulator::interpolate;
 use crate::rng::Pcg64;
@@ -373,10 +373,10 @@ fn analyse(out: &DsdOut, latency: f64, level_in: f64, ctl: &dyn Control) -> Resu
     } else {
         None
     };
-    let dbfs = |rms: f64| 20.0 * rms.max(1e-300).log10() + SINE_REF_DB;
+    let dbfs = |rms: f64| db_value(amp_to_db(rms) + SINE_REF_DB);
     Ok(json!({
-        "level_change_db": change,
-        "noise_dbfs": noise,
+        "level_change_db": db_value(change),
+        "noise_dbfs": db_value(noise),
         "offset": offset,
         "longest_run": run,
         "longest_run_ms": ms(run),

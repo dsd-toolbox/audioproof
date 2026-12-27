@@ -4,6 +4,7 @@
 //! gate, unless the test cannot give it for this device or the caller accepts it by name.
 
 use crate::error::{Error, Result};
+use crate::levels::{db_of, db_value};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -90,8 +91,7 @@ fn get_f64(m: &Value, path: &[&str]) -> Option<f64> {
     for &k in path {
         cur = cur.get(k)?;
     }
-    let v = cur.as_f64()?;
-    v.is_finite().then_some(v)
+    db_of(cur).filter(|v| *v < f64::INFINITY)
 }
 
 /// Why two results cannot be compared: a condition that differs or is not recorded, or a test that failed.
@@ -211,6 +211,7 @@ pub fn compare(old: &Value, new: &Value, scale: f64, accept: &[String]) -> Resul
                 (Some(_), None) => absent("missing"),
                 (Some(x), Some(y)) => {
                     let gain = match better {
+                        _ if x == y => 0.0, // also when both are silent
                         "higher" => y - x,
                         "lower" => x - y,
                         "abs" => x.abs() - y.abs(),
@@ -223,14 +224,14 @@ pub fn compare(old: &Value, new: &Value, scale: f64, accept: &[String]) -> Resul
                     } else {
                         "same"
                     };
-                    (Some(y - x), v)
+                    (Some(if x == y { 0.0 } else { y - x }), v)
                 }
             };
             json!({
                 "label": label,
                 "key": key(path),
-                "old": a,
-                "new": b,
+                "old": a.map(db_value),
+                "new": b.map(db_value),
                 "change": change,
                 "repeatability": tol,
                 "verdict": verdict,
@@ -249,7 +250,7 @@ pub fn passed(rows: &[Value]) -> bool {
 }
 
 pub fn format_table(rows: &[Value], old_name: &str, new_name: &str) -> String {
-    let fmt = |v: &Value| v.as_f64().map_or("-".to_string(), |x| format!("{x:.3}"));
+    let fmt = |v: &Value| db_of(v).map_or("-".to_string(), |x| format!("{x:.3}"));
     let mut lines = vec![format!(
         "{:<38}  {:>10}  {:>10}  {:>10}  {:>8}  verdict",
         "Figure", old_name, new_name, "change", "tol"
@@ -276,4 +277,26 @@ pub fn format_table(rows: &[Value], old_name: &str, new_name: &str) -> String {
         "FAIL: a figure is worse beyond repeatability, or was not measured on both sides".into()
     });
     lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A converter with exact silence at its output can be compared, with itself and with a noisy one.
+    #[test]
+    fn exact_silence_is_compared() {
+        let result = |noise: Value| json!({"metrics": {"noise": {"unweighted_dbfs": noise}}});
+        let (silent, noisy) = (result(json!("-inf")), result(json!(-140.0)));
+        let verdict = |old: &Value, new: &Value| {
+            let rows = compare(old, new, 1.0, &[]).unwrap();
+            let text = format_table(&rows, "old", "new");
+            let row = rows.iter().find(|r| r["key"] == "noise.unweighted_dbfs");
+            assert!(text.contains("-inf"), "{text}");
+            row.unwrap()["verdict"].clone()
+        };
+        assert_eq!(verdict(&silent, &silent), "same");
+        assert_eq!(verdict(&silent, &noisy), "worse");
+        assert_eq!(verdict(&noisy, &silent), "better");
+    }
 }

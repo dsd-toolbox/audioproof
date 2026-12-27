@@ -7,7 +7,7 @@ use audioproof::device::{
 };
 use audioproof::error::{Error, Result};
 use audioproof::gate;
-use audioproof::levels::{db_to_amp, peak_dbfs, ref_dbfs};
+use audioproof::levels::{db_of, db_to_amp, peak_dbfs, ref_dbfs};
 use audioproof::measure::{finish_result, measure_device, measure_device_jobs};
 use audioproof::modcheck;
 use audioproof::nulltest::{self, ArrayTrack, NullLimits, NullOptions};
@@ -426,7 +426,7 @@ fn class_c_rate_null_runs() {
         res["not_run"]
     );
     assert_eq!(res["metrics"]["device_class"], json!("C"));
-    let ndb = res["metrics"]["rate_null"]["null_db"].as_f64().unwrap();
+    let ndb = db_of(&res["metrics"]["rate_null"]["null_db"]).unwrap();
     assert!(ndb < -100.0, "rate_null null_db {ndb}");
 }
 
@@ -637,7 +637,7 @@ fn the_rate_null_shows_a_converter_that_bends_the_signal() {
             "{}",
             r["not_run"]
         );
-        r["metrics"]["rate_null"]["null_db"].as_f64().unwrap()
+        db_of(&r["metrics"]["rate_null"]["null_db"]).unwrap()
     };
     let (good, bent, less) = (null(0.0), null(0.01), null(0.001));
     let (calc, calc_less) = (null_of_a_bend(0.01), null_of_a_bend(0.001));
@@ -1185,7 +1185,7 @@ impl Device for Turned {
     }
 }
 
-/// Every number below `v`, with its place.
+/// Every number below `v`, with its place; the level of exact silence is one too.
 fn numbers(v: &Value, at: &str, out: &mut Vec<(String, f64)>) {
     match v {
         Value::Object(o) => o
@@ -1195,7 +1195,7 @@ fn numbers(v: &Value, at: &str, out: &mut Vec<(String, f64)>) {
             .iter()
             .enumerate()
             .for_each(|(i, v)| numbers(v, &format!("{at}/{i}"), out)),
-        _ => out.extend(v.as_f64().map(|x| (at.to_string(), x))),
+        _ => out.extend(db_of(v).map(|x| (at.to_string(), x))),
     }
 }
 

@@ -11,6 +11,7 @@ use crate::decoders::versions;
 use crate::device::{Device, DeviceClass, ReferenceDevice};
 use crate::error::{Error, Result};
 use crate::floor::MARGIN_DB;
+use crate::levels::{db_of, db_value};
 use crate::measure::{check_dsd_rates, Profile};
 use crate::repeat::Part;
 use crate::stereo;
@@ -161,12 +162,12 @@ fn writes(metrics: &Value) -> Value {
 fn figure(metrics: &Value, c: &Column) -> Option<(f64, Option<f64>)> {
     c.paths.iter().find_map(|path| {
         let interval = &metrics["repeatability"]["figures"][path.join(".")];
-        if let (Some(mid), Some(half)) = (interval["mid_db"].as_f64(), interval["half_db"].as_f64())
+        if let (Some(mid), Some(half)) = (db_of(&interval["mid_db"]), interval["half_db"].as_f64())
         {
             return Some((mid, Some(half)));
         }
-        let v = path.iter().try_fold(metrics, |v, k| v.get(k))?.as_f64()?;
-        v.is_finite().then_some((v, None))
+        let v = db_of(path.iter().try_fold(metrics, |v, k| v.get(k))?)?;
+        (v < f64::INFINITY).then_some((v, None))
     })
 }
 
@@ -224,7 +225,7 @@ fn measure(
         if found.is_none() && col.needed && problems.is_empty() {
             problems.push(format!("no figure for {}", col.title));
         }
-        figures.insert(col.key.into(), json!(found.map(|f| f.0)));
+        figures.insert(col.key.into(), json!(found.map(|f| db_value(f.0))));
         halves.insert(col.key.into(), json!(found.and_then(|f| f.1)));
     }
     let mut speed = Value::Null;
@@ -264,7 +265,7 @@ fn sort_value(row: &Value, key: &str) -> Option<f64> {
     match key {
         "speed" => row["speed"]["times_real_time"].as_f64(),
         "memory" => row["speed"]["peak_memory_mib"].as_f64(),
-        _ => row["figures"][key].as_f64(),
+        _ => db_of(&row["figures"][key]),
     }
 }
 
@@ -283,8 +284,8 @@ fn order(a: &Value, b: &Value, key: &str) -> Ordering {
 fn at_floor(row: &Value, floor: &Value) -> Vec<&'static str> {
     let near = |c: &&Column| {
         let pair = (
-            row["figures"][c.key].as_f64(),
-            floor["figures"][c.key].as_f64(),
+            db_of(&row["figures"][c.key]),
+            db_of(&floor["figures"][c.key]),
         );
         match pair {
             (Some(v), Some(f)) if c.higher => v >= f - MARGIN_DB,
@@ -431,7 +432,7 @@ pub fn markdown(r: &Value) -> String {
             number(row["level_db"].as_f64(), 2),
         ];
         for c in &FIGURES {
-            let mut cell = number(row["figures"][c.key].as_f64(), 1);
+            let mut cell = number(db_of(&row["figures"][c.key]), 1);
             if let Some(half) = row["half_db"][c.key].as_f64() {
                 cell += &format!(" +- {}", number(Some(half), 1));
             }
