@@ -145,7 +145,7 @@ All return `serde_json::Value` (or plain values) and take a `&dyn Control` where
   `dithered(x, bits, seed)` (3.12.1, 5.1.3) make samples of whole steps with triangular dither.
 * `gate`: release gate over two whole results (`results.json`, or the return value of `measure_device`). `gate::load_result(path) -> Result<Value>`,
   `check_same_conditions(&old, &new) -> Vec<String>` (empty means comparable), `compare(&old, &new, scale, &accept) -> Result<Vec<Value>>` (one row per figure in
-  `GATE_METRICS`; `accept` names figures that may be missing), `passed(&rows) -> bool`, `format_table(&rows, old_name, new_name)`. Nothing measured is never a pass.
+  `GATE_METRICS`; `accept` names figures that may be missing, or silent for noise), `passed(&rows) -> bool`, `format_table(&rows, old_name, new_name)`. Nothing measured is never a pass.
 * `stimuli`: the published hashes of the test signals. `stimuli::collect(class, jobs, ctl) -> Result<Table>` makes and hashes the files of a class,
   `parse(PUBLISHED)` reads the list, `judge(&want, &got, strict_dsd) -> (bool, Vec<String>)` compares.
 * `onebit`: the impulse response of a DSD decoder without the noise of a DSD stream. `Plan::new(dsd_rate, out_rate)`, `Plan::write(&plain_dsf, &turned_dsf, ctl) -> Result<Vec<i8>>` writes the two streams to decode, `response(&plan, &bits, &plain, &turned, delay_s) -> Result<Response>` gives the response on the grid of the DSD rate, with its error.
