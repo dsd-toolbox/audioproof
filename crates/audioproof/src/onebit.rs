@@ -135,16 +135,23 @@ impl Response {
     pub fn peak(&self) -> f64 {
         self.h.iter().fold(0.0, |m, v| m.max(v.abs()))
     }
-    /// Below this level of the peak nothing can be said: four times the error.
+    /// Below this level of the peak nothing can be said: four times the error. Minus infinity for zero error.
     pub fn floor_db(&self) -> f64 {
-        20.0 * ((4.0 * self.error).max(1e-300) / self.peak().max(1e-300)).log10()
+        let peak = self.peak();
+        if peak == 0.0 {
+            f64::INFINITY
+        } else {
+            20.0 * (4.0 * self.error / peak).log10()
+        }
     }
-    /// The same for the frequency response, against the gain at 0 Hz.
+    /// The same for the frequency response, against the gain at 0 Hz. Minus infinity for zero error.
     pub fn response_floor_db(&self) -> f64 {
-        let dc = self.h.iter().sum::<f64>().abs().max(1e-300);
-        20.0 * (4.0 * self.error * (self.h.len() as f64).sqrt() / dc)
-            .max(1e-300)
-            .log10()
+        let dc = self.h.iter().sum::<f64>().abs();
+        if dc == 0.0 {
+            f64::INFINITY
+        } else {
+            20.0 * (4.0 * self.error * (self.h.len() as f64).sqrt() / dc).log10()
+        }
     }
 }
 
@@ -238,4 +245,29 @@ pub fn response(
         start: from + a as isize,
         error,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zero_error_floor_is_minus_infinity() {
+        let r = Response {
+            h: vec![1.0],
+            fs: 2_822_400.0,
+            start: 0,
+            error: 0.0,
+        };
+        assert_eq!(r.floor_db(), f64::NEG_INFINITY);
+        assert_eq!(r.response_floor_db(), f64::NEG_INFINITY);
+        let zero = Response {
+            h: vec![0.0],
+            fs: 2_822_400.0,
+            start: 0,
+            error: 0.0,
+        };
+        assert_eq!(zero.floor_db(), f64::INFINITY);
+        assert_eq!(zero.response_floor_db(), f64::INFINITY);
+    }
 }

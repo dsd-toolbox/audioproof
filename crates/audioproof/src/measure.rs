@@ -1211,7 +1211,7 @@ impl Ctx<'_, '_> {
         let ok = floor <= -60.0;
         let figure = |v: Value| if ok { v } else { Value::Null };
         let mut im = json!({
-            "measurable": ok, "floor_used_db": floor, "output_rate": fs,
+            "measurable": ok, "floor_used_db": db_value(floor), "output_rate": fs,
             "method": "single bits turned round in a DSD stream, on the grid of the DSD rate",
             "ringing": ringing,
             "pre_ringing_samples": figure(json!(f(&m, "pre_ringing_samples") / per_sample)),
