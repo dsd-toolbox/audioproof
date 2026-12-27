@@ -2,11 +2,13 @@
 //! Pleasurize Music Foundation method, and the spectrum of the bitstream with ultrasonic band
 //! levels. The file is read and decoded in pieces; memory is bounded by the piece size, not the length.
 
+use crate::analyse::bh7;
 use crate::control::Control;
 use crate::decode::decode_stream;
 use crate::dsd::{sha256_path_with, DsdFile};
 use crate::error::{Error, Result};
 use crate::levels::ref_dbfs;
+use crate::modulator::DSD_BASE;
 use dsd_signal::fft::{rfft, rfftfreq};
 use dsd_signal::window::{get_window, Window};
 use serde_json::{json, Value};
@@ -21,6 +23,7 @@ pub const CHUNK_S: f64 = 20.0;
 pub const MAX_CHUNK: usize = 1 << 24;
 pub const MAX_WINDOW: usize = 1 << 25;
 pub const MARGIN_OUT: usize = 4096;
+/// Points of one spectrum segment at DSD64; see [`psd_segment`] for the other rates.
 pub const PSD_NPERSEG: usize = 1 << 16;
 pub const PSD_WINDOW_S: f64 = 5.0;
 pub const PSD_MAX_S: f64 = 30.0;
@@ -156,19 +159,40 @@ impl StreamStats {
     }
 }
 
+/// Points and window of one spectrum segment at `rate`.
+///
+/// The length grows with the rate, so a bin is 43 Hz wide at every rate. At DSD64 the window is Hann, as in the
+/// Python version: the shaped noise above 20 kHz is far above what the window leaks. At the higher rates it is the
+/// 7-term Blackman-Harris window: from DSD256 on the noise in 20 to 50 kHz can be near -150 dB, and the side lobes
+/// of a Hann window (2^16 points) put a loud tone in the audio band into it at about -125 dB.
+fn psd_segment(rate: u32) -> (usize, Vec<f64>) {
+    let mult = ((rate / DSD_BASE).max(1) as usize).ilog2();
+    let n = PSD_NPERSEG << mult;
+    let w = if mult == 0 {
+        get_window(Window::Hann, n, true)
+            .iter()
+            .map(|&w| w as f32 as f64)
+            .collect()
+    } else {
+        bh7(n)
+    };
+    (n, w)
+}
+
 /// Mean power spectral density of the bitstream, per channel, from evenly spaced windows, one
-/// 2^16-point segment at a time. Returns `(freqs, psd[channel][bin])`.
+/// segment ([`psd_segment`]) at a time. Returns `(freqs, psd[channel][bin])`.
 pub fn spectrum(
     f: &DsdFile,
     ctl: &dyn Control,
     progress: (f64, f64),
 ) -> Result<(Vec<f64>, Vec<Vec<f64>>)> {
+    let (nseg, win) = psd_segment(f.rate);
     let nwin = ((PSD_MAX_S / PSD_WINDOW_S) as usize).max(1);
     let mut wlen = f
         .samples
         .min((PSD_WINDOW_S * f.rate as f64) as usize)
         .min(MAX_WINDOW);
-    wlen = wlen.max(f.samples.min(PSD_NPERSEG));
+    wlen = wlen.max(f.samples.min(nseg));
     let span = f.samples.saturating_sub(wlen) as f64;
     let mut starts: Vec<usize>;
     // numpy.linspace(0, span, nwin): start + i * step, last = span exactly
@@ -181,29 +205,25 @@ pub fn spectrum(
         .map(|i| if i == nwin - 1 { span } else { i as f64 * step }.floor() as usize / 8 * 8)
         .collect();
     starts.dedup();
-    let win32: Vec<f64> = get_window(Window::Hann, PSD_NPERSEG, true)
-        .iter()
-        .map(|&w| w as f32 as f64)
-        .collect();
-    let scale = 1.0 / (f.rate as f64 * win32.iter().map(|w| w * w).sum::<f64>());
-    let nbin = PSD_NPERSEG / 2 + 1;
+    let scale = 1.0 / (f.rate as f64 * win.iter().map(|w| w * w).sum::<f64>());
+    let nbin = nseg / 2 + 1;
     let mut acc = vec![vec![0.0f64; nbin]; f.channels];
     for (si, &s) in starts.iter().enumerate() {
-        let k = (wlen / PSD_NPERSEG).max(1);
+        let k = (wlen / nseg).max(1);
         for (c, acc_c) in acc.iter_mut().enumerate() {
             let mut p = vec![0.0f64; nbin];
             for seg in 0..k {
                 if ctl.cancelled() {
                     return Err(Error::Cancelled);
                 }
-                let bits = f.bits(c, s + seg * PSD_NPERSEG, s + (seg + 1) * PSD_NPERSEG)?;
+                let bits = f.bits(c, s + seg * nseg, s + (seg + 1) * nseg)?;
                 // a file shorter than one segment is padded with zeros (bits() already reads 0 outside the file)
                 let x: Vec<f64> = bits
                     .iter()
-                    .zip(&win32)
+                    .zip(&win)
                     .map(|(&b, &w)| b as f32 as f64 * w)
                     .collect();
-                for (pv, z) in p.iter_mut().zip(rfft(&x, PSD_NPERSEG)) {
+                for (pv, z) in p.iter_mut().zip(rfft(&x, nseg)) {
                     *pv += z.re * z.re + z.im * z.im;
                 }
             }
@@ -218,7 +238,7 @@ pub fn spectrum(
             "Spectrum",
         );
     }
-    let freqs = rfftfreq(PSD_NPERSEG, 1.0 / f.rate as f64);
+    let freqs = rfftfreq(nseg, 1.0 / f.rate as f64);
     for ch in acc.iter_mut() {
         for (i, v) in ch.iter_mut().enumerate() {
             if i >= 1 && i < nbin - 1 {

@@ -1,6 +1,10 @@
 //! `analyse_file` on a small DSD64 file against what the Python 0.1.4 reports for the same file.
 use audioproof::control::NoControl;
+use audioproof::dsd::{write_file, Kind};
 use audioproof::fileanalysis::analyse_file;
+use audioproof::modulator::encode;
+use dsd_signal::fft::rfft;
+use dsd_signal::window::{get_window, Window};
 use serde_json::Value;
 use std::path::Path;
 
@@ -91,4 +95,58 @@ fn matches_python() {
         worst <= 0.01 + 1e-9,
         "spectrum differs by {worst} dB above -120 dB"
     );
+}
+
+/// 20 to 50 kHz of `bits`, in dB re a 0 dB SACD sine, from one FFT over the whole record. The Kaiser window's
+/// side lobes are more than 200 dB down, so nothing of a tone in the audio band is in it.
+fn band_of_one_fft(bits: &[i8], rate: u32) -> f64 {
+    let n = bits.len();
+    let w = get_window(Window::Kaiser(30.0), n, true);
+    let x: Vec<f64> = bits.iter().zip(&w).map(|(&b, w)| b as f64 * w).collect();
+    let bin = |hz: f64| (hz * n as f64 / rate as f64).ceil() as usize;
+    let p: f64 = rfft(&x, n)[bin(20000.0)..bin(50000.0)]
+        .iter()
+        .map(|c| c.re * c.re + c.im * c.im)
+        .sum();
+    // mean square of the band in the +-1 stream, over that of a sine of amplitude 0.5
+    let ms = 2.0 * p / (n as f64 * w.iter().map(|w| w * w).sum::<f64>());
+    10.0 * (ms / 0.125).log10()
+}
+
+/// GitHub issue 35: a tone must not leak into the noise of 20 to 50 kHz, which is very low from DSD256 on.
+#[test]
+fn a_tone_does_not_leak_into_the_ultrasonic_noise() {
+    let fs = 352_800u32;
+    for mult in [2u32, 4, 8] {
+        let rate = 2_822_400 * mult;
+        let n = 1usize << (20 + mult.ilog2() + 1);
+        let skip = 1usize << 20; // the start of the tone is wide-band by itself
+        for amp in [0.0, 0.25] {
+            let len = (n + skip).div_ceil((rate / fs) as usize);
+            let x: Vec<f64> = (0..len)
+                .map(|k| amp * (2.0 * std::f64::consts::PI * 997.0 * k as f64 / fs as f64).sin())
+                .collect();
+            let (mut bits, _) = encode(&x, fs, rate, None, 1.0).unwrap();
+            bits.drain(..skip);
+            bits.truncate(n);
+            let path = std::env::temp_dir().join(format!(
+                "audioproof-leak-{}-{mult}-{amp}.dsf",
+                std::process::id()
+            ));
+            write_file(&path, Kind::Dsf, std::slice::from_ref(&bits), rate).unwrap();
+            let got = analyse_file(&path, &NoControl, true, None);
+            let _ = std::fs::remove_file(&path);
+            let got = num(&got.unwrap()["bands"][1]["db"][0]);
+            let want = band_of_one_fft(&bits, rate);
+            println!(
+                "DSD{} amplitude {amp}: {got:.2} dB, one FFT {want:.2} dB",
+                64 * mult
+            );
+            assert!(
+                (got - want).abs() <= 0.2,
+                "DSD{} amplitude {amp}: {got} against {want}",
+                64 * mult
+            );
+        }
+    }
 }

@@ -31,6 +31,10 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - **A fault between the channels ends with status 1**: swapped or mixed channels, more than 0.01 dB or 0.02 microseconds between them, one inverted, or one that ends earlier. Before, only the crosstalk figures showed some of these, with status 0.
 - A converter that takes stereo only gets one sentence that names `--channels 2`, and no longer a failure for every test. No `results.json` is written then, and `run` removes the one of an earlier run.
 
+### Fixed
+
+- `file`: at DSD256 and above, a loud tone in the audio band leaked into the noise of 20 to 50 kHz, which then read up to 25 dB too high. The spectrum of files above DSD64 now has a better window and lines 43 Hz apart, as DSD64 has. Files at DSD64 read as before.
+
 ## 0.4.0 - 2026-12-25
 
 **Stored results have to be measured again.** The analysis version is 5. `gate` and `compare` refuse a result of an older version, with status 1: "analysis version differs". If your CI compares with a stored result:
