@@ -21,6 +21,8 @@ Classes: A is DSD to PCM, B is PCM to DSD, C is DSD to DSD, D is a rate converte
 | Test tone | 6 | 997 Hz wherever a single mid-band tone is asked for | A, B, C: 999.95 Hz, a whole number of periods in the record; D: near 1 kHz; E: 1000 Hz | Different: our tones fall on spectrum lines |
 | Maximum input level | 6.2.1 | measured, where THD+N reaches -40 dB or the output is 0.3 dB short; the other levels are set from it | not measured. A, B, C refer to 0 dB SACD, D to -6 dBFS, E to -20 dBFS | Different: DSD has no usable full scale. D stays below full scale so that no filter clips; E goes up to -1 dBFS in its level and harmonics tests |
 
+The library already has the low-pass, the notch, the CCIR-RMS weighting and the dithered 997 Hz sine of this table as [tested tools](known-answers.md#tools-for-aes17-measurements). No figure uses them yet, so the results above stand.
+
 ## Linear characteristics
 
 | Measurement | Clause | AES17-2020 | audioproof | Result |

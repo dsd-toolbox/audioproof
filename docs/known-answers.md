@@ -53,6 +53,17 @@ Other test files have the known answers for these:
 | Rate converters at full scale: an output that goes above it, clips, wraps round or keeps headroom; a true peak of +2.98 dBFS (within 0.02 dB); THD+N of a clipped sine, which is a formula (within 0.02 dB) | the same |
 | PCM stages (class E) | [`pcm_stage.rs`](../crates/audioproof/tests/pcm_stage.rs) |
 
+## Tools for AES17 measurements
+
+No figure uses these filters and signals yet ([AES17 and audioproof](aes17.md)). The tests are in [`aes17.rs`](../crates/audioproof/tests/aes17.rs).
+
+| Tool | Signal with a known answer | Allowed error |
+|---|---|---|
+| Low-pass, 20 kHz | sines from 20 Hz to half the rate, 44.1 to 384 kHz | 0.1 dB up to 20 kHz; 60 dB down or more from 24 kHz |
+| Notch | sines at the tone, at the two frequencies 3 dB down, and far from it | tone 140 dB down or more; 0.01 dB |
+| CCIR-RMS weighting | sines at the 21 frequencies of the table in ITU-R BS.468-4 | the tolerance of that table, and 0.06 dB, as the table is rounded to 0.1 dB |
+| Dithered sine and silence | power, mean and largest sample of the triangular dither with rounding, a quarter of a squared step | 0.05 dB |
+
 ## What the allowed error covers
 
 It is the error of the calculation from samples to figure, for these signals. It is not the uncertainty of a measured converter. That has more parts:

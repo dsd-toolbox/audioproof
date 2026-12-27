@@ -5,6 +5,7 @@
 //! checked against vectors recorded from the Python original (the scripts are in the history, at commit `9bf11baa8789`); each module states its tolerance.
 #![forbid(unsafe_code)]
 
+pub mod aes17;
 pub mod aiff;
 pub mod analyse;
 pub mod compare_devices;
