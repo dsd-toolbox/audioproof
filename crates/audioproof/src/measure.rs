@@ -2805,9 +2805,7 @@ pub(crate) fn measure_once(
         "output_rate": out_rate});
     let fail = m.get("stress").map(|s| s["fail"].clone());
     let mut res = json!({"run": run, "metrics": m, "plots": plots, "not_run": not_run, "not_applicable": not_for, "errors": errors, "notes": notes, "timing_s": timing, "reference_chain_ntf": ntf});
-    let at_once = gate
-        .held_back()
-        .or((workers < asked).then_some(workers));
+    let at_once = gate.held_back().or((workers < asked).then_some(workers));
     if let Some(n) = at_once {
         res["jobs"] = json!({"asked": asked, "at_once": n});
     }
