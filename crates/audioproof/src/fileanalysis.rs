@@ -2,7 +2,6 @@
 //! Pleasurize Music Foundation method, and the spectrum of the bitstream with ultrasonic band
 //! levels. The file is read and decoded in pieces; memory is bounded by the piece size, not the length.
 
-use crate::analyse::bh7;
 use crate::control::Control;
 use crate::decode::decode_stream;
 use crate::dsd::{sha256_path_with, DsdFile};
@@ -25,6 +24,8 @@ pub const MAX_WINDOW: usize = 1 << 25;
 pub const MARGIN_OUT: usize = 4096;
 /// Points of one spectrum segment at DSD64; see [`psd_segment`] for the other rates.
 pub const PSD_NPERSEG: usize = 1 << 16;
+/// Kaiser window of the spectrum above DSD64: side lobes more than 200 dB down.
+const PSD_KAISER_BETA: f64 = 30.0;
 pub const PSD_WINDOW_S: f64 = 5.0;
 pub const PSD_MAX_S: f64 = 30.0;
 /// Power of a 0 dB SACD sine (amplitude 0.5) in the +-1 bitstream.
@@ -162,8 +163,8 @@ impl StreamStats {
 /// Points and window of one spectrum segment at `rate`.
 ///
 /// The length grows with the rate, so a bin is 43 Hz wide at every rate. At DSD64 the window is Hann, as in the
-/// Python version: the shaped noise above 20 kHz is far above what the window leaks. At the higher rates it is the
-/// 7-term Blackman-Harris window: from DSD256 on the noise in 20 to 50 kHz can be near -150 dB, and the side lobes
+/// Python version: the shaped noise above 20 kHz is far above what the window leaks. At the higher rates it is a
+/// Kaiser window: the noise in 20 to 50 kHz can be near -150 dB at DSD256 and -180 dB at DSD512, and the side lobes
 /// of a Hann window (2^16 points) put a loud tone in the audio band into it at about -125 dB.
 fn psd_segment(rate: u32) -> (usize, Vec<f64>) {
     let mult = ((rate / DSD_BASE).max(1) as usize).ilog2();
@@ -174,7 +175,7 @@ fn psd_segment(rate: u32) -> (usize, Vec<f64>) {
             .map(|&w| w as f32 as f64)
             .collect()
     } else {
-        bh7(n)
+        get_window(Window::Kaiser(PSD_KAISER_BETA), n, true)
     };
     (n, w)
 }

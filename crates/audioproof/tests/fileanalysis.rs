@@ -120,7 +120,7 @@ fn band_by_fft(bits: &[i8], rate: u32, window: Window, n: usize) -> f64 {
 /// DSD256 on. The reference is the bitstream under a Kaiser window whose side lobes are more than 200 dB down.
 fn compare_noise_of_20_to_50_khz(mult: u32, amp: f64) {
     let (fs, rate) = (352_800u32, 2_822_400 * mult);
-    let n = (1usize << 21) * mult as usize; // 0.74 s
+    let n = (5usize << 21) * mult as usize; // 3.7 s, so that chance stays well below 0.2 dB
     let skip = 1usize << 20; // the start of the tone is wide-band by itself
     let len = (n + skip).div_ceil((rate / fs) as usize);
     let x: Vec<f64> = (0..len)
