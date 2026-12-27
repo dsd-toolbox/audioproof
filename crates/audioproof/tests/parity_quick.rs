@@ -270,6 +270,17 @@ fn a_figure_that_moved_is_named() {
     assert_eq!(names(Some(other)), ["/new", "/word"]);
 }
 
+/// Exact silence agrees with a Python figure that is only rounding noise, and with no other.
+#[test]
+fn silence_agrees_only_with_no_signal() {
+    let got = json!({"null_db": "-inf"});
+    let bad = |python: Value| outside("A", &got, &json!({ "/null_db": python }), None);
+    assert!(bad(json!([-368.7, -368.8])).is_empty());
+    assert_eq!(bad(json!([-368.7, -289.0])).len(), 1);
+    assert_eq!(bad(json!([-140.0, -140.1])).len(), 1);
+    assert_eq!(bad(json!([null])).len(), 1);
+}
+
 #[test]
 fn class_a() {
     compare("A", &ReferenceDevice::new_class_a(2822400, 44100));

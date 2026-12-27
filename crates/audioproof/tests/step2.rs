@@ -1185,7 +1185,7 @@ impl Device for Turned {
     }
 }
 
-/// Every number below `v`, with its place.
+/// Every number below `v`, with its place; the level of exact silence is one too.
 fn numbers(v: &Value, at: &str, out: &mut Vec<(String, f64)>) {
     match v {
         Value::Object(o) => o
@@ -1195,7 +1195,7 @@ fn numbers(v: &Value, at: &str, out: &mut Vec<(String, f64)>) {
             .iter()
             .enumerate()
             .for_each(|(i, v)| numbers(v, &format!("{at}/{i}"), out)),
-        _ => out.extend(v.as_f64().map(|x| (at.to_string(), x))),
+        _ => out.extend(db_of(v).map(|x| (at.to_string(), x))),
     }
 }
 
