@@ -499,10 +499,11 @@ fn dbfs(a: f64) -> Value {
 
 /// Level of a line with the floor under it. `uncertainty_db` is how far the floor can move the level.
 fn level(amplitude: f64, floor: f64) -> Value {
+    let (a, f) = (db(amplitude), db(floor));
     json!({
         "level_dbfs": dbfs(amplitude),
-        "floor_db": db(floor),
-        "at_floor": db(amplitude) < db(floor) + LINE_MARGIN_DB,
+        "floor_db": db_value(f),
+        "at_floor": a == f64::NEG_INFINITY || a < f + LINE_MARGIN_DB,
         "uncertainty_db": 20.0 * (1.0 + floor / amplitude.max(floor)).log10(),
     })
 }
@@ -751,7 +752,7 @@ fn figures(p: &Plan, a: &Analysis, proof: f64, target: Option<&Target>) -> Resul
             "samples": a.delay,
             "ms": a.delay as f64 * 1000.0 / p.fs as f64,
             "impulse_peak": a.peak / IMPULSE,
-            "floor_db": db(a.peak_floor / a.peak.abs()),
+            "floor_db": db_value(db(a.peak_floor / a.peak.abs())),
         },
         "levels": rows.iter().map(|r| r.3.clone()).collect::<Vec<_>>(),
         "linearity": {
@@ -778,13 +779,13 @@ fn figures(p: &Plan, a: &Analysis, proof: f64, target: Option<&Target>) -> Resul
             "reference_hz": 1000,
             "highest_db": high,
             "lowest_db": low,
-            "floor_db": points.iter().map(|q| q.3).fold(f64::MIN, f64::max),
+            "floor_db": db_value(points.iter().map(|q| q.3).fold(f64::MIN, f64::max)),
             "points": points.iter().map(|q| json!({"hz": q.0, "db": q.1, "uncertainty_db": q.2})).collect::<Vec<_>>(),
             "target": target_json,
         },
         "proof": {
             "stage": "delay of 7 samples, inversion, y = x + 0.1 x^2 + 0.1 x^3",
-            "largest_error_dbfs": db(proof),
+            "largest_error_dbfs": db_value(db(proof)),
             "limit_dbfs": db(PROOF_LIMIT),
         },
     }))

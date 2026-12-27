@@ -41,6 +41,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 ### Fixed
 
 - **Exact digital silence** read as a large finite number, such as -2997 dBFS. It is `"-inf"` in the results now, a text because JSON has no such number, and `-inf` in the tables ([silence](docs/options.md#exact-silence)). THD, THD+N and SINAD of a silent output are `null`, not a perfect figure. `gate` and `compare` take both.
+- `resampler`, `pcm-stage` and single-bit impulse floor (`onebit`): exact zero read as `-400`, `-300` or `-6000` dB instead of `"-inf"`.
 - **A converter that mutes quiet input** was rated better for its noise. Exact silence never wins a noise figure now: `gate` and `compare` have the verdict `silent` for it, `gate` fails unless the figure is accepted, and `compare-devices` puts it last.
 - A converter that was killed for lack of memory (signal 9 or status 137) is reported as out of memory. Before, the report had only the number.
 - A cgroup v2 memory limit without a readable `memory.stat` still counts, and a converter killed for lack of memory is no longer retried with other inputs in `matrix` or with stereo in `measure`.

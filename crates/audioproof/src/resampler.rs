@@ -59,7 +59,7 @@ const PROOF_LIMIT: f64 = 1e-7;
 const FLOOR_MARGIN_DB: f64 = 16.0;
 
 pub(crate) fn db(a: f64) -> f64 {
-    20.0 * a.max(1e-20).log10()
+    20.0 * a.log10()
 }
 
 pub(crate) fn gcd(a: usize, b: usize) -> usize {
@@ -348,7 +348,7 @@ fn analyse(p: &Plan, y: &[f64], step: f64, ctl: &dyn Control) -> Result<Analysis
     let impulse = json!({
         "peak": part[at] / LEVEL,
         "peak_us": us(delay as f64),
-        "floor_db": db(floor / peak),
+        "floor_db": db_value(db(floor / peak)),
         "ringing_before_us": ringing.map(|r| r.0),
         "ringing_after_us": ringing.map(|r| r.1),
         "energy_before_peak": energy(&part[..at]) / energy(part),
@@ -493,7 +493,7 @@ fn prove(p: &Plan, x: &[f64], work: &mut Work, ctl: &dyn Control) -> Result<f64>
 /// A level with the floor under it, both relative to the reference tone.
 fn level(amplitude: f64, floor: f64, gain: f64) -> Value {
     let (l, f) = (db(amplitude / gain), db(floor / gain));
-    json!({"level_db": l, "floor_db": f, "at_floor": l < f + FLOOR_MARGIN_DB})
+    json!({"level_db": db_value(l), "floor_db": db_value(f), "at_floor": l == f64::NEG_INFINITY || l < f + FLOOR_MARGIN_DB})
 }
 
 pub(crate) fn with(mut v: Value, more: Value) -> Value {
@@ -579,7 +579,11 @@ fn figures(p: &Plan, a: &Analysis, proof: f64) -> Result<Value> {
     let falls = |x: f64| {
         curve.windows(2).find(|w| w[1].1 < -x).map(|w| {
             let ((f0, r0), (f1, r1)) = (w[0], w[1]);
-            f0 + (f1 - f0) * ((r0 + x) / (r0 - r1)).clamp(0.0, 1.0)
+            if r0 <= -x || r1 == f64::NEG_INFINITY {
+                f0
+            } else {
+                f0 + (f1 - f0) * ((r0 + x) / (r0 - r1)).clamp(0.0, 1.0)
+            }
         })
     };
 
@@ -637,19 +641,19 @@ fn figures(p: &Plan, a: &Analysis, proof: f64) -> Result<Value> {
         "from_hz": p.from,
         "to_hz": p.to,
         "band_hz": band,
-        "gain_db": db(gain),
+        "gain_db": db_value(db(gain)),
         "gain_error_db": error_db(reference),
         "polarity_inverted": (reference.lines[0]
             * Complex64::from_polar(1.0, 2.0 * PI * p.hz(p.reference) * at_1k.1 * 1e-6)).re < 0.0,
-        "noise_and_distortion_db": db(reference.rest / gain),
+        "noise_and_distortion_db": db_value(db(reference.rest / gain)),
         "pass_band": {
-            "highest_db": high,
-            "lowest_db": low,
+            "highest_db": db_value(high),
+            "lowest_db": db_value(low),
             "error_db": audio.iter().map(|t| error_db(t)).fold(0.0, f64::max),
             "down_0_1_db_hz": falls(0.1),
             "down_1_db_hz": falls(1.0),
             "down_3_db_hz": falls(3.0),
-            "points": pass.iter().map(|t| json!([p.hz(t.bin), response(t)])).collect::<Vec<_>>(),
+            "points": pass.iter().map(|t| json!([p.hz(t.bin), db_value(response(t))])).collect::<Vec<_>>(),
         },
         "stop_band": {
             "to_hz": stop.last().map(|s| s.0),
@@ -674,7 +678,7 @@ fn figures(p: &Plan, a: &Analysis, proof: f64) -> Result<Value> {
             "error_us": heard.iter().map(|d| d.2).fold(0.0, f64::max),
             "points": delays.iter().map(|d| json!([d.0, d.1])).collect::<Vec<_>>(),
         },
-        "proof": {"converter": "linear interpolation", "largest_error_db": db(proof), "limit_db": db(PROOF_LIMIT)},
+        "proof": {"converter": "linear interpolation", "largest_error_db": db_value(db(proof)), "limit_db": db(PROOF_LIMIT)},
     }))
 }
 
@@ -840,6 +844,11 @@ fn fit(y: &[f64], hz: f64, fs: u32) -> Fit {
     }
 }
 
+/// THD+N of a tone from its residual and total mean square; `None` for silence, `"-inf"` for zero residual.
+fn thdn_db(rest: f64, mean_square: f64) -> Option<Value> {
+    (mean_square > 0.0).then(|| db_value(10.0 * (rest / mean_square).log10()))
+}
+
 /// What a converter does with one signal that reaches full scale or goes above it between the samples.
 fn check_loud(
     with_converter: &Convert,
@@ -912,7 +921,7 @@ fn check_loud(
     // what is not the tone, against everything that came out
     let mean_square = full.iter().map(|v| v * v).sum::<f64>() / full.len() as f64;
     let rest = fit(&full, hz, to).left_ms;
-    let thdn_db = (mean_square > 0.0).then(|| 10.0 * (rest / mean_square).max(1e-30).log10());
+    let thdn_db = thdn_db(rest, mean_square);
     Ok(json!({
         "tested": true,
         "thdn_db": thdn_db,
@@ -920,7 +929,7 @@ fn check_loud(
         "result": result,
         "gain_db": gain_db,
         "peak_dbfs": db_value(amp_to_db(top(&full))),
-        "expected_peak_dbfs": db(expected),
+        "expected_peak_dbfs": db_value(db(expected)),
         "largest_difference": off,
     }))
 }
@@ -943,7 +952,7 @@ fn full_scale(with_converter: &Convert, from: u32, to: u32) -> Result<Value> {
     let amp = 10f64.powf(OVERLOAD_DB / 20.0);
     let mut overload = check_loud(with_converter, (from, to), 997.0, amp, 0.0)?;
     overload["signal_after"] = json!("AES17-2020 6.6.8");
-    if let Some(v) = overload["thdn_db"].as_f64() {
+    if let Some(v) = db_of(&overload["thdn_db"]) {
         overload["above_rollover_limit"] = json!(v > ROLLOVER_DB);
     }
     Ok(json!({"sine": sine, "inter_sample": inter_sample, "overload": overload}))
@@ -1084,11 +1093,15 @@ pub fn table(r: &Value) -> String {
         Some(x) => format!("{x:.0} Hz"),
         None => "not reached".into(),
     };
-    let worst = |v: &Value| match (v["level_db"].as_f64(), v["floor_db"].as_f64()) {
+    let worst = |v: &Value| match (db_of(&v["level_db"]), db_of(&v["floor_db"])) {
         (Some(l), Some(f)) => format!(
             "{}{} dB (floor {} dB), tone {} lands at {}",
-            if v["at_floor"] == true { "below " } else { "" },
-            num(&json!(l.max(f)), 1),
+            if v["at_floor"] == true && l.max(f) != f64::NEG_INFINITY {
+                "below "
+            } else {
+                ""
+            },
+            num(&db_value(l.max(f)), 1),
             num(&v["floor_db"], 1),
             hz(&v["tone_hz"]),
             hz(&v["lands_at_hz"])
@@ -1213,4 +1226,34 @@ pub fn table(r: &Value) -> String {
         );
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exact_zero_is_minus_infinity() {
+        assert_eq!(db(0.0), f64::NEG_INFINITY);
+        let l = level(0.0, 0.0, 1.0);
+        assert_eq!(l["level_db"], "-inf");
+        assert_eq!(l["floor_db"], "-inf");
+        assert_eq!(l["at_floor"], true);
+        assert_eq!(thdn_db(0.0, 0.5), Some(json!("-inf")));
+        assert_eq!(thdn_db(0.0, 0.0), None);
+        let r = json!({
+            "pairs": [{
+                "from_hz": 44_100,
+                "to_hz": 48_000,
+                "band_hz": 20_000,
+                "images": {
+                    "worst": {"level_db": "-inf", "floor_db": "-inf", "at_floor": true, "tone_hz": 1000.0, "lands_at_hz": 47_000.0},
+                    "worst_in_band": {"level_db": "-inf", "floor_db": "-inf", "at_floor": true, "tone_hz": 1000.0, "lands_at_hz": 1000.0},
+                },
+                "aliases": {"worst": Value::Null, "worst_in_band": Value::Null},
+            }]
+        });
+        let text = table(&r);
+        assert!(text.contains("-inf dB (floor -inf dB)"), "{text}");
+    }
 }
