@@ -17,7 +17,7 @@ What audioproof can and cannot claim today, in plain words. A hostile methodolog
 2. Any ranking of decoders that depends on one output rate, one modulator or one output format. In particular nothing is claimed against a tool that writes 24-bit integer: its file format sets a floor of its own (see [the output format](#output-format)).
 3. Any ranking of PCM to DSD modulators against SoX-DSD from one setting. SoX-DSD is run at `sdm-8` by default and a report names its level mapping; its other documented settings and a matched modulation depth are separate runs.
 4. Audibility of anything. The reports give measured levels and, where a threshold from the literature is cited, name the source and say whether the authors have read it. They make no statement that a difference is or is not heard. The null test gives a depth, not a verdict on hearing.
-5. AES17 measurements or conformance. Only the 20 kHz band edge and the dBFS-re-sine convention follow AES17-2020; see [what follows AES17](#what-follows-aes17).
+5. AES17 measurements or conformance. Some conditions are those of the standard and many are not; see [AES17 and audioproof](aes17.md).
 6. Independent validation. Every check so far was made by the authors with their own tools. There is no outside analyser, no Audio Precision, REW, Multitone Analyzer or DeltaWave reading, and no outside reviewer yet.
 7. That anyone gets the same numbers on any machine. A run is deterministic on the same package versions. `audioproof stimuli` compares every test signal of the quick profile with a [published list](options.md#the-published-test-signals); PCM signals must match, the reference modulator's bitstream is reported. A platform that has not been checked is not claimed.
 8. That a difference smaller than a measured repeatability interval is an improvement or a regression. A result has intervals only when it was measured with `--repeat` ([options](options.md#repeatability-intervals)); `compare` then says which figures differ, not which converter is better.
@@ -106,19 +106,7 @@ A converter that writes integer PCM adds rounding noise whatever its decoder doe
 
 ## What follows AES17
 
-The AES17-2020 clauses below were checked against the standard itself.
-
-| Item | AES17-2020 | audioproof |
-|---|---|---|
-| Band edge and the dBFS reference (a sine whose peak is full scale) | 20 kHz; 0 dBFS is a full-scale sine | the same |
-| Test tone | 997 Hz | 1 kHz, adjusted to a whole number of cycles in the record |
-| Weighting | CCIR-RMS (ITU-R BS.468 shifted by -5.63 dB), clause 5.2.7 | A-weighting where a weighted figure is shown; unweighted for SINAD |
-| THD+N notch | Q between 1.2 and 3, clause 5.2.8 | the window's main lobe is cut out of the spectrum, about 13.5 Hz either side of the tone (Q of about 37 at 1 kHz) |
-| Dynamic range | 997 Hz at -60 dB re maximum input level, CCIR-RMS, clause 6.4.1 | -66 dBFS (-60 dB SACD), A-weighted |
-| THD+N levels | -1 dB and -20 dB re maximum level, clause 6.3.2 | 0 dB SACD (-6.02 dBFS) |
-| Stimulus dither | at the input word length, clause 5.1.3 | 32-bit-level dither on the stimuli |
-
-So a figure here is not an AES17 figure and cannot be laid beside an Audio Precision reading without these differences in mind. A profile that follows the standard is on the roadmap.
+[AES17 and audioproof](aes17.md) goes through AES17-2020 clause by clause: what is the same, what differs and why, and what is missing. A figure from audioproof is not an AES17 figure and cannot be laid beside an Audio Precision reading without these differences in mind.
 
 ## What would close each gap
 
