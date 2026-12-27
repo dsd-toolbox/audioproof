@@ -2,92 +2,95 @@
 
 # AES17 and audioproof
 
-AES17 is the standard of the Audio Engineering Society for measuring digital audio equipment. This page says, measurement by measurement, what audioproof does in the manner of AES17, what it does differently and why, and what it does not do.
+AES17-2020 is the method of the Audio Engineering Society for measuring digital audio equipment. This page goes through it clause by clause and says what audioproof does in the same way, what it does differently and why, and what it does not do. The AES17 column is put in our own words; for the method itself read [the standard](https://www.aes.org/publications/standards/).
 
 **A figure from audioproof is not an AES17 figure.**
 
-## Where the AES17 column comes from
-
-We do not own the standard. The column is taken from public descriptions of it, which cover the editions of 1998 and 2015. **We have not read the text of the 2020 edition and found no public description of its methods**, apart from one quotation in a forum post, so a difference may be missing here. The letters after an entry name its source and, below, the edition it describes. Clause numbers are given only where a public source has them, and are those of 2015 unless another edition is named.
-
-- [P] [Prism Sound, dScope Series III Applications Manual](https://resources.prismsound.com/tm/dS3_Applications_Manual_LTRnc.pdf), part 4 (1998)
-- [D] [dechamps, audiotools](https://github.com/dechamps/audiotools/blob/master/README.md) (2015)
-- [R] [Room EQ Wizard help](https://www.roomeqwizard.com/help/help_en-GB/html/spectrum.html) (2015)
-- [F] [FADGI, Audio A-to-D Converter Performance, 2012-08-20](https://www.digitizationguidelines.gov/audio-visual/documents/ADC_performIntro_20120820.pdf) (1998)
-- [A] [Audio Precision, AES convention paper, 2003](https://www.cieri.net/Documenti/Misure%20audio/Audio%20Precision%20-%20AES%20Convention%20(2003)%20-%20Testing%20Challenges%20in%20Personal%20Computers%20Audio%20Devices.pdf) (1998)
-- [T] [Texas Instruments, application report SLAA114, 2001](https://www.ti.com/lit/an/slaa114/slaa114.pdf) (1998)
-- [S] [Audio Science Review, a forum thread on the notch](https://www.audiosciencereview.com/forum/index.php?threads/topping-d90le-sinad-measurement-with-e1da-cosmos-apu-notch.35288/) (2015; forum posts, a secondary source)
-- [Q] [QuantAsylum forum, a thread on the notch](https://forum.quantasylum.com/t/mono-and-aes-17-notch/787) (2015 and 2020; forum posts, a secondary source)
-
 Classes: A is DSD to PCM, B is PCM to DSD, C is DSD to DSD, D is a rate converter, E is a PCM stage that keeps the rate. 0 dB SACD is -6.02 dBFS.
 
-## Conditions
+## Conditions and measurement equipment
 
-| Item | AES17 | audioproof | Result |
-|---|---|---|---|
-| 0 dBFS | RMS of a full-scale sine (3.12.1) [D, P] | the same | Same |
-| Upper band edge | 20 kHz in most cases [P] | 20 kHz; lower where the sample rate asks for it: D reads response and images to 0.9 of half the lower rate, E its response to 0.45 of the rate (and below 44.1 kHz its noise too) | Same in most cases |
-| Low-pass at the band edge | a steep filter (5.2.5) [D, P]; (4.2.1.1 of 1998) [T] | spectrum lines above the band edge are not counted; D's noise and distortion beside 1 kHz reach half the output rate | Different: sharper than a filter. D has no edge for that figure |
-| Lower end of the band | not settled from public sources | 20 Hz; D's noise and distortion have no lower limit | Not settled |
-| Test tone | 997 Hz [P, D, R, F] | A, B, C: 999.95 Hz, 743 whole periods in the record; D: near 1 kHz; E: 1000 Hz | Different: a whole number of periods needs no filter. In A to D the tone does not repeat within the record, which is what 997 Hz is for. In E it does |
-| Notch | wide: Q 1 to 5 [P]; in 2015 half an octave to each side of the tone, 707 to 1414 Hz at 1 kHz [R, S, Q] (5.2.8) [D] | 13.5 Hz to each side of the tone; none needed in D and E | Different: ours counts noise and low harmonics that a wide notch removes. By calculation it reads white noise less than 0.4 dB higher. A wide notch also counts the noise close to a weak tone as tone [Q] |
-| Weighting of noise | CCIR-RMS: the curve of ITU-R BS.468, 5.6 dB lower, RMS meter (5.2.7) [D, P, A] | A-weighted and unweighted | Different: A-weighting is what most data sheets and reviews show. By calculation white noise reads 3.7 dB lower with it than with CCIR-RMS |
-| Reference level | the maximum level of the device (6.2.1) [D] | A, B, C: 0 dB SACD; D: -6 dBFS; E: -20 dBFS | Different: DSD has no usable full scale, and D and E stay below it so that no filter clips |
+| Item | Clause | AES17-2020 | audioproof | Result |
+|---|---|---|---|---|
+| Full-scale level | 3.12 | 0 dBFS is the RMS level of a 997 Hz sine whose peak is positive full scale; a dithered signal is lowered so that the dither fits | 0 dBFS is the RMS level of a full-scale sine | Same |
+| Pass band | 3.4, 4.3 | 20 Hz to the upper band edge: 20 kHz at 44.1 and 48 kHz; at other rates the maker may state another | 20 Hz to 20 kHz; lower where the sample rate asks for it: D reads response and images to 0.9 of half the lower rate, E its response to 0.45 of the rate (and below 44.1 kHz its noise too) | Same at the common rates |
+| Test signals | 3.13, 3.14, 5.1.3 | dithered at the input word length (triangular, one LSB peak); "digital zero" is that dither alone | 16 and 24-bit test files are dithered that way. Tones in 32-bit and floating-point files are not; the noise test of A, B and C plays dithered silence at the 32-bit level | Different for long words |
+| Low-pass filter | 5.2.5 | within 0.1 dB from 20 Hz to the band edge, 60 dB down above 24 kHz (for a 20 kHz edge) | spectrum lines above the band edge are not counted. D's noise and distortion beside 1 kHz reach half the output rate | Different: lines are left out, no filter runs. D has no edge for that figure |
+| Weighting filter | 5.2.7 | CCIR-RMS: the curve of ITU-R BS.468-4, 5.6 dB lower (0 dB at 2 kHz), with an RMS meter | A-weighted and unweighted | Different: A-weighting is what most data sheets and reviews show. By calculation white noise reads 3.7 dB lower with it than with CCIR-RMS |
+| Notch filter | 5.2.8 | a Q of 1.2 to 3 | 13.5 Hz to each side of the tone is left out (a Q near 37 at 1 kHz); D and E need no notch | Different: ours counts noise and low harmonics next to the tone that the standard's notch removes. By calculation it reads white noise less than 0.3 dB higher |
+| Test tone | 6 | 997 Hz wherever a single mid-band tone is asked for | A, B, C: 999.95 Hz, a whole number of periods in the record; D: near 1 kHz; E: 1000 Hz | Different: our tones fall on spectrum lines |
+| Maximum input level | 6.2.1 | measured, where THD+N reaches -40 dB or the output is 0.3 dB short; the other levels are set from it | not measured. A, B, C refer to 0 dB SACD, D to -6 dBFS, E to -20 dBFS | Different: DSD has no usable full scale, and D and E stay below it so that no filter clips |
 
-## Linear response
+## Linear characteristics
 
-| Measurement | AES17 | audioproof | Result |
-|---|---|---|---|
-| Frequency response | -20 dBFS, from 10 Hz, third octaves [P] | from 20 Hz; A, B, C at 0 dB SACD, D at -6 dBFS, E at -20 dBFS | Different: level and lowest frequency |
-| Maximum level against frequency | level at 1 % THD+N or 0.3 dB compression [P] | - | Missing. B and C have a [stress test](options.md#the-stress-test) at full scale and above |
-| Phase response | listed [P] | - | Missing: group delay is given instead |
-| Group delay | listed [P] | A, C, D | Missing for E. For B it would describe our decoder, and is kept apart in `results.json` |
-| Phase between channels | -20 dBFS, third octaves [P] | A, B, C at 1 and 10 kHz; delay between channels in A, B, C, E | Different: fewer frequencies. Missing for D |
-| Delay | in ms and samples [P] | A, B, C in seconds; D in microseconds; E in samples and ms | Same quantity, our own signal |
-| Polarity | an asymmetric square wave [P] | A, B, C: a pulse; D, E: the sign of the tone | Same quantity, our own signal |
+| Measurement | Clause | AES17-2020 | audioproof | Result |
+|---|---|---|---|---|
+| Gain | 6.2.2 | 997 Hz at -20 dB, between digital input and digital output | E at -20 dBFS and 1000 Hz, D at -6 dBFS; A, B, C: gain error at 1 kHz | Different: tone and level |
+| Frequency response | 6.2.3 | -20 dB, from 20 Hz in steps of an octave at most, relative to 997 Hz | from 20 Hz in finer steps, relative to 1 kHz; A, B, C at 0 dB SACD, D at -6 dBFS, E at -20 dBFS | Different: level (the same in E) and reference tone |
+| Gain matching between channels | 6.2.4 | 997 Hz at -20 dB in all channels at once | A, B, C: at 1 and 10 kHz at 0 dB SACD; A, B, C, E: the check of two channels | Different: tones and level. Missing for D |
+| Gain stability | 6.2.5 | over one hour | - | Missing |
+| Maximum output level | 6.2.6 | measured like the maximum input level | - | Missing. B and C have a [stress test](options.md#the-stress-test) at full scale and above |
+| Phase between channels | 6.2.7 | -20 dB, from 20 Hz in steps of an octave at most | A, B, C: phase at 1 and 10 kHz; delay between channels in A, B, C, E | Different: fewer frequencies and another level. Missing for D |
+| Polarity | 6.2.8 | a burst, an asymmetrical signal or the impulse response, at -20 dB | A, B, C: a pulse; D, E: the sign of the tone | Same quantity, our own signals and levels |
 
-## Level, distortion
+## Non-linear characteristics
 
-| Measurement | AES17 | audioproof | Result |
-|---|---|---|---|
-| Gain against level | from -5 dBFS in 5 dB steps to near the noise [P, F] | A, B, C: -6 to -126 dBFS in 3 or 6 dB steps; E: 14 levels, -1 to -100 dBFS | Different: fixed range. Missing for D |
-| THD+N against frequency | -1 and -20 dBFS [P] | A, B, C at 0 dB SACD, 20 Hz to 20 kHz | Different: one level. Missing for D and E |
-| THD+N against level | 0 to -80 dBFS in 10 dB steps [P] (6.3.4) [D] | A, B, C: with the steps above; E: harmonics at 5 levels | Different: steps, and harmonics alone in E. Missing for D |
-| IMD, two high tones | 18 and 20 kHz, 1:1 [P, F, R] | A, B, C: 19 and 20 kHz, and pairs from 10 to 19.5 kHz | Different: the pair that reviews use. Missing for D and E |
-| IMD, low and high tone | 41 Hz and 7993 Hz, 4:1 [P, F] | A, B, C: 60 Hz and 7 kHz, 4:1 (SMPTE) | Different: the pair that reviews use. Missing for D and E |
-| Overload behaviour | for analogue inputs: distortion as the level goes past full scale [P, F] | B, C: the [stress test](options.md#the-stress-test) at full scale and above | Does not apply as described: there is no analogue input. Ours is another test |
-| Signal modulation noise | noise beside a loud tone [P] | - | Missing |
-| Low-level noise modulation | change of the noise with a 41 Hz tone from -40 dBFS down [P] | - | Missing |
+| Measurement | Clause | AES17-2020 | audioproof | Result |
+|---|---|---|---|---|
+| THD+N, the method | 6.3.1 | low-pass, the standard notch, unweighted, against the total output level | the lines of the tone are left out, the rest of 20 Hz to 20 kHz is taken against the tone; also A-weighted | Different: notch, and the tone as reference |
+| THD+N against frequency | 6.3.2 | -1 dB and -20 dB, from 20 Hz in steps of an octave at most | A, B, C: 0 dB SACD, 20 Hz to 20 kHz | Different: one level, another one. Missing for D and E |
+| THD+N against input level | 6.3.3 | 997 Hz from the maximum down to -80 dB in steps of 10 dB at most | A, B, C: from 0 dB SACD down in 3 or 6 dB steps; E: harmonics at 5 levels | Different: starts lower; harmonics alone in E. Missing for D |
+| THD+N against output level | 6.3.4 | the same, from the maximum output level | - | Missing as described: the maximum output level is not found |
+| Difference-frequency distortion | 6.3.5 | 18 and 20 kHz, equal, with the peak of a full-scale sine | A, B, C: 19 and 20 kHz, and pairs from 10 to 19.5 kHz | Different: the pair that reviews use, and another level. Missing for D and E |
+| Modulation distortion | 6.3.6 | 41 and 7993 Hz, 4:1 | A, B, C: 60 Hz and 7 kHz, 4:1 (SMPTE) | Different: the pair that reviews use. Missing for D and E |
+| Gain against level | 6.3.7 | 997 Hz from -5 dB in steps of 5 dB at most, down to near the idle noise | A, B, C: 0 dB SACD to -126 dBFS in 3 or 6 dB steps; E: 14 levels, -1 to -100 dBFS | Different: fixed range and steps. Missing for D |
 
 ## Noise
 
-| Measurement | AES17 | audioproof | Result |
-|---|---|---|---|
-| Dynamic range | tone 60 dB below maximum, notch, CCIR-RMS (6.4.1) [D, P] | A, B, C: tone 60 dB below 0 dB SACD, A-weighted and unweighted | Different: level and weighting. E gives the noise beside a -60 dBFS tone. Missing for D |
-| Idle channel noise | digital zero, CCIR-RMS [P] | B: dithered silence, and zero input separately; A, C: dithered silence, and the DSD idle pattern; E: zero input | Different: weighting, and dither, because a modulator fed with zeros can fall into a pattern. Missing for D |
-| Spectrum of idle noise | third octaves [P] | A, B, C: a plot; E: third octaves | Different: finer in A to C, no weighting |
-| Power-line products | 50 or 60 Hz and harmonics [P] | - | Does not apply: files have no power supply |
-| Out-of-band spurious components | what is above the band edge with no signal, for analogue outputs [P] | B: noise of the DSD stream above 20 kHz by band; A, C: noise from 20 to 96 kHz as far as the output rate carries it | Our own, for files. Missing for D and E |
+| Measurement | Clause | AES17-2020 | audioproof | Result |
+|---|---|---|---|---|
+| Dynamic range | 6.4.1 | 997 Hz at -60 dB, notch, CCIR-RMS; the maximum output level over that noise | A, B, C: tone 60 dB below 0 dB SACD, A-weighted and unweighted. E gives the noise beside a -60 dBFS tone | Different: level, weighting and reference. Missing for D |
+| Idle channel noise | 6.4.2 | dither alone at the input, low-pass, CCIR-RMS | B: dithered silence, and zero input separately; A, C: dithered silence, and the DSD idle pattern; E: zero input without dither | Different: weighting. B comes near in its signal; E does not dither. Missing for D |
+| Out-of-band noise | 6.4.3 | dither alone at the input; what comes out above half the internal rate, through a high-pass. For analogue outputs, and digital devices that raise the rate | B: noise of the DSD stream above 20 kHz by band | Different: bands instead of the filter. Missing for D when it raises the rate |
+| Signal modulation noise | 6.4.4 | a tone near half the band edge at -5 dB; the rectified output read in third octaves from 50 to 500 Hz | - | Missing |
+| Low-level noise modulation | 6.4.5 | how the noise in each third octave changes as a 41 Hz tone goes from -40 dB down below the noise | - | Missing |
 
-## Aliases, images, crosstalk
+## Interference and crosstalk
 
-| Measurement | AES17 | audioproof | Result |
-|---|---|---|---|
-| Aliases | for analogue inputs [P] | A, D: tones above half the output rate | Our own, for files |
-| Images | for analogue outputs [P] | B: images of tones near half the input rate; D: images of all its tones | Our own, for files |
-| Crosstalk | -20 dBFS, octave steps from 10 Hz, both ways [P] | A, B, C: 0 dB SACD at 1 and 10 kHz, both ways | Different: level and frequencies. E: only a check that the channels are not swapped or mixed. Missing for D |
-| Non-linear crosstalk | listed [P] | - | Missing |
-| Input to output leakage | with muted outputs [P] | - | Does not apply: a converter has no mute |
+| Measurement | Clause | AES17-2020 | audioproof | Result |
+|---|---|---|---|---|
+| Power-line products | 6.5.1 | the mains frequency and its harmonics | - | Does not apply: files have no power supply |
+| Crosstalk | 6.5.2 | -20 dB in one channel and dither alone in the other, from 20 Hz in steps of an octave at most | A, B, C: 0 dB SACD at 1 and 10 kHz, both ways, dithered silence in the other channel. E: a check that the channels are not swapped or mixed | Different: level and frequencies. Missing for D |
+| Non-linear crosstalk | 6.5.3, 6.5.4 | analogue inputs only | - | Does not apply |
+| Input to output leakage | 6.5.5 | devices that can put out a signal of their own | - | Does not apply to a converter |
 
-One forum post [Q] quotes the 2020 edition, 6.3.1, as measuring the residual of THD+N unweighted. We have not checked it.
+## Digitisation artefacts
+
+| Measurement | Clause | AES17-2020 | audioproof | Result |
+|---|---|---|---|---|
+| Jitter susceptibility | 6.6.1 to 6.6.5 | the clock of the device is jittered; 6.6.5 is for rate converters | - | Outside: a file has no clock. The J-Test here shows the arithmetic of a converter |
+| Alias products | 6.6.6 | analogue inputs, and digital devices that lower the rate: -20 dB, third-octave steps, relative to 997 Hz | A: tones above half the output rate; D: when the rate goes down | Different: our own tones and levels |
+| Image products | 6.6.7 | analogue outputs, and digital devices that raise the rate: -20 dB, third-octave steps from 20 Hz, notch and high-pass, or each image by itself | B: images of tones near half the input rate; D: images of all its tones | Different: our own tones and levels, each image by itself |
+| Overload behaviour | 6.6.8 | 997 Hz at 3 dB over the maximum; THD+N above -14 dB points to roll-over. For diagnosis, also of digital paths with gain or an uneven response | B, C: the [stress test](options.md#the-stress-test) at full scale and above | Different: another test. Missing for D and E |
+
+## Digital interface and further measurements
+
+| Measurement | Clause | AES17-2020 | audioproof | Result |
+|---|---|---|---|---|
+| Interface standards | 6.7.1, 6.7.2, 6.7.4 | stated by the maker | - | Outside: files, no interface |
+| Input word length | 6.7.3 | stated, or found by dynamic range or a toggling lowest bit | - | Missing |
+| Output word length | 6.7.5 | stated, or the bits that change in the output | the format of the output file | Missing: the bits are not watched |
+| Delay (optional) | 6.8.2 | peak of the impulse response or of a cross-correlation, at -20 dB | A, B, C in seconds; D in microseconds; E in samples and ms | Same quantity, our own signals and level |
+| Phase response (optional) | 6.8.3 | departure from linear phase | - | Missing: group delay is given instead |
+| Group delay (optional) | 6.8.4 | from the phase response, against frequency | A, C, D. For B it would describe our decoder, and is kept apart in `results.json` | Same quantity for A, C, D. Missing for E |
 
 ## Outside the scope of a tool that reads files
 
-Voltages and impedances, analogue filters, common-mode rejection, clock jitter and its rejection, gain stability over an hour, interface formats. The J-Test in audioproof shows the arithmetic of a converter, not its clock.
+Voltages and impedances, analogue filters, mains and temperature conditions (4), and clock jitter.
 
-## In audioproof and not in the descriptions of AES17 we read
+## In audioproof and not in AES17-2020
 
-Multitone, J-Test sidebands, ringing and step response, stability of a modulator, recovery after an overload, the null test.
+Multitone as a result (the standard describes it for production tests, in an annex), J-Test sidebands, ringing and step response, stability of a modulator, recovery after an overload, the null test.
 
 ## See also
 

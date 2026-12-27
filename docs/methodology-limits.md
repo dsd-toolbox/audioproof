@@ -106,7 +106,7 @@ A converter that writes integer PCM adds rounding noise whatever its decoder doe
 
 ## What follows AES17
 
-[AES17 and audioproof](aes17.md) says, measurement by measurement, what is the same, what differs and why, and what is missing. A figure from audioproof is not an AES17 figure and cannot be laid beside an Audio Precision reading without these differences in mind.
+[AES17 and audioproof](aes17.md) goes through AES17-2020 clause by clause: what is the same, what differs and why, and what is missing. A figure from audioproof is not an AES17 figure and cannot be laid beside an Audio Precision reading without these differences in mind.
 
 ## What would close each gap
 

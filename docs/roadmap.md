@@ -36,7 +36,7 @@ A hostile methodology review of 0.1.2 found the claims in the reports too strong
 - **Every decoder at every common output rate**, an equalised table at one common format, and detection of dither and truncation from the output's low bits.
 - **A pinned container with the competitor builds**, kept device outputs and a checked table of stimulus hashes across platforms.
 - **Outside validation**: a cross-language analyser written from the footprint alone, readings from REW, Multitone Analyzer and DeltaWave, an Audio Precision owner's APx run, and an outside reader of the method.
-- **An `aes17` profile** (997 Hz, CCIR-RMS, the standard notch and low-pass, levels re maximum) for the cross-check, an idle-tone search, a common-low-pass figure and a close-in energy row.
+- **An idle-tone search, a common-low-pass figure and a close-in energy row.**
 - **A pre-registered protocol** for any published comparison, with a maintainer review window of at least 14 days.
 
 ## Not done in 0.1.1 (second review)
