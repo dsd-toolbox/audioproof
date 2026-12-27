@@ -58,7 +58,7 @@ It is the error of the calculation from samples to figure, for these signals. It
 - **Chance.** Noise and the modulator differ from run to run. [`--repeat 8`](options.md#repeatability-intervals) measures this for your converter; the [table of the built-in chain](accuracy.md#repeatability) shows the size, for example 0.14 dB standard deviation for SINAD.
 - **The floor of the chain.** Near the [reference floor](accuracy.md#the-last-bits-of-the-design) a figure describes audioproof and not the converter.
 - **Tones off the grid.** The signals above have a whole number of periods in the record. At output rates of the 48 kHz family the tones do not, and the window then leaves a floor of about [-160 dB](accuracy.md#known-limits).
-- **The definition.** Another analyser may count other things: see [what follows AES17](methodology-limits.md#what-follows-aes17).
+- **The definition.** Another analyser may count other things: see [AES17 and audioproof](aes17.md).
 
 ## Without a test of this kind
 
