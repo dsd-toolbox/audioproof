@@ -220,6 +220,12 @@ fn every_command_rejects_bad_values_with_status_2() {
 }
 
 #[test]
+fn the_matrix_refuses_an_input_it_does_not_have() {
+    assert_usage(&["matrix", "--in-rate", "48000"]);
+    assert_usage(&["matrix", "--channels", "3"]);
+}
+
+#[test]
 fn unreadable_input_is_an_error_not_a_panic() {
     let dir = std::env::temp_dir().join(format!("dsdm-cli-errors-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
