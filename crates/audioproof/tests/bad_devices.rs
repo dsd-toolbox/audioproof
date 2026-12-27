@@ -55,6 +55,18 @@ fn spoil(kind: &str, mut x: Vec<Vec<f64>>, rate: u32, float: bool) -> Option<Vec
         "crashing" => std::process::exit(3),
         // the status a shell or a container gives for a program the kernel killed
         "killed" => std::process::exit(137),
+        // killed after logging its input, so tests can prove it is not started again with other inputs
+        "killed_counted" => {
+            use std::io::Write;
+            let log = std::env::var("BAD_CONVERTER_LOG").unwrap();
+            let mut f = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(log)
+                .unwrap();
+            writeln!(f, "{} channel(s)", x.len()).unwrap();
+            std::process::exit(137)
+        }
         // hangs, and leaves a line in the file it is told about, so that its runs can be counted
         "counted" => {
             use std::io::Write;
@@ -657,6 +669,39 @@ fn a_killed_converter_is_said_to_be_out_of_memory() {
         let r = std::fs::read_to_string(&out).unwrap();
         assert!(r.contains("out of memory"), "{r}");
     }
+}
+
+/// A converter that was killed for lack of memory is run once, not tried again with other inputs or stereo.
+#[test]
+fn a_killed_converter_is_not_retried_with_other_inputs() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("log");
+    let cmd = converter("killed_counted", "0");
+    let o = Command::new(env!("CARGO_BIN_EXE_audioproof"))
+        .env("BAD_CONVERTER_LOG", &log)
+        .args(["matrix", "--without", "sox,ffmpeg"])
+        .args(["--modulator", &format!("x={cmd}")])
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    let text = String::from_utf8_lossy(&o.stdout);
+    assert!(text.contains("out of memory"), "{text}");
+    assert!(
+        !text.contains("no other input that was tried works"),
+        "{text}"
+    );
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "1 channel(s)\n");
+    std::fs::remove_file(&log).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_audioproof"))
+        .env("BAD_CONVERTER_LOG", &log)
+        .args(["measure", "--class", "A", "--profile", "tiny"])
+        .args(["--only", "levels,noise", "--device", &cmd])
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("out of memory"), "{err}");
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "1 channel(s)\n");
 }
 
 /// A converter that hangs is stopped once, and not started again: not by the other tests, and not with two channels. Every further

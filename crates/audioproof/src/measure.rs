@@ -13,7 +13,7 @@ use crate::error::{Error, Result};
 use crate::fileanalysis::round2;
 use crate::floor::{self, slice};
 use crate::levels::{amp_to_db, db_of, db_value, peak_dbfs, ref_dbfs};
-use crate::memory::Gate;
+use crate::memory::{is_killed_error, Gate};
 use crate::onebit;
 use crate::outformat;
 use crate::repeat::Realisation;
@@ -2718,7 +2718,11 @@ pub(crate) fn measure_once(
             Err(Error::Cancelled) => return Err(Error::Cancelled),
             Err(e) => {
                 let soon = failed_soon(t0.elapsed());
-                if soon && !dev.fed_in_stereo() && Chain::new(dev, in_rate, ctl)?.takes_stereo()? {
+                if soon
+                    && !is_killed_error(&e)
+                    && !dev.fed_in_stereo()
+                    && Chain::new(dev, in_rate, ctl)?.takes_stereo()?
+                {
                     return Err(Error::StereoOnly(format!(
                         "{} converts two channels, but not one: measure it with --channels 2 (channels = 2 in a suite file). With one channel: {e}",
                         dev.name()
