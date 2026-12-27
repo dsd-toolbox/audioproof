@@ -33,6 +33,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - `matrix`: a converter that refuses its input is told from a broken one. The row says which input it does not take, which one it takes, and the options for that.
 - `--jobs` is the most tests at a time, and no longer always the number: on Linux, a converter waits when there is no memory for it beside the others, and the terminal says so ([how](docs/options.md#command-line-options)). No figure depends on it.
 - A converter that takes stereo only gets one sentence that names `--channels 2`, and no longer a failure for every test. No `results.json` is written then, and `run` removes the one of an earlier run.
+- The program is about 7 % smaller: it is compiled as one unit, and the parts that read options and suite files and write plots are built for size.
 
 ### Fixed
 
