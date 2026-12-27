@@ -145,7 +145,8 @@ All return `serde_json::Value` (or plain values) and take a `&dyn Control` where
   `parse(PUBLISHED)` reads the list, `judge(&want, &got, strict_dsd) -> (bool, Vec<String>)` compares.
 * `onebit`: the impulse response of a DSD decoder without the noise of a DSD stream. `Plan::new(dsd_rate, out_rate)`, `Plan::write(&plain_dsf, &turned_dsf, ctl) -> Result<Vec<i8>>` writes the two streams to decode, `response(&plan, &bits, &plain, &turned, delay_s) -> Result<Response>` gives the response on the grid of the DSD rate, with its error.
 * `matrix`: `matrix::run(&devices, &Tools::default(), ctl) -> Result<Value>` measures class A devices with signals from three modulators and class B
-  devices through three decoders (`rows`, `not_measured`, `left_out`, `errors`, `complete`); `matrix::table(&result) -> String`.
+  devices through three decoders (`rows`, `not_measured`, `left_out`, `input`, `errors`, `complete`); `matrix::table(&result) -> String`.
+  `matrix::run_with(&devices, &tools, Input { rate, channels }, ctl)` feeds class B another PCM rate, or every device stereo.
 * `compare_devices`: `compare_devices::run(&entries, &settings, ctl) -> Result<Value>` measures many converters and the floor beside them (`rows`,
   `complete`); `compare_devices::markdown(&result)` and `compare_devices::csv(&result)` print it. An entry holds a `converter::Converter`: a device with
   its PCM format and its container.

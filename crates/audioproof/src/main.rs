@@ -267,6 +267,8 @@ fn cli_base() -> Command {
                 .arg(Arg::new("decoder").long("decoder").action(ArgAction::Append).help("A class A device: ffmpeg, dsd2pcm, sox-dsd or NAME=COMMAND with {input} and {output}; may be given more than once"))
                 .arg(Arg::new("modulator").long("modulator").action(ArgAction::Append).help("A class B device: NAME=COMMAND with {input} and {output}; may be given more than once"))
                 .arg(Arg::new("rate").long("rate").value_parser(clap::value_parser!(u32)).default_value("2822400").help("DSD rate"))
+                .arg(Arg::new("in-rate").long("in-rate").value_name("HZ").value_parser(["44100", "88200", "176400", "352800"]).default_value("88200").help("PCM rate the class B devices are fed with"))
+                .arg(Arg::new("channels").long("channels").value_name("N").value_parser(clap::value_parser!(u32).range(1..=2)).default_value("1").help("2: feed every device stereo, with the same signal in both channels, and measure the left one"))
                 .arg(Arg::new("sox").long("sox").default_value("sox").help("The SoX-DSD program"))
                 .arg(Arg::new("ffmpeg").long("ffmpeg").default_value("ffmpeg").help("The ffmpeg program"))
                 .arg(Arg::new("without").long("without").action(ArgAction::Append).value_delimiter(',').value_parser(["sox", "ffmpeg"]).help("Leave the rows of this tool out; may be given more than once"))
@@ -1112,7 +1114,12 @@ fn cmd_matrix(s: &clap::ArgMatches) -> Result<ExitCode> {
         without_ffmpeg: without("ffmpeg"),
     };
     let ctl = progress_flag();
-    let r = matrix::run(&devices, &tools, &ctl)?;
+    let input = matrix::Input {
+        // the command line takes numbers only
+        rate: s.get_one::<String>("in-rate").unwrap().parse().unwrap(),
+        channels: channels(s),
+    };
+    let r = matrix::run_with(&devices, &tools, input, &ctl)?;
     end_progress();
     print!("{}", matrix::table(&r));
     if let Some(out) = s.get_one::<String>("out") {

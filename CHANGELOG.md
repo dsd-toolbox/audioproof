@@ -23,12 +23,14 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - Library: the module `stress`, `Device::takes_full_scale` and `Device::pcm_to_dsd_float`.
 - A software bill of materials (CycloneDX) for each release file, with an attestation ([the files](docs/release.md#the-files)).
 - The Linux release files can be [built again bit for bit](docs/release.md#build-a-release-file-again). The program no longer has the home folder of its builder in it.
+- `matrix --in-rate` and `--channels 2`, for a converter that does not take mono PCM at 88.2 kHz ([the matrix](docs/options.md#the-matrix)). Library: `matrix::run_with`, `matrix::Input` and `matrix::signals_at`.
 - Library: the module `stereo`, `pcm_stage::run_channels`, `Device::fed_in_stereo` and `Error::StereoOnly`.
 
 ### Changed
 
 - **A class B or C converter that fails at full scale ends with status 1**: an output that stands still, carries a large constant offset or falls silent, or a converter that ends with an error. The sentence starts with `FAIL`, on the terminal and in `results.json`. No figure of the other tests changes, and `gate` and `compare` still take results of 0.4.0.
 - **A fault between the channels ends with status 1**: swapped or mixed channels, more than 0.01 dB or 0.02 microseconds between them, one inverted, or one that ends earlier. Before, only the crosstalk figures showed some of these, with status 0.
+- `matrix`: a converter that refuses its input is told from a broken one. The row says which input it does not take, which one it takes, and the options for that.
 - A converter that takes stereo only gets one sentence that names `--channels 2`, and no longer a failure for every test. No `results.json` is written then, and `run` removes the one of an earlier run.
 - The program is about 7 % smaller: it is compiled as one unit, and the parts that read options and suite files and write plots are built for size.
 
