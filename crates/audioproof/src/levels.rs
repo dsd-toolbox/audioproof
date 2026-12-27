@@ -1,5 +1,28 @@
 //! Level conventions: 0 dB SACD is 50 % modulation (-6.02 dBFS), the peak level 71.43 %.
 
+use serde_json::{json, Value};
+
+/// The level of exact digital silence in a result. JSON has no number for minus infinity.
+pub const SILENT: &str = "-inf";
+
+/// A figure in dB for a result: [`SILENT`] for minus infinity, `null` for what is no number.
+pub fn db_value(db: f64) -> Value {
+    if db == f64::NEG_INFINITY {
+        json!(SILENT)
+    } else {
+        json!(db)
+    }
+}
+
+/// A figure of a result as a number, minus infinity for [`SILENT`]; `None` when it was not measured.
+pub fn db_of(v: &Value) -> Option<f64> {
+    if *v == SILENT {
+        Some(f64::NEG_INFINITY)
+    } else {
+        v.as_f64()
+    }
+}
+
 /// 0 dB SACD in dBFS.
 pub fn ref_dbfs() -> f64 {
     20.0 * 0.5f64.log10()
@@ -15,9 +38,9 @@ pub fn db_to_amp(db: f64) -> f64 {
     10f64.powf(db / 20.0)
 }
 
-/// Linear amplitude to decibels, floored at 1e-300.
+/// Linear amplitude to decibels, minus infinity for zero.
 pub fn amp_to_db(a: f64) -> f64 {
-    20.0 * a.max(1e-300).log10()
+    20.0 * a.log10()
 }
 
 /// PCM level in dBFS to dB SACD.

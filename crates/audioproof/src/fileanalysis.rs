@@ -6,7 +6,7 @@ use crate::control::Control;
 use crate::decode::decode_stream;
 use crate::dsd::{sha256_path_with, DsdFile};
 use crate::error::{Error, Result};
-use crate::levels::ref_dbfs;
+use crate::levels::{db_value, ref_dbfs};
 use crate::modulator::DSD_BASE;
 use dsd_signal::fft::{rfft, rfftfreq};
 use dsd_signal::window::{get_window, Window};
@@ -46,8 +46,9 @@ pub fn half_up(v: f64) -> i64 {
     (v + 0.5).floor() as i64
 }
 
+/// An amplitude in dB, minus infinity for zero.
 pub fn db(x: f64) -> f64 {
-    20.0 * x.max(1e-300).log10()
+    20.0 * x.log10()
 }
 
 /// Level and dynamic-range statistics of PCM that arrives in pieces.
@@ -129,21 +130,26 @@ impl StreamStats {
             let mut p = peak.clone();
             p.sort_by(|a, b| b.partial_cmp(a).unwrap());
             let p2 = p[if nblocks > 1 { 1 } else { 0 }];
-            let d = db(p2) - db(top_rms);
+            // silence has no range
+            let d = if top_rms > 0.0 {
+                db(p2) - db(top_rms)
+            } else {
+                0.0
+            };
             drs.push(d);
-            per.push(json!({"dr_db": d, "rms_top_dbfs": db(top_rms), "peak2_dbfs": db(p2)}));
+            per.push(json!({"dr_db": db_value(d), "rms_top_dbfs": db_value(db(top_rms)), "peak2_dbfs": db_value(db(p2))}));
         }
         let mean = drs.iter().sum::<f64>() / drs.len() as f64;
         Ok(
             json!({"method": "Pleasurize Music Foundation DR, audioproof implementation", "blocks": nblocks, "block_s": self.block_s,
-                  "top_share": self.top, "channels": per, "dr_db": round2(mean), "dr": half_up(mean)}),
+                  "top_share": self.top, "channels": per, "dr_db": db_value(round2(mean)), "dr": mean.is_finite().then(|| half_up(mean))}),
         )
     }
 
     fn level_of(peak: f64, rms: f64) -> Value {
         let (p, r) = (db(peak), db(rms));
         let rf = ref_dbfs();
-        json!({"peak_dbfs": round2(p), "rms_dbfs": round2(r), "peak_db_sacd": round2(p - rf), "rms_db_sacd": round2(r - rf), "crest_db": round2(p - r)})
+        json!({"peak_dbfs": db_value(round2(p)), "rms_dbfs": db_value(round2(r)), "peak_db_sacd": db_value(round2(p - rf)), "rms_db_sacd": db_value(round2(r - rf)), "crest_db": round2(p - r)})
     }
 
     pub fn levels(&self) -> Vec<Value> {
@@ -156,7 +162,7 @@ impl StreamStats {
         let peak = db(self.maxabs.iter().cloned().fold(0.0, f64::max));
         let rms = db((self.sumsq.iter().sum::<f64>() / (self.count * self.channels) as f64).sqrt());
         let rf = ref_dbfs();
-        json!({"peak_dbfs": round2(peak), "rms_dbfs": round2(rms), "peak_db_sacd": round2(peak - rf), "rms_db_sacd": round2(rms - rf)})
+        json!({"peak_dbfs": db_value(round2(peak)), "rms_dbfs": db_value(round2(rms)), "peak_db_sacd": db_value(round2(peak - rf)), "rms_db_sacd": db_value(round2(rms - rf))})
     }
 }
 
@@ -257,7 +263,7 @@ pub fn band_levels(freqs: &[f64], psd: &[Vec<f64>]) -> Vec<Value> {
     BANDS
         .iter()
         .map(|&(name, lo, hi)| {
-            let dbs: Vec<f64> = psd
+            let dbs: Vec<Value> = psd
                 .iter()
                 .map(|ch| {
                     let p: f64 = freqs
@@ -267,7 +273,7 @@ pub fn band_levels(freqs: &[f64], psd: &[Vec<f64>]) -> Vec<Value> {
                         .map(|(_, v)| v)
                         .sum::<f64>()
                         * df;
-                    round2(10.0 * (p.max(1e-300) / REF_POWER).log10())
+                    db_value(round2(10.0 * (p / REF_POWER).log10()))
                 })
                 .collect();
             json!({"band": name, "lo_hz": lo, "hi_hz": hi, "db": dbs})
@@ -294,7 +300,7 @@ pub fn thin_spectrum(freqs: &[f64], psd: &[Vec<f64>]) -> Value {
     idx.dedup();
     idx.retain(|&i| i > 0 && i < freqs.len());
     json!({"f": idx.iter().map(|&i| np_round(freqs[i], 1)).collect::<Vec<_>>(),
-           "db": psd.iter().map(|p| idx.iter().map(|&i| np_round(10.0 * (p[i].max(1e-300) / REF_POWER).log10(), 2)).collect::<Vec<_>>()).collect::<Vec<_>>()})
+           "db": psd.iter().map(|p| idx.iter().map(|&i| db_value(np_round(10.0 * (p[i] / REF_POWER).log10(), 2))).collect::<Vec<_>>()).collect::<Vec<_>>()})
 }
 
 /// Decode `f` to 44.1 kHz PCM chunk by chunk and hand each chunk (`[channel][sample]`) to `each`. Each

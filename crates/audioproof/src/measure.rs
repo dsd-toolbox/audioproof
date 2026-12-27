@@ -12,7 +12,7 @@ use crate::encodefile::encode_to_file;
 use crate::error::{Error, Result};
 use crate::fileanalysis::round2;
 use crate::floor::{self, slice};
-use crate::levels::{peak_dbfs, ref_dbfs};
+use crate::levels::{amp_to_db, db_of, db_value, peak_dbfs, ref_dbfs};
 use crate::onebit;
 use crate::outformat;
 use crate::repeat::Realisation;
@@ -190,7 +190,7 @@ pub fn grid_layout(in_rate: u32) -> (usize, usize, usize, usize) {
 }
 
 fn f(v: &Value, k: &str) -> f64 {
-    v[k].as_f64().unwrap_or(f64::NAN)
+    db_of(&v[k]).unwrap_or(f64::NAN)
 }
 
 pub(crate) fn tpdf(n: usize, rng: &mut Pcg64) -> Vec<f64> {
@@ -243,7 +243,7 @@ fn spectrum_arrays(
         let hz = i as f64 * fs / n as f64;
         if hz >= fmin && hz <= hi {
             fl.push(hz);
-            pl.push(an::db(pv) + off);
+            pl.push(an::db_drawn(pv) + off);
         }
     }
     if fl.len() > 2000 {
@@ -407,7 +407,7 @@ fn judge_stability(levels: &mut Map<String, Value>, base: &str) {
     let worst = |s: &Value| -> f64 {
         ["thdn_start_db", "thdn_end_db"]
             .iter()
-            .map(|k| s[*k].as_f64().unwrap_or(f64::INFINITY))
+            .map(|k| db_of(&s[*k]).unwrap_or(f64::INFINITY))
             .fold(f64::NEG_INFINITY, f64::max)
     };
     let limit = levels
@@ -895,7 +895,7 @@ impl Ctx<'_, '_> {
             let sy = tail(seg, n);
             let mut m = tm(sy, fsf, f_tone, n);
             m["level_dbfs"] = json!(l);
-            m["error_db"] = json!(f(&m, "fundamental_dbfs") - l);
+            m["error_db"] = db_value(f(&m, "fundamental_dbfs") - l);
             rows.push(m);
         }
         let (ypk, fspk, _) = self.ch.run1(
@@ -907,7 +907,7 @@ impl Ctx<'_, '_> {
         let npk = nfft_for(fspk as f64, REF_NFFT);
         let mut pk = tm(tail(&ypk, npk), fspk as f64, f_tone, npk);
         pk["level_dbfs"] = json!(peak_dbfs());
-        pk["error_db"] = json!(f(&pk, "fundamental_dbfs") - peak_dbfs());
+        pk["error_db"] = db_value(f(&pk, "fundamental_dbfs") - peak_dbfs());
         let first_closest = |target: f64| -> usize {
             let mut best = (0, f64::MAX);
             for (i, r) in rows.iter().enumerate() {
@@ -1093,7 +1093,7 @@ impl Ctx<'_, '_> {
             let fc = cfreq(fq);
             let p = an::power_spectrum(sy, n, an::Win::Bh7);
             let k = an::tone_bin(fc, n, fsf);
-            lv.push(an::db(an::lobe_power(
+            lv.push(an::db_drawn(an::lobe_power(
                 &p,
                 k,
                 an::LOBE.min(1.max(k.saturating_sub(1))),
@@ -1449,7 +1449,7 @@ impl Ctx<'_, '_> {
         let silent = self
             .m
             .get("noise_idle_pattern_a_weighted_dbfs")
-            .and_then(Value::as_f64)
+            .and_then(db_of)
             .filter(|v| *v < SILENCE_DBFS);
         if let Some(v) = silent {
             self.notes.push(format!("The DSD idle pattern read {v:.0} dBFS (A-weighted). That is digital silence, below any noise the arithmetic can show, and says nothing about the device's noise floor."));
@@ -1523,7 +1523,7 @@ impl Ctx<'_, '_> {
         self.m.insert("dc".into(), an::dc_offset(y));
         let pd_db: Vec<f64> = p[1..]
             .iter()
-            .map(|&v| an::db(v / (fsf / n as f64)) + an::SINE_REF_DB)
+            .map(|&v| an::db_drawn(v / (fsf / n as f64)) + an::SINE_REF_DB)
             .collect();
         let (fl, pl) = thin_log(&fr[1..], &pd_db, 48.0, 10.0);
         // the noise of the 24-bit words a decoder writes, at the level of the input like the rest; DSD has no words
@@ -1563,7 +1563,7 @@ impl Ctx<'_, '_> {
             self.m.insert("noise_wide".into(), ou["bands"].clone());
             let pud_db: Vec<f64> = pu[1..]
                 .iter()
-                .map(|&v| an::db(v / (ur as f64 / nu as f64)) + an::SINE_REF_DB)
+                .map(|&v| an::db_drawn(v / (ur as f64 / nu as f64)) + an::SINE_REF_DB)
                 .collect();
             let (flu, plu) = thin_log(&fu[1..], &pud_db, 48.0, 10.0);
             self.plots.insert(
@@ -1697,7 +1697,7 @@ impl Ctx<'_, '_> {
             .collect::<Vec<_>>());
         pmt["tone_db"] = json!(bins
             .iter()
-            .map(|&b| an::db(acc[b]) + an::SINE_REF_DB)
+            .map(|&b| an::db_drawn(acc[b]) + an::SINE_REF_DB)
             .collect::<Vec<_>>());
         self.plots.insert("multitone".into(), pmt);
         self.m.insert("multitone".into(), json!({"headline": headline, "avg1": avg1, "averages": periods, "output_rate": out_fs, "analysis_rate": fs,
@@ -1884,7 +1884,7 @@ impl Ctx<'_, '_> {
                 check["same_output_for_same_input"] = json!(both[0] == both[1]);
             }
             let bm = an::channel_match(tail(&both[0], n), tail(&both[1], n), fs3 as f64, f0, n);
-            out.insert(format!("{}", fq as i64), json!({"left_to_right_db": an::crosstalk(&ld, &rs, fs as f64, f0, n), "right_to_left_db": an::crosstalk(&rd, &ls, fs2 as f64, f0, n),
+            out.insert(format!("{}", fq as i64), json!({"left_to_right_db": db_value(an::crosstalk(&ld, &rs, fs as f64, f0, n)), "right_to_left_db": db_value(an::crosstalk(&rd, &ls, fs2 as f64, f0, n)),
                 "gain_diff_db": bm["gain_diff_db"], "phase_diff_deg": bm["phase_diff_deg"]}));
         }
         self.m.insert("crosstalk".into(), Value::Object(out));
@@ -2021,7 +2021,7 @@ impl Ctx<'_, '_> {
             let p = an::power_spectrum(tail(&y, n), n, an::Win::Bh7);
             let fr = an::freqs(n, fs as f64);
             let i = an::tone_bin(out_rate - fc, n, fs as f64);
-            rows.push(json!({"tone_hz": fc, "alias_hz": fr[i], "image_db": an::db(an::lobe_power(&p, i, an::LOBE)) - ref_rms}));
+            rows.push(json!({"tone_hz": fc, "alias_hz": fr[i], "image_db": db_value(an::db(an::lobe_power(&p, i, an::LOBE)) - ref_rms)}));
         }
         let mut worst = &rows[0];
         for r in &rows {
@@ -2094,7 +2094,7 @@ impl Ctx<'_, '_> {
             let p = an::power_spectrum(tail(&y, n), n, an::Win::Bh7);
             let fr = an::freqs(n, fs as f64);
             let i = an::tone_bin(ir - ft, n, fs as f64);
-            rows.push(json!({"tone_hz": ft, "image_hz": fr[i], "image_db": an::db(an::lobe_power(&p, i, an::LOBE)) - ref_rms}));
+            rows.push(json!({"tone_hz": ft, "image_hz": fr[i], "image_db": db_value(an::db(an::lobe_power(&p, i, an::LOBE)) - ref_rms)}));
         }
         let mut worst = &rows[0];
         for r in &rows {
@@ -2189,7 +2189,6 @@ impl Ctx<'_, '_> {
                 .iter()
                 .map(|&i| rms[i])
                 .fold(0.0, f64::max)
-                .max(1e-300)
                 / base_rms)
                 .log10()
         };
@@ -2202,7 +2201,7 @@ impl Ctx<'_, '_> {
                 "burst_start_ms": (t_b0 - t_b1) * 1000.0,
             }),
         );
-        let mut ov = json!({"burst_level_dbfs": burst_db, "burst_ms": burst_s * 1000.0, "recovery_ms": rec_ms, "residual_peak_over_baseline_db": peak_excess,
+        let mut ov = json!({"burst_level_dbfs": burst_db, "burst_ms": burst_s * 1000.0, "recovery_ms": rec_ms, "residual_peak_over_baseline_db": db_value(peak_excess),
             "method": "1 kHz at -60 dB SACD, 50 ms burst; residual (300 Hz-20 kHz, 1 kHz fitted out) in 5 ms windows back within 3 dB of its pre-burst level; resolution about 10 ms (5 ms windows, the recovery is read to the end of the last window that is out)"});
         self.attach_design("overload", &mut ov)?;
         self.m.insert("overload_recovery".into(), ov);
@@ -2346,9 +2345,9 @@ impl Ctx<'_, '_> {
             p_res += (d[i] - model).norm_sqr();
         }
         self.m.insert("rate_null".into(), json!({
-            "null_db": 10.0 * (p_res.max(1e-300) / p_sig).log10(),
+            "null_db": db_value(an::db(p_res / p_sig)),
             "delay_us": -(slope - lag as f64 / fsf) * 1e6,
-            "gain_db": if g > 0.0 { 20.0 * g.log10() } else { -400.0 },
+            "gain_db": db_value(amp_to_db(g)),
             "inverted": icpt.cos() < 0.0,
             "target_rate": target_rate,
             "analysis_rate": fs,

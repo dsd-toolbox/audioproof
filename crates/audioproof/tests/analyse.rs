@@ -1,6 +1,7 @@
 //! Every analyser against the recorded Python results (small synthetic records).
 mod common;
 use audioproof::analyse::*;
+use audioproof::levels::SILENT;
 use common::*;
 use serde_json::Value;
 
@@ -236,6 +237,11 @@ fn analysers_match_python() {
         if fname.starts_with("dynamic_range") {
             own_tone(&got, &mut want);
         }
+        if fname == "alias_images" {
+            // nothing is left beside the harmonics; Python had -3000 dB for that, its smallest number
+            assert_eq!(want["image_db"], -3000.0);
+            want["image_db"] = SILENT.into();
+        }
         same(fname, &got, &want, TOL, &mut worst);
         n += 1;
     }
@@ -325,4 +331,61 @@ fn a_tone_that_drops_out_in_one_window_is_not_measured() {
         r["dr_a_db"].is_null() && r["not_measured"].is_string(),
         "{r}"
     );
+}
+
+/// Every number of a result that is large enough to be a floor of the arithmetic and no level.
+fn absurd(path: &str, v: &Value, found: &mut Vec<String>) {
+    match v {
+        Value::Number(x) if path.contains("db") && x.as_f64().unwrap().abs() > 1000.0 => {
+            found.push(format!("{path}: {x}"));
+        }
+        Value::Object(o) => o
+            .iter()
+            .for_each(|(k, v)| absurd(&format!("{path}/{k}"), v, found)),
+        Value::Array(a) => a.iter().for_each(|v| absurd(path, v, found)),
+        _ => {}
+    }
+}
+
+/// GitHub issue 38: exact zeros are minus infinity, as in SoX and ffmpeg, and never a large finite number.
+#[test]
+fn exact_silence_is_minus_infinity() {
+    let (fs, n) = (48_000.0, 1usize << 14);
+    let f0 = 341.0 * fs / n as f64;
+    let zeros = vec![0.0; 3 * n];
+    let band = (20.0, 20_000.0);
+    let noise = noise_floor(&zeros, fs, n, 4, &[band]).0;
+    for k in ["a_weighted_dbfs", "unweighted_dbfs", "density_1k_dbfs_hz"] {
+        assert_eq!(noise[k], SILENT, "{k}");
+    }
+    assert_eq!(noise["bands"]["20-20000"], SILENT);
+    let tone = tone_metrics(&zeros, fs, f0, n, band, 9, None);
+    assert_eq!(tone["fundamental_dbfs"], SILENT);
+    // a ratio to nothing is not measured: silence is no perfect tone
+    for k in ["thd_db", "thdn_db", "thdn_a_db", "sinad_db"] {
+        assert!(tone[k].is_null(), "{k}: {}", tone[k]);
+    }
+    let range = dynamic_range(&zeros, fs, f0, n, band);
+    assert_eq!(range["noise_dbfs"], SILENT);
+    assert!(range["dr_db"].is_null() && range["not_measured"].is_string());
+    assert_eq!(dc_offset(&zeros)["dc_dbfs"], SILENT);
+    assert_eq!(tone_level_db(&zeros, fs, f0, n), f64::NEG_INFINITY);
+    let sine: Vec<f64> = (0..n)
+        .map(|k| (2.0 * std::f64::consts::PI * f0 * k as f64 / fs).sin())
+        .collect();
+    assert_eq!(crosstalk(&sine, &zeros, fs, f0, n), f64::NEG_INFINITY);
+    let all = serde_json::json!({
+        "noise_db": noise, "tone_db": tone, "range_db": range,
+        "ultrasonic_db": ultrasonic_peak(&zeros, fs, n, 4, 5_000.0, None, &[(5_000.0, 10_000.0)]),
+        "smpte_db": imd_smpte(&zeros, fs, n, 60.0, 7_000.0, 4),
+        "ccif_db": imd_ccif(&zeros, fs, n, 19_000.0, 20_000.0),
+        "multitone_db": multitone_metrics(&zeros, fs, n, &[100, 200], 2, None, 20_000.0),
+        "jtest_db": jtest_metrics(&zeros, fs, n, 2, 24, None, 6.0, -3.0),
+        "linearity_db": linearity(&zeros, &[(-6.0, 0, n)], fs, f0, n, 0.0),
+        "alias_db": alias_images(&zeros, fs, f0, n),
+    });
+    let mut found = vec![];
+    absurd("", &all, &mut found);
+    found.retain(|p| !p.contains("_hz:"));
+    assert!(found.is_empty(), "{found:?}");
 }

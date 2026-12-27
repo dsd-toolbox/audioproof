@@ -1,7 +1,7 @@
 //! `analyse_file` on a small DSD64 file against what the Python 0.1.4 reports for the same file.
 use audioproof::control::NoControl;
 use audioproof::dsd::{write_file, DsdFile, Kind};
-use audioproof::fileanalysis::{analyse_file, band_levels, spectrum};
+use audioproof::fileanalysis::{analyse_file, band_levels, spectrum, StreamStats};
 use audioproof::modulator::encode;
 use dsd_signal::fft::rfft;
 use dsd_signal::window::{get_window, Window};
@@ -143,6 +143,26 @@ fn compare_noise_of_20_to_50_khz(mult: u32, amp: f64) {
     let what = format!("DSD{} amplitude {amp}", 64 * mult);
     println!("{what}: {got:.2} dB, reference {want:.2} dB, short Hann window {leaky:.2} dB");
     assert!((got - want).abs() <= 0.2, "{what}: {got} against {want}");
+}
+
+/// GitHub issue 38: a silent channel beside one that plays.
+#[test]
+fn exact_silence_is_minus_infinity() {
+    let fs = 44_100;
+    let mut stats = StreamStats::new(2, fs, 3.0, 0.2);
+    let tone: Vec<f64> = (0..7 * fs)
+        .map(|k| 0.5 * (2.0 * std::f64::consts::PI * 1000.0 * k as f64 / fs as f64).sin())
+        .collect();
+    stats.update(&[tone, vec![0.0; 7 * fs as usize]]);
+    let levels = stats.levels();
+    assert!((num(&levels[0]["peak_dbfs"]) + 6.02).abs() < 0.01);
+    for k in ["peak_dbfs", "rms_dbfs", "peak_db_sacd", "rms_db_sacd"] {
+        assert_eq!(levels[1][k], "-inf", "{k}");
+    }
+    assert!(levels[1]["crest_db"].is_null());
+    let dr = stats.dr().unwrap();
+    assert_eq!(dr["channels"][1]["rms_top_dbfs"], "-inf");
+    assert_eq!(dr["channels"][1]["dr_db"], 0.0);
 }
 
 #[test]

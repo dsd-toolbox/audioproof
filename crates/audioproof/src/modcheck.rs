@@ -10,7 +10,7 @@ use crate::device::{self, run_template, DsdOut, Work, PEAK_LIMIT};
 use crate::dsd::{sha256_path, sha256_path_with, DsdFile, DsdWriter, Kind};
 use crate::encodefile::encode_to_file;
 use crate::error::{Error, Result};
-use crate::levels::{peak_dbfs, ref_dbfs};
+use crate::levels::{db_of, db_value, peak_dbfs, ref_dbfs, SILENT};
 use crate::rng::Pcg64;
 use crate::signals as sg;
 use crate::wav::{write_wav, Subtype};
@@ -742,7 +742,7 @@ fn bitstream_spectrum(
             .sum();
         bands.insert(
             format!("{}-{} kHz", lo / 1e3, hi / 1e3),
-            json!(an::db(s) + an::SINE_REF_DB),
+            db_value(an::db(s) + an::SINE_REF_DB),
         );
     }
     let oob: f64 = p
@@ -755,8 +755,8 @@ fn bitstream_spectrum(
     Ok(json!({
         "bands_dbfs": bands,
         "bin_hz": r as f64 / nfft as f64,
-        "total_dbfs": an::db(tot) + an::SINE_REF_DB,
-        "oob_100k_1m_dbfs": an::db(oob) + an::SINE_REF_DB,
+        "total_dbfs": db_value(an::db(tot) + an::SINE_REF_DB),
+        "oob_100k_1m_dbfs": db_value(an::db(oob) + an::SINE_REF_DB),
     }))
 }
 
@@ -841,7 +841,7 @@ pub fn judge(
         if l.form == "full" && form != "full" {
             continue;
         }
-        let sv = src.and_then(|m| m.get(l.key)).and_then(|v| v.as_f64());
+        let sv = src.and_then(|m| m.get(l.key)).and_then(db_of);
         let lim = effective_limit(l.kind, l.limit, l.source_rule, sv);
         let raw = f_map.get(l.key);
         let mut row = json!({
@@ -870,11 +870,11 @@ pub fn judge(
                 row["note"] = json!("not measured");
             }
             Some(v) => {
-                let mut x = v.as_f64().unwrap_or(f64::NAN);
+                let mut x = db_of(v).unwrap_or(f64::NAN);
                 if l.source_rule == Some("rel") && l.key.starts_with("level_") {
                     if let Some(s) = sv {
                         x -= s;
-                        row["value"] = json!(x);
+                        row["value"] = db_value(x);
                     }
                 }
                 let pass = if !x.is_finite() {
@@ -907,18 +907,18 @@ fn derive(f_map: &mut Map<String, Value>) {
         .cloned()
         .collect();
     for k in keys {
-        if let (Ok(step), Some(base), Some(val)) = (k[8..].parse::<i32>(), lv0, f_map[&k].as_f64())
+        if let (Ok(step), Some(base), Some(val)) = (k[8..].parse::<i32>(), lv0, db_of(&f_map[&k]))
         {
             let e = val - (base - step as f64);
             if step == 60 || step == 100 {
-                f_map.insert(format!("level_m{step}_error_db"), json!(e));
+                f_map.insert(format!("level_m{step}_error_db"), db_value(e));
             }
             errs.push(e);
         }
     }
     if errs.len() >= LADDER_DB.len() {
         if let Some(mx) = errs.into_iter().max_by(|a, b| a.abs().total_cmp(&b.abs())) {
-            f_map.insert("level_ladder_error_db".into(), json!(mx));
+            f_map.insert("level_ladder_error_db".into(), db_value(mx));
         }
     }
     if let (Some(a), Some(d)) = (
@@ -963,7 +963,7 @@ fn analyse_tag(
             f_map.insert("thd_0_db".into(), m["thd_db"].clone());
             f_map.insert(
                 "gain_db".into(),
-                json!(m["fundamental_dbfs"].as_f64().unwrap() - ref_dbfs()),
+                db_value(db_of(&m["fundamental_dbfs"]).unwrap_or(f64::NAN) - ref_dbfs()),
             );
             extra.insert("largest_harmonic".into(), m["largest_harmonic"].clone());
             if stream.channels() > 1 {
@@ -1002,7 +1002,7 @@ fn analyse_tag(
             );
             f_map.insert(
                 "_level_m60".into(),
-                json!(an::tone_level_db(&y, fsf, f0, NFFT)),
+                db_value(an::tone_level_db(&y, fsf, f0, NFFT)),
             );
         }
         "tone_peak" => {
@@ -1044,11 +1044,10 @@ fn analyse_tag(
                 f_map.insert("noise_50k_dbfs".into(), out["bands"]["20-50000"].clone());
                 f_map.insert("noise_100k_dbfs".into(), out["bands"]["20-100000"].clone());
                 f_map.insert("noise_a_dbfs".into(), out["a_weighted_dbfs"].clone());
-                let dc = an::dc_offset(&y)["dc_dbfs"]
-                    .as_f64()
-                    .unwrap_or(-400.0)
-                    .max(-400.0);
-                f_map.insert("dc_zero_dbfs".into(), json!(dc));
+                f_map.insert(
+                    "dc_zero_dbfs".into(),
+                    an::dc_offset(&y)["dc_dbfs"].clone(),
+                );
                 let mut sp = bitstream_spectrum(stream, 0, 0.5, 1 << 16, 31)?;
                 f_map.insert(
                     "oob_100k_1m_dbfs".into(),
@@ -1061,7 +1060,7 @@ fn analyse_tag(
             } else {
                 f_map.insert(
                     "_level_m100".into(),
-                    json!(an::db(an::lobe_power(&p, k1, an::LOBE)) + an::SINE_REF_DB),
+                    db_value(an::db(an::lobe_power(&p, k1, an::LOBE)) + an::SINE_REF_DB),
                 );
                 extra.insert(
                     "tiny_dc_out".into(),
@@ -1123,11 +1122,11 @@ fn analyse_tag(
                     + an::SINE_REF_DB;
             f_map.insert(
                 "known_thd_error_db".into(),
-                json!(m["thd_db"].as_f64().unwrap() - KNOWN_H3_DB),
+                db_value(db_of(&m["thd_db"]).unwrap_or(f64::NAN) - KNOWN_H3_DB),
             );
             f_map.insert(
                 "known_noise_error_db".into(),
-                json!(m["noise_dbfs"].as_f64().unwrap() - want),
+                db_value(db_of(&m["noise_dbfs"]).unwrap_or(f64::NAN) - want),
             );
             extra.insert("known".into(), json!({"thd_db": m["thd_db"], "noise_dbfs": m["noise_dbfs"], "noise_expected_dbfs": want}));
         }
@@ -1156,7 +1155,7 @@ fn analyse_tag(
                 None,
             )["thdn_db"]
                 .as_f64()
-                .unwrap();
+                .unwrap_or(f64::NAN);
             let b = an::tone_metrics(
                 &pcm_win(
                     stream,
@@ -1176,7 +1175,7 @@ fn analyse_tag(
                 None,
             )["thdn_db"]
                 .as_f64()
-                .unwrap();
+                .unwrap_or(f64::NAN);
             f_map.insert("hold_thdn_drift_db".into(), json!(b - a));
             extra.insert("hold".into(), json!({"seconds": HOLD_S, "thdn_start_db": a, "thdn_end_db": b, "longest_run": s["longest_run"]}));
         }
@@ -1211,7 +1210,7 @@ fn analyse_tag(
             let y = win(LEAD_S, 0)?;
             f_map.insert(
                 format!("_level_m{}", &t[7..]),
-                json!(an::tone_level_db(&y, fsf, f0, NFFT)),
+                db_value(an::tone_level_db(&y, fsf, f0, NFFT)),
             );
         }
         t if t.starts_with("tone_") => {
@@ -1752,8 +1751,10 @@ pub fn table(res: &Value) -> String {
                 "none".to_string()
             } else if let Some(b) = v["value"].as_bool() {
                 if b { "yes" } else { "NO" }.to_string()
-            } else if let Some(x) = v["value"].as_f64() {
-                if !x.is_finite() || x < -250.0 {
+            } else if let Some(x) = db_of(&v["value"]) {
+                if x == f64::NEG_INFINITY {
+                    SILENT.to_string()
+                } else if !x.is_finite() || x < -250.0 {
                     if x < 0.0 { "below -250" } else { "inf" }.to_string()
                 } else if unit == "deg" || x.abs() < 1.0 {
                     format!("{x:.3}")

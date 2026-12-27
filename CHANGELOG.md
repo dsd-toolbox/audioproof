@@ -36,6 +36,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Fixed
 
+- **Exact digital silence** read as a large finite number, such as -2997 dBFS. It is `"-inf"` in the results now, a text because JSON has no such number, and `-inf` in the tables ([silence](docs/options.md#exact-silence)). THD, THD+N and SINAD of a silent output are `null`, not a perfect figure. `gate` and `compare` take both.
 - `file`: at DSD256 and above, a loud tone in the audio band leaked into the noise of 20 to 50 kHz, which then read too high: by 10 to 25 dB at DSD256, and by about 60 dB at DSD512. The spectrum of files above DSD64 now has a window that does not leak, and lines 43 Hz apart, as DSD64 has. Files at DSD64 read as before.
 
 ## 0.4.0 - 2026-12-25

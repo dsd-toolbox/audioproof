@@ -37,6 +37,8 @@ sine) and `spectrum` (about 270 log-spaced points, dB re the same reference, per
 Reported numbers agree with Python to the printed 0.01 dB (`tests/fileanalysis.rs`). Unreadable
 or unsupported files return `Err(Error::Format(message))`; the message is fit to show.
 
+In every result the level of exact silence is the text `"-inf"`, not a number. `levels::db_of(&value)` reads both as an `f64`.
+
 Peak RSS 93 MB and 6 s for a 60 s DSD256 mono file (Python: 652 MB, 5 s).
 
 ## Produce a stimulus file (available now)

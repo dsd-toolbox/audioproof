@@ -352,6 +352,16 @@ What it cannot show:
 
 Both results have to come from the same conditions: analysis version, device class, DSD rate, output rate, profile, tests, number of channels, rate and source of the test signals. They are in `results.json` under `run` and `metrics`. `--scale 2` doubles what every figure may move.
 
+## Exact silence
+
+A signal of exact zeros has a level of minus infinity. JSON has no number for that, so the results hold the text `"-inf"` in place of the number. The tables print `-inf`. A 24-bit decoder that adds no dither often gives it for the noise.
+
+- The value `null` is something else: the figure was not measured, or it cannot exist. THD and SINAD of a silent output are `null`.
+- `gate` and `compare` count `-inf` as the lowest level there is. When both results have it, they are the same.
+- With `--repeat`, a figure that is silent in some runs only has no interval, and `compare` calls it too uneven.
+- The curves under `plots` keep a number, far below every axis, because a line needs one.
+- The [null test](#the-null-test) is the exception: its lowest level is -400 dB.
+
 ## The suite file
 
 <!-- docs-run: skip="an example, not a command" -->
