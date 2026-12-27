@@ -48,7 +48,9 @@ Other test files have the known answers for these:
 | Density of ultrasonic noise at a frequency | [`analyse.rs`](../crates/audioproof/tests/analyse.rs) |
 | Faults between two channels | [`stereo.rs`](../crates/audioproof/tests/stereo.rs) |
 | Stress test: noise, level, time to come back | [`stress.rs`](../crates/audioproof/tests/stress.rs) |
-| Rate converters (class D) | [`resampler.rs`](../crates/audioproof/tests/resampler.rs) |
+| Rate converters (class D): response, images, aliases, delay | [`resampler.rs`](../crates/audioproof/tests/resampler.rs) |
+| Rate converters, two channels: swapped, mixed and copied channels, one a sample late (within 0.01 microseconds), 1 % of one channel in the other (-40 dB, within 0.05 dB at every tone) | the same |
+| Rate converters at full scale: an output that goes above it, clips, wraps round or keeps headroom; a true peak of +2.98 dBFS (within 0.02 dB); THD+N of a clipped sine, which is a formula (within 0.02 dB) | the same |
 | PCM stages (class E) | [`pcm_stage.rs`](../crates/audioproof/tests/pcm_stage.rs) |
 
 ## What the allowed error covers
