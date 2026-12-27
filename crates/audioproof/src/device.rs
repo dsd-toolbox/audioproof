@@ -7,6 +7,7 @@ use crate::decode::decode_stream;
 use crate::dsd::{DsdFile, Kind};
 use crate::encodefile::encode_to_file;
 use crate::error::{Error, Result};
+use crate::memory::{self, Gate, Place};
 use crate::modulator::EncodeInfo;
 use crate::outformat::{self, AudioFormat};
 use crate::pcm::PcmStream;
@@ -14,7 +15,7 @@ use crate::wav::{write_wav, Subtype};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Converter class under test.
@@ -68,6 +69,8 @@ pub const PEAK_LIMIT: f64 = 0.7143 * 1.0005;
 pub struct Work {
     dir: tempfile::TempDir,
     n: usize,
+    /// Set when tests run side by side: a converter then waits until there is memory for it.
+    pub(crate) memory: Option<Arc<Gate>>,
 }
 
 /// A new directory in `base`, never one that is already there: a converter's files must not go through a folder or a
@@ -92,11 +95,26 @@ impl Work {
         Ok(Work {
             dir: private_dir(&b, "audioproof-", 12)?,
             n: 0,
+            memory: None,
         })
     }
     pub fn path(&mut self, name: &str) -> PathBuf {
         self.n += 1;
         self.dir.path().join(format!("{}-{name}", self.n))
+    }
+    /// Wait until there is memory to convert `input` beside the other tests.
+    pub(crate) fn enter(
+        &self,
+        input: &Path,
+        rate: Option<u32>,
+        ctl: &dyn Control,
+    ) -> Result<Option<Place>> {
+        let Some(gate) = &self.memory else {
+            return Ok(None);
+        };
+        // a class B converter writes more for the same input at a higher rate
+        let load = std::fs::metadata(input)?.len() * u64::from(rate.unwrap_or(1));
+        gate.enter(load, ctl).map(Some)
     }
 }
 
@@ -916,7 +934,13 @@ pub(crate) fn run_template(
     ctl: &dyn Control,
 ) -> Result<()> {
     let words = fill_template(command, &i.to_string_lossy(), &o.to_string_lossy(), rate)?;
-    run_words(&words, work, ctl, POLL, &mut |_| {}).map(|_| ())
+    let place = work.enter(i, rate, ctl)?;
+    let mut watch = |pid| {
+        if let Some(p) = &place {
+            p.saw(memory::peak_kib(pid));
+        }
+    };
+    run_words(&words, work, ctl, POLL, &mut watch).map(|_| ())
 }
 
 /// The words of a command with its file names and its rate.
@@ -950,6 +974,7 @@ pub(crate) fn run_words(
         .ok_or_else(|| Error::Invalid("empty device command".into()))?;
     let errp = work.path("stderr");
     let limit = Duration::from_secs(COMMAND_TIMEOUT_S.load(Ordering::Relaxed));
+    let kills = memory::kernel_kills();
     let started = std::time::Instant::now();
     let mut child = Command::new(prog)
         .args(args)
@@ -979,10 +1004,15 @@ pub(crate) fn run_words(
     };
     if !st.success() {
         let e = std::fs::read_to_string(&errp).unwrap_or_default();
-        return Err(Error::Format(format!(
-            "the device command failed ({st}): {}",
-            e.trim().chars().take(400).collect::<String>()
-        )));
+        let e: String = e.trim().chars().take(400).collect();
+        let mut what = match memory::killed(st, kills) {
+            Some(k) => k,
+            None => format!("the device command failed ({st})"),
+        };
+        if work.memory.is_some() && memory::killed(st, None).is_some() {
+            what += "; one test at a time (--jobs 1) needs the least";
+        }
+        return Err(Error::Format(format!("{what}: {e}")));
     }
     Ok(took)
 }

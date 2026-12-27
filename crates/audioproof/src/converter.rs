@@ -12,6 +12,7 @@ use crate::error::{Error, Result};
 use crate::floor::median;
 use crate::levels::ref_dbfs;
 use crate::measure::{cfreq, DITHER_LSB};
+use crate::memory::peak_kib;
 use crate::outformat::AudioFormat;
 use crate::rng::Pcg64;
 use crate::signals as sg;
@@ -162,6 +163,7 @@ impl Container {
         ctl: &dyn Control,
         watch: Option<&mut dyn FnMut(u32)>,
     ) -> Result<Duration> {
+        let place = work.enter(i, rate, ctl)?;
         let dir = work.path("container");
         std::fs::create_dir(&dir)?;
         let inside = |what: &str, p: &Path| {
@@ -185,7 +187,18 @@ impl Container {
         let name = name.join("-");
         let words = self.arguments(&name, &dir, &words)?;
         let took = match watch {
-            None => run_words(&words, work, ctl, SLOW, &mut |_| {}),
+            None => {
+                // each question takes the engine a moment, and one that runs containers elsewhere never has the answer
+                let (mut pid, mut questions) = (None, 10);
+                run_words(&words, work, ctl, SLOW, &mut |_| {
+                    let Some(place) = &place else { return };
+                    if pid.is_none() && questions > 0 {
+                        questions -= 1;
+                        pid = self.process(&name);
+                    }
+                    place.saw(pid.and_then(peak_kib));
+                })
+            }
             Some(watch) => {
                 let mut pid = None;
                 run_words(&words, work, ctl, FAST, &mut |_| {
@@ -245,26 +258,6 @@ fn owner(_: &Path) -> Result<String> {
 /// Time between two looks at a converter: in a measurement, and when its time and memory are read.
 const SLOW: Duration = Duration::from_millis(20);
 const FAST: Duration = Duration::from_millis(2);
-
-/// The most memory a process and those it started have used so far, in KiB. Linux tells it, and other systems do not here.
-fn peak_kib(pid: u32) -> Option<u64> {
-    let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
-    let own = status
-        .lines()
-        .find_map(|l| l.strip_prefix("VmHWM:"))
-        .and_then(|l| l.split_whitespace().next()?.parse::<u64>().ok());
-    let threads = std::fs::read_dir(format!("/proc/{pid}/task")).ok()?;
-    let children: u64 = threads
-        .flatten()
-        .filter_map(|t| std::fs::read_to_string(t.path().join("children")).ok())
-        .flat_map(|c| {
-            let pids = c.split_whitespace().filter_map(|p| p.parse().ok());
-            pids.collect::<Vec<u32>>()
-        })
-        .filter_map(peak_kib)
-        .sum();
-    Some(own.unwrap_or(0) + children).filter(|k| *k > 0)
-}
 
 /// What converts.
 pub enum Program {
@@ -687,15 +680,5 @@ mod tests {
             assert!(Container::new(Engine::Podman, bad).is_err(), "{bad:?}");
         }
         assert!(Engine::parse("lxc").is_err());
-    }
-
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn the_memory_of_this_process_can_be_read() {
-        // the optimiser leaves out a block nobody reads
-        let held = std::hint::black_box(vec![1u8; 32 << 20]);
-        let kib = peak_kib(std::process::id()).unwrap();
-        assert!(kib as usize >= held.len() / 1024, "{kib}");
-        assert!(peak_kib(u32::MAX).is_none());
     }
 }

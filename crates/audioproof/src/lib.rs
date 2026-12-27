@@ -25,6 +25,7 @@ pub mod identical;
 pub mod levels;
 pub mod matrix;
 pub mod measure;
+mod memory;
 pub mod modcheck;
 pub mod modulator;
 pub mod nulltest;
