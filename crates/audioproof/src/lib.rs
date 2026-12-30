@@ -21,6 +21,7 @@ pub mod error;
 pub mod fileanalysis;
 pub mod flac;
 pub mod floor;
+pub mod floors;
 pub mod gate;
 pub mod identical;
 pub mod levels;

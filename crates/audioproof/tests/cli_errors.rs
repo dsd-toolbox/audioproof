@@ -125,6 +125,7 @@ fn every_command_rejects_bad_values_with_status_2() {
             vec![
                 vec!["modcheck", "--in-rate", "abc"],
                 vec!["modcheck", "--command", "x", "--reference"],
+                vec!["modcheck", "--reference", "--no-floor"],
                 vec!["modcheck", "--bogus"],
                 vec!["modcheck", "--command", ""],
             ],

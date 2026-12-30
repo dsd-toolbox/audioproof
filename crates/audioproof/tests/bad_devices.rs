@@ -333,6 +333,7 @@ fn modcheck() {
             cmd,
             "--rates",
             "512",
+            "--no-floor",
             "--out",
             dir.to_str().unwrap(),
         ];
@@ -516,6 +517,7 @@ fn modcheck_with_the_gain_of_the_converter() {
         &converter("half", "{rate}"),
         "--rates",
         "512",
+        "--no-floor",
         "--gain-db",
         "6.0206",
         "--out",

@@ -373,6 +373,21 @@ pub fn design_floor_h(
     )
 }
 
+/// SINAD of the reference chain at the peak level, with the design the stability guard ends at.
+pub(crate) fn peak_sinad(dsd_rate: u32, ctl: &dyn Control) -> Result<Option<f64>> {
+    let fs = 88_200;
+    let f0 = sg::coherent_freq(1000.0, REF_FS as f64, NFFT);
+    let x = sg::sine(
+        f0,
+        peak_dbfs(),
+        fs as f64,
+        (2.2 * fs as f64) as usize,
+        0.0,
+    );
+    let (y, _) = encode_decode(&x, fs, dsd_rate, None, REF_FS, 20000.0, ctl)?;
+    Ok(tone_row(&y, f0)["sinad_db"].as_f64())
+}
+
 pub fn reference_floor(dsd_rate: u32, ctl: &dyn Control) -> Result<Value> {
     reference_floor_at(dsd_rate, 88200, ctl)
 }

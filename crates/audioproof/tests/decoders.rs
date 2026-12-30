@@ -148,6 +148,7 @@ fn modcheck_takes_a_dsd64_source() {
             out_dir: None,
             gain_db: 0.0,
             stimuli: None,
+            floor: true,
         },
         &NoControl,
     )
@@ -171,4 +172,9 @@ fn modcheck_takes_a_dsd64_source() {
     assert_eq!(dev["ripple_db"].as_f64().unwrap(), 0.0);
     assert_eq!(dev["overload_recovered"], true);
     assert!(rate["tables"]["burst_saturated"] == true);
+    // the source is the floor of a copy
+    let rows = rate["verdict"].as_array().unwrap();
+    let row = rows.iter().find(|r| r["key"] == "thdn_0_db").unwrap();
+    assert_eq!(row["test_signal_db"], row["value"]);
+    assert_eq!(row["at_floor"], true);
 }
