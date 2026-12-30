@@ -2551,11 +2551,13 @@ fn run_step(
     };
     let mut not_run = Map::new();
     let r: T = match name {
-        "reference_floor" => floor::reference_floor_with(dev.dsd_rate(), 88200, dev.stop_band(), ctl)
-            .map(|v| {
-                ctx.m.insert("reference_floor".into(), v);
-            })
-            .map_err(Skip::Fail),
+        "reference_floor" => {
+            floor::reference_floor_with(dev.dsd_rate(), 88200, dev.stop_band(), ctl)
+                .map(|v| {
+                    ctx.m.insert("reference_floor".into(), v);
+                })
+                .map_err(Skip::Fail)
+        }
         "levels" => ctx.levels(),
         "thdn_freq" => ctx.thdn_freq(),
         "frequency_response" => ctx.fr(profile == "quick"),

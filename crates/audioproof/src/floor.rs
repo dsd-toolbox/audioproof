@@ -432,9 +432,7 @@ pub(crate) fn peak_sinad(
     let fs = 88_200;
     let f0 = sg::coherent_freq(1000.0, REF_FS as f64, NFFT);
     let x = sg::sine(f0, peak_dbfs(), fs as f64, (2.2 * fs as f64) as usize, 0.0);
-    let (y, _) = encode_decode_with(
-        &x, fs, dsd_rate, None, 1.0, REF_FS, 20000.0, stop_band, ctl,
-    )?;
+    let (y, _) = encode_decode_with(&x, fs, dsd_rate, None, 1.0, REF_FS, 20000.0, stop_band, ctl)?;
     Ok(tone_row(&y, f0)["sinad_db"].as_f64())
 }
 
@@ -600,10 +598,7 @@ fn compute_floor(
         "meets_target".into(),
         json!(g(&Value::Object(ch), "thdn_db") <= TARGET_DB),
     );
-    out.insert(
-        "chain_range".into(),
-        chain_range_with(dsd_rate, stop_band),
-    );
+    out.insert("chain_range".into(), chain_range_with(dsd_rate, stop_band));
     if stop_band != StopBand::Db160 {
         out.insert("decoder_stop_band_db".into(), json!(stop_band.db()));
     }
