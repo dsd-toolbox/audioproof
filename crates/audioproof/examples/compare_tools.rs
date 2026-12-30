@@ -50,9 +50,11 @@ const LIMIT_CHAIN: f64 = 0.1;
 const LIMIT_RECORD: f64 = 0.6;
 /// Loudness: half of what EBU Tech 3341 allows.
 const LIMIT_LOUDNESS: f64 = 0.05;
-/// White noise behind a filter has the power of this much of its band, Hz: the notch at `TONE_HZ` with a Q of 2 up to 22 kHz, the
-/// CCIR-RMS weighting, and both. Sums over the formulas of the filters.
-const NOTCH_WIDTH: f64 = 21_230.2;
+/// White noise behind a filter has the power of this much of its band, Hz: a low-pass that falls from 20 to 24 kHz (a Kaiser window
+/// for 100 dB), with the notch at `TONE_HZ` with a Q of 2, the CCIR-RMS weighting, and that with the notch. Sums over the formulas
+/// of the filters.
+const LOW_PASS_WIDTH: f64 = 21_653.1;
+const NOTCH_WIDTH: f64 = LOW_PASS_WIDTH - 769.8;
 const CCIR_WIDTH: f64 = 29_564.5;
 const CCIR_NOTCH_WIDTH: f64 = 29_042.7;
 /// ITU-R BS.468-4, table 1: frequency and response in dB. CCIR-RMS is 5.6 dB lower.
@@ -491,7 +493,8 @@ fn ffmpeg(program: &str, path: &Path, what: Reading) -> Res<f64> {
         Reading::Level | Reading::Noise => rms(&band),
         Reading::Thdn => Ok(rms(&format!("{notch}{band}"))? - rms(&band)?),
         Reading::NotchThdn => {
-            let wide = pass(0, 22_000);
+            // steep, so it ends where it lets the same noise through
+            let wide = pass(0, LOW_PASS_WIDTH as u32);
             Ok(rms(&format!("{wide_notch}{wide}"))? - rms(&wide)?)
         }
         Reading::Ccir => rms(&ccir),

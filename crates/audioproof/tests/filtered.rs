@@ -59,9 +59,13 @@ fn through_notch(hz: f64, tone: f64, fs: f64) -> f64 {
     above / (above + (half * at.sin()).powi(2))
 }
 
-/// The part of the power of white noise at `fs` that `power` lets through behind the low-pass, whose middle is 22 kHz. In dB.
+/// The low-pass lets as much white noise through as one that ends here: half the rate times the sum of its squared taps, which a
+/// Kaiser window for 100 dB and 20 to 24 kHz gives at every rate.
+const LOW_PASS_HZ: f64 = 21_652.0;
+
+/// The part of the power of white noise at `fs` that `power` lets through behind the low-pass, in dB. Up to 48 kHz it does nothing.
 fn share(fs: f64, power: impl Fn(f64) -> f64) -> f64 {
-    let top = (fs / 2.0).min(if fs > 48_000.0 { 22_000.0 } else { fs });
+    let top = if fs > 48_000.0 { LOW_PASS_HZ } else { fs / 2.0 };
     let sum: f64 = (0..top as usize).map(|k| power(k as f64 + 0.5)).sum();
     10.0 * (sum / (fs / 2.0)).log10()
 }
@@ -90,9 +94,7 @@ fn harmonics_read_as_the_notch_lets_them_through() {
             let r = thdn(&x, fs, tone).unwrap();
             let what = format!("{tone} Hz at {fs}");
             near(&format!("total, {what}"), r.total_dbfs, db(a), 1e-4);
-            // a record need not hold whole periods
-            let within = if tone < 100.0 { 0.03 } else { 0.001 };
-            near(&what, r.ratio_db(), db(rest / a), within);
+            near(&what, r.ratio_db(), db(rest / a), 0.002);
         }
     }
 }
@@ -205,7 +207,7 @@ fn reads_the_polynomial(r: &Value, fs: f64) {
         // above 5120 Hz the harmonics leave the band; further down they are near the dither of the test signal
         if hz <= 5120.0 && level >= -40.0 {
             let want = polynomial_thdn(level, hz, fs);
-            near(&v.to_string(), num(&v["thdn_db"]), want, 0.03);
+            near(&v.to_string(), num(&v["thdn_db"]), want, 0.01);
             assert_eq!(v["at_floor"], false, "{v}");
             read += 1;
         }

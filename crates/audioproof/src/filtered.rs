@@ -119,13 +119,25 @@ fn take_out(x: &mut [f64], fs: f64, hz: Option<f64>) -> f64 {
     (w[1] * w[1] + w[2] * w[2]) / 2.0
 }
 
+/// `x` without what the notch at `hz` needs to settle, and as many whole periods of the tone as are left: harmonics have their
+/// right level, and do not count together, only over whole periods.
+fn notched(x: &[f64], fs: f64, hz: f64) -> Result<Vec<f64>> {
+    let mut y = notch(x, fs, hz)?;
+    let period = fs / hz;
+    let whole = ((y.len() as f64 / period).floor() * period).round() as usize;
+    if whole > 0 {
+        y.drain(..y.len().saturating_sub(whole));
+    }
+    Ok(y)
+}
+
 /// THD+N of the tone `hz` in `x`: what low-pass and notch leave, unweighted, against the whole level behind the low-pass. A
 /// constant offset is not counted.
 pub fn thdn(x: &[f64], fs: f64, hz: f64) -> Result<Thdn> {
     let mut rest = low_pass(x, fs)?;
     let tone = take_out(&mut rest, fs, Some(hz));
     let total_dbfs = dbfs(tone + mean_square(&rest));
-    let rest_dbfs = dbfs(mean_square(&notch(&rest, fs, hz)?));
+    let rest_dbfs = dbfs(mean_square(&notched(&rest, fs, hz)?));
     Ok(Thdn {
         total_dbfs,
         rest_dbfs,
@@ -138,7 +150,7 @@ pub fn noise(x: &[f64], fs: f64, hz: Option<f64>) -> Result<Noise> {
     let mut rest = low_pass(x, fs)?;
     take_out(&mut rest, fs, hz);
     if let Some(hz) = hz {
-        rest = notch(&rest, fs, hz)?;
+        rest = notched(&rest, fs, hz)?;
     }
     Ok(Noise {
         unweighted_dbfs: dbfs(mean_square(&rest)),
