@@ -246,32 +246,38 @@ pub(crate) fn print(rate: &Value, lines: &mut Vec<String>) {
         Some(f64::NEG_INFINITY) => crate::levels::SILENT.to_string(),
         Some(x) => format!("{x:.2}"),
     };
-    let level = |v: &Value| match db_of(v) {
-        None => "-".to_string(),
-        Some(f64::NEG_INFINITY) => "silence".to_string(),
-        Some(x) => sacd_text(x),
-    };
+    // the built-in modulator has no floor but itself
+    let floors = rows.iter().any(|r| !r["at_floor"].is_null());
     lines.push(format!(
         "{name}: noise 20 Hz-20 kHz in dBFS beside a 1 kHz tone, {} runs for each level",
         t["runs"]
     ));
     lines.push(String::new());
-    lines.push(format!(
-        "| Tone, dB SACD | Loop input, dB SACD | Median | Lowest | Highest | Test file | Floor at {name} |"
-    ));
-    lines.push(format!("|---:|{}", "---:|".repeat(6)));
+    let mut head = "| Tone, dB SACD | Loop input, dB SACD | Median | Lowest | Highest |".to_string();
+    if floors {
+        head += &format!(" Test file | Floor at {name} |");
+    }
+    lines.push(head);
+    lines.push(format!("|{}", "---:|".repeat(if floors { 7 } else { 5 })));
     for r in rows {
         let mark = if r["at_floor"] == true { " \\*" } else { "" };
-        lines.push(format!(
-            "| {} | {} | {}{mark} | {} | {} | {} | {} |",
-            level(&r["level_db_sacd"]),
-            level(&r["loop_input_db_sacd"]),
+        let tone = match r["level_db_sacd"].as_f64() {
+            None => "silence".to_string(),
+            Some(x) => format!("{x:.0}"),
+        };
+        let at_loop = r["loop_input_db_sacd"].as_f64();
+        let mut line = format!(
+            "| {tone} | {} | {}{mark} | {} | {} |",
+            at_loop.map_or("-".into(), sacd_text),
             num(&r["noise_dbfs"]),
             num(&r["lowest_dbfs"]),
             num(&r["highest_dbfs"]),
-            num(&r["test_signal_dbfs"]),
-            num(&r["reference_dbfs"]),
-        ));
+        );
+        if floors {
+            let (file, reference) = (&r["test_signal_dbfs"], &r["reference_dbfs"]);
+            line += &format!(" {} | {} |", num(file), num(reference));
+        }
+        lines.push(line);
     }
     lines.push(String::new());
     if let Some(db) = t["change_db"].as_f64() {
@@ -358,8 +364,18 @@ mod tests {
         print(&json!({"name": "DSD64", "noise_modulation": r}), &mut lines);
         let text = lines.join("\n");
         assert!(text.contains("| silence | - | -inf \\* |"), "{text}");
-        assert!(text.contains("| 0.00 | -6.00 | -144.00 |"), "{text}");
+        assert!(text.contains("| 0 | -6.00 | -144.00 |"), "{text}");
         assert!(text.contains("changes by 5.00 dB, that of the built-in modulator by 0.00 dB"));
+        assert!(text.contains("| Test file | Floor at DSD64 |"), "{text}");
+        t.reference = Records::default();
+        let mut lines = vec![];
+        print(
+            &json!({"name": "DSD64", "noise_modulation": t.result(None)}),
+            &mut lines,
+        );
+        let text = lines.join("\n");
+        assert!(!text.contains("Test file"), "{text}");
+        assert!(text.contains("| 0 | - | -144.00 | -144.00 | -144.00 |\n"));
         t.converter[6].pop();
         let r = t.result(None);
         assert_eq!(r["levels"].as_array().unwrap().len(), 6);

@@ -10,7 +10,7 @@ Every command of the program. `audioproof COMMAND --help` lists the options of o
 | `run` | runs a suite file (TOML) and writes `results.json` for each device |
 | `compare-devices` | measures every converter of a suite file with the same signals and makes [one table](#many-converters-in-one-table) of them |
 | `measure` | measures a class A, B or C device given by a command, with free choice of rates and tests |
-| `modcheck` | judges a modulator at DSD512 and DSD1024 against fixed limits; with `--source dsd64` a DSD-to-DSD converter |
+| `modcheck` | judges a modulator at DSD512 and DSD1024 against fixed limits; with `--source` a [DSD-to-DSD converter](high-rates.md#a-dsd-source), with `--noise-modulation` the [noise against the level](high-rates.md#the-noise-against-the-level) |
 | `null` | compares two WAV or AIFF files after aligning them, or one DSD file through two or more [decoders](#the-null-test) |
 | `identical` | checks that two WAV, AIFF or FLAC files [hold the same samples](#the-same-samples) |
 | `resampler` | measures a [PCM to PCM rate converter](#rate-converters) |
@@ -215,7 +215,7 @@ Each record is 0.7 s of a quiet 1 kHz tone, one second of the loud signal, and o
 
 `metrics.stress.rows` has the figures of each signal: noise during it, change of its level, constant offset, longest run of equal bits, and the same after it. `not_measured` names what was left out: a rate the converter does not read, or the level above full scale when it reads no floating point or its `input_format` is 16 or 24 bits. Neither is a fault. How the noise is read without a reference, and what that cannot show, is in the [methodology limits](methodology-limits.md#noise-during-a-loud-signal).
 
-The built-in modulator is not given this test. It is a reference for signals up to the peak level and has no overload protection. For the same reason a class B converter with `source = "dsd64"` has no such test: measure it as class C. The profile `gate` leaves it out, and `gate` compares none of its figures.
+The built-in modulator is not given this test. It is a reference for signals up to the peak level and has no overload protection. For the same reason a class B converter with a DSD `source` has no such test: measure it as class C. The profile `gate` leaves it out, and `gate` compares none of its figures.
 
 ## The null test
 
@@ -454,7 +454,7 @@ class = "A"
 | `target_rate` | class C | DSD rate it writes, 11289600 by default |
 | `gain_db` | a command | gain in dB that makes up for a level the converter takes away on purpose. It is checked: what is left is reported as `gain_error_db`. [No figure depends on it](methodology-limits.md#what-the-figures-refer-to) |
 | `channels` | every device | `2` feeds it stereo and [measures both channels](#two-channels) |
-| `source` | class B command | `dsd64` instead of `pcm` |
+| `source` | class B command | `dsd64`, `dsd128` or `dsd256` instead of `pcm` |
 | `input_ext` | class A command | `dff` instead of `dsf` |
 | `version` | a command | a command that prints the converter's version; its first line goes into the result |
 | `in_rate` | class B command, or built-in class B | PCM rate it is fed, instead of that of `[suite]` |
@@ -463,7 +463,7 @@ class = "A"
 
 `[suite]` takes `name`, `profile`, `out`, `in_rate` (PCM rate of the test signals, 88200 by default), `repeat` and `engine` (`podman`, the default, or `docker`). Any other key, a value of the wrong kind, or a key that does nothing for the device is refused before anything is measured.
 
-A converter that takes DSD and writes DSD can be measured as class B with `source = "dsd64"`: `{input}` is then a DSD64 file made by the reference modulator, so its figures include that first stage. To measure it alone, use class C.
+A converter that takes DSD and writes DSD can be measured as class B with `source = "dsd64"`, `"dsd128"` or `"dsd256"`: `{input}` is then a DSD file of that rate made by the reference modulator, so its figures include that first stage. To measure it alone, use class C.
 
 On Windows, put a command with a path between three single quotes. In a text with double quotes, TOML reads `\` as the start of a special character:
 
