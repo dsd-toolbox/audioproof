@@ -4,7 +4,7 @@
 
 For each figure of the report: the signal with a known answer that it is tested with, and how far the reading may be from that answer. Every change to audioproof runs these tests.
 
-The test signals and the answers of the first table are calculated in [the test file](../crates/audioproof/tests/known_answers.rs), with plain arithmetic. It takes no signal, level or random number from audioproof, only the analyser that is tested. The signals and the tests are by the authors of audioproof: this is not a check by somebody else.
+The test signals and the answers of the first table are calculated in [the test file](../crates/audioproof/tests/known_answers.rs), with plain arithmetic. It takes no signal, level or random number from audioproof, only the analyser that is tested. The noise against the level is the exception: its test is beside [its code](../crates/audioproof/src/noise_table.rs) and uses the signals of the program. The signals and the tests are by the authors of audioproof: this is not a check by somebody else.
 
 ## Class A, B and C
 
@@ -19,6 +19,7 @@ The test signals and the answers of the first table are calculated in [the test 
 | Wide-band THD and its bound | an 11 kHz tone with harmonics at 22 and 33 kHz | exact |
 | Dynamic range | a tone at -60 dB SACD, and one 3 dB lower, beside lines of known power | exact; A-weighted 0.01 dB |
 | Noise in bands, A-weighted noise | white noise of known power | 0.05 dB |
+| Noise against the level of a tone (`modcheck --noise-modulation`) | white noise from -130 to -120 dBFS, another level beside each tone, through the built-in modulator at DSD128 | 0.1 dB at each level; the change 0.15 dB |
 | Noise density at 1 and 20 kHz | the same | 0.4 and 0.2 dB, the chance part |
 | Ultrasonic band levels | lines at 30 and 57 kHz | exact |
 | Ultrasonic peak | the line at 57 kHz | the right third octave, 0.01 dB |

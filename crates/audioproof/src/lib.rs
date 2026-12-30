@@ -30,6 +30,7 @@ pub mod measure;
 mod memory;
 pub mod modcheck;
 pub mod modulator;
+mod noise_table;
 pub mod nulltest;
 pub mod onebit;
 pub mod outformat;
