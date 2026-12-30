@@ -8,10 +8,10 @@ use crate::control::Control;
 use crate::decode::{decode_stream_f64_with, StopBand};
 use crate::device::{DsdOut, Work};
 use crate::dsd::{DsdFile, Kind};
-use crate::encodefile::encode_to_file_with;
+use crate::encodefile::encode_to_file_by;
 use crate::error::Result;
 use crate::levels::{db_to_amp, peak_dbfs, ref_dbfs};
-use crate::modulator::EncodeInfo;
+use crate::modulator::{EncodeInfo, Modulator};
 use crate::signals as sg;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -28,6 +28,14 @@ pub const MARGIN_DB: f64 = 6.0;
 /// shift a single run by roughly ±1 dB in THD (and ±0.3..±0.7 dB in THD+N). Reporting the median
 /// and min-max range over 8 realisations exposes that variation instead of hiding it behind one run.
 pub const DESIGN_FLOOR_RUNS: usize = 8;
+
+/// The reference chain: what writes the DSD, and what reads it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Reference {
+    pub modulator: Modulator,
+    /// That of the decoder.
+    pub stop_band: StopBand,
+}
 
 /// Median of a non-empty slice (sorts the slice in place).
 pub fn median(vals: &mut [f64]) -> f64 {
@@ -115,13 +123,13 @@ pub fn encode_decode_h(
     passband: f64,
     ctl: &dyn Control,
 ) -> Result<(Vec<f64>, EncodeInfo)> {
-    let stop_band = StopBand::Db160;
+    let reference = Reference::default();
     encode_decode_with(
-        x, fs, dsd_rate, design, headroom, out_rate, passband, stop_band, ctl,
+        x, fs, dsd_rate, design, headroom, out_rate, passband, reference, ctl,
     )
 }
 
-/// [`encode_decode_h`] with this stop band of the decoder.
+/// [`encode_decode_h`] with this chain.
 #[allow(clippy::too_many_arguments)]
 pub fn encode_decode_with(
     x: &[f64],
@@ -131,7 +139,7 @@ pub fn encode_decode_with(
     headroom: f64,
     out_rate: u32,
     passband: f64,
-    stop_band: StopBand,
+    reference: Reference,
     ctl: &dyn Control,
 ) -> Result<(Vec<f64>, EncodeInfo)> {
     let mut work = Work::new(None)?;
@@ -140,7 +148,8 @@ pub fn encode_decode_with(
     let src = || -> Box<dyn Iterator<Item = Vec<f64>> + '_> {
         Box::new(x.chunks(1 << 16).map(|c| c.to_vec()))
     };
-    let info = encode_to_file_with(
+    let info = encode_to_file_by(
+        reference.modulator,
         &src,
         n,
         fs,
@@ -151,7 +160,7 @@ pub fn encode_decode_with(
         &path,
         ctl,
     )?;
-    let out = DsdOut::from_one(DsdFile::open(&path)?).with_stop_band(stop_band);
+    let out = DsdOut::from_one(DsdFile::open(&path)?).with_stop_band(reference.stop_band);
     let y = out.decode(0, out_rate, passband, ctl)?;
     drop(out);
     Ok((y, info))
@@ -258,10 +267,10 @@ pub fn silence_dither(in_rate: u32, secs: f64) -> Vec<f64> {
         .collect()
 }
 
-/// The floors by DSD rate, input rate and stop band.
-type Cache = std::sync::OnceLock<Mutex<HashMap<(u32, u32, StopBand), Value>>>;
+/// The floors by DSD rate, input rate and chain.
+type Cache = std::sync::OnceLock<Mutex<HashMap<(u32, u32, Reference), Value>>>;
 
-fn cache() -> &'static Mutex<HashMap<(u32, u32, StopBand), Value>> {
+fn cache() -> &'static Mutex<HashMap<(u32, u32, Reference), Value>> {
     static C: Cache = Cache::new();
     C.get_or_init(|| Mutex::new(HashMap::new()))
 }
@@ -292,17 +301,25 @@ pub fn design_floor_n(
     runs: usize,
     ctl: &dyn Control,
 ) -> Result<Value> {
-    design_floor_with(dsd_rate, order, hinf, in_rate, runs, StopBand::Db160, ctl)
+    design_floor_with(
+        dsd_rate,
+        order,
+        hinf,
+        in_rate,
+        runs,
+        Reference::default(),
+        ctl,
+    )
 }
 
-/// [`design_floor_n`] with this stop band of the decoder.
+/// [`design_floor_n`] with this chain.
 pub fn design_floor_with(
     dsd_rate: u32,
     order: usize,
     hinf: f64,
     in_rate: u32,
     runs: usize,
-    stop_band: StopBand,
+    reference: Reference,
     ctl: &dyn Control,
 ) -> Result<Value> {
     let runs = runs.max(1);
@@ -313,7 +330,7 @@ pub fn design_floor_with(
     let mut stable = true;
     for k in 0..runs {
         let headroom = 1.0 + k as f64 * 1e-12;
-        let g = design_floor_one(dsd_rate, order, hinf, in_rate, headroom, stop_band, ctl)?;
+        let g = design_floor_one(dsd_rate, order, hinf, in_rate, headroom, reference, ctl)?;
         thdns.push(g["thdn_db"].as_f64().unwrap());
         thds.push(g["thd_db"].as_f64().unwrap());
         sinads.push(g["sinad_db"].as_f64().unwrap());
@@ -331,7 +348,7 @@ pub fn design_floor_with(
     let mut out = json!({
         "order": order,
         "hinf": hinf,
-        "ntf": format!("order {order}, max gain {hinf}"),
+        "ntf": reference.modulator.text(order, hinf),
         "stable": stable,
         "level_dbfs": peak_dbfs(),
         "runs": runs,
@@ -362,8 +379,8 @@ pub fn design_floor_h(
     headroom: f64,
     ctl: &dyn Control,
 ) -> Result<Value> {
-    let stop_band = StopBand::Db160;
-    design_floor_one(dsd_rate, order, hinf, in_rate, headroom, stop_band, ctl)
+    let reference = Reference::default();
+    design_floor_one(dsd_rate, order, hinf, in_rate, headroom, reference, ctl)
 }
 
 fn design_floor_one(
@@ -372,7 +389,7 @@ fn design_floor_one(
     hinf: f64,
     in_rate: u32,
     headroom: f64,
-    stop_band: StopBand,
+    reference: Reference,
     ctl: &dyn Control,
 ) -> Result<Value> {
     let f0 = sg::coherent_freq(1000.0, REF_FS as f64, NFFT);
@@ -391,7 +408,7 @@ fn design_floor_one(
         headroom,
         REF_FS,
         20000.0,
-        stop_band,
+        reference,
         ctl,
     )?;
     let row = tone_row(&y, f0);
@@ -403,7 +420,7 @@ fn design_floor_one(
         headroom,
         REF_FS,
         20000.0,
-        stop_band,
+        reference,
         ctl,
     )?;
     let yn = slice(&yn, (0.5 * REF_FS as f64) as isize, -3000);
@@ -418,7 +435,7 @@ fn design_floor_one(
         an::LOBE,
     )) - (ref_dbfs() - 3.0103);
     Ok(
-        json!({"order": order, "hinf": hinf, "ntf": format!("order {order}, max gain {hinf}"), "stable": info.overload_samples == 0,
+        json!({"order": order, "hinf": hinf, "ntf": reference.modulator.text(order, hinf), "stable": info.overload_samples == 0,
               "level_dbfs": peak_dbfs(), "thdn_db": row["thdn_db"], "thd_db": row["thd_db"], "sinad_db": row["sinad_db"], "lobe_noise_db": pyround(lobe, 1)}),
     )
 }
@@ -426,13 +443,13 @@ fn design_floor_one(
 /// SINAD of the reference chain at the peak level, with the design the stability guard ends at.
 pub(crate) fn peak_sinad(
     dsd_rate: u32,
-    stop_band: StopBand,
+    reference: Reference,
     ctl: &dyn Control,
 ) -> Result<Option<f64>> {
     let fs = 88_200;
     let f0 = sg::coherent_freq(1000.0, REF_FS as f64, NFFT);
     let x = sg::sine(f0, peak_dbfs(), fs as f64, (2.2 * fs as f64) as usize, 0.0);
-    let (y, _) = encode_decode_with(&x, fs, dsd_rate, None, 1.0, REF_FS, 20000.0, stop_band, ctl)?;
+    let (y, _) = encode_decode_with(&x, fs, dsd_rate, None, 1.0, REF_FS, 20000.0, reference, ctl)?;
     Ok(tone_row(&y, f0)["sinad_db"].as_f64())
 }
 
@@ -441,21 +458,21 @@ pub fn reference_floor(dsd_rate: u32, ctl: &dyn Control) -> Result<Value> {
 }
 
 pub fn reference_floor_at(dsd_rate: u32, in_rate: u32, ctl: &dyn Control) -> Result<Value> {
-    reference_floor_with(dsd_rate, in_rate, StopBand::Db160, ctl)
+    reference_floor_with(dsd_rate, in_rate, Reference::default(), ctl)
 }
 
-/// [`reference_floor_at`] with this stop band of the decoder.
+/// [`reference_floor_at`] with this chain.
 pub fn reference_floor_with(
     dsd_rate: u32,
     in_rate: u32,
-    stop_band: StopBand,
+    reference: Reference,
     ctl: &dyn Control,
 ) -> Result<Value> {
-    let key = (dsd_rate, in_rate, stop_band);
+    let key = (dsd_rate, in_rate, reference);
     if let Some(v) = cache().lock().unwrap().get(&key) {
         return Ok(v.clone());
     }
-    let v = compute_floor(dsd_rate, in_rate, stop_band, ctl)?;
+    let v = compute_floor(dsd_rate, in_rate, reference, ctl)?;
     cache().lock().unwrap().insert(key, v.clone());
     Ok(v)
 }
@@ -463,12 +480,13 @@ pub fn reference_floor_with(
 fn compute_floor(
     dsd_rate: u32,
     in_rate: u32,
-    stop_band: StopBand,
+    reference: Reference,
     ctl: &dyn Control,
 ) -> Result<Value> {
+    let stop_band = reference.stop_band;
     let through = |x: &[f64], out_rate: u32, passband: f64| {
         encode_decode_with(
-            x, in_rate, dsd_rate, None, 1.0, out_rate, passband, stop_band, ctl,
+            x, in_rate, dsd_rate, None, 1.0, out_rate, passband, reference, ctl,
         )
     };
     let rf = REF_FS as f64;
@@ -598,9 +616,13 @@ fn compute_floor(
         "meets_target".into(),
         json!(g(&Value::Object(ch), "thdn_db") <= TARGET_DB),
     );
-    out.insert("chain_range".into(), chain_range_with(dsd_rate, stop_band));
+    out.insert("chain_range".into(), chain_range_with(dsd_rate, reference));
     if stop_band != StopBand::Db160 {
         out.insert("decoder_stop_band_db".into(), json!(stop_band.db()));
+    }
+    if reference.modulator != Modulator::Usual {
+        let name = reference.modulator.name();
+        out.insert("reference_modulator".into(), json!(name));
     }
     Ok(Value::Object(out))
 }
@@ -613,11 +635,12 @@ pub fn chain_range(dsd_rate: u32) -> Value {
     all["rates"][dsd_rate.to_string()].clone()
 }
 
-/// [`chain_range`], which was measured with a stop band of 160 dB: null with another one.
-pub(crate) fn chain_range_with(dsd_rate: u32, stop_band: StopBand) -> Value {
-    match stop_band {
-        StopBand::Db160 => chain_range(dsd_rate),
-        StopBand::Db220 => Value::Null,
+/// [`chain_range`], which was measured with the usual chain: null with another one.
+pub(crate) fn chain_range_with(dsd_rate: u32, reference: Reference) -> Value {
+    if reference == Reference::default() {
+        chain_range(dsd_rate)
+    } else {
+        Value::Null
     }
 }
 

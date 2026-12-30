@@ -71,7 +71,9 @@ Then through the reference modulator, so that the decoder gets one bit. The lowe
 | THD+N of noise, 160 dB | -130 | -160 | -160 | -170 | -170 |
 | THD+N of noise, 220 dB | -130 | -160 | **-180** | **-180** | **-180** |
 
-Tested in steps of 10 dB from -130 to -210 dB, on one x86-64 machine. Each entry is the worst of four runs of the modulator, whose inputs differ in the last digits. Every change to audioproof runs the 220 dB depths of DSD128, DSD256 and DSD512 again.
+With [the modulator that looks ahead](options.md#the-modulator-that-feeds-a-decoder), at DSD64: the third harmonic down to -170 dB, the line at 21 kHz to -150 dB and the THD+N of noise to -160 dB, with either stop band. Its own THD+N is -171.4 dB with 160 dB and -171.7 dB with 220 dB.
+
+Tested in steps of 10 dB from -130 to -210 dB, on one x86-64 machine. Each entry is the worst of four runs of the modulator, whose inputs differ in the last digits. Every change to audioproof runs the 220 dB depths of DSD128, DSD256 and DSD512 again, and those of the modulator that looks ahead.
 
 So the calculation is good to -200 dB, and a one-bit stream is read that far down only for single lines. Up to DSD128 the reference modulator is the limit. From DSD256 on it is **the decoder**: its usual stop band is 160 dB, and the strong noise that every one-bit stream has above the audio band comes through at that level. [`--stop-band 220`](options.md#the-stop-band-of-the-decoder) takes that limit away. THD+N at 0 dB SACD of the reference modulator, the same bits, median of the four runs:
 

@@ -11,6 +11,7 @@ use audioproof::device::{
 };
 use audioproof::dsd::Kind;
 use audioproof::error::{Error, Result};
+use audioproof::modulator::{Modulator, DSD_BASE};
 use audioproof::wav::Subtype;
 use audioproof::{
     compare_devices, fileanalysis, floors, gate, identical, matrix, measure, modcheck, nulltest,
@@ -175,6 +176,7 @@ fn cli_base() -> Command {
                 .arg(channels_arg())
                 .arg(input_format_arg())
                 .arg(stop_band_arg())
+                .arg(modulator_arg())
                 .arg(Arg::new("rates").long("rates").help("Comma-separated extra DSD rates for the rate table"))
                 .arg(Arg::new("plots").long("plots").help("Directory to write SVG plots into"))
                 .arg(jobs_arg())
@@ -196,6 +198,7 @@ fn cli_base() -> Command {
                 .arg(channels_arg())
                 .arg(input_format_arg())
                 .arg(stop_band_arg())
+                .arg(modulator_arg())
                 .arg(jobs_arg())
                 .arg(repeat_arg())
                 .arg(Arg::new("out").short('o').long("out").default_value("report")),
@@ -463,14 +466,30 @@ fn stop_band(m: &clap::ArgMatches) -> Result<StopBand> {
     StopBand::parse(m.get_one::<String>("stop-band").unwrap())
 }
 
-/// Record the format of the PCM input where it is not the usual one, and the decoder that read the DSD of a converter: `gate` and
-/// `compare` refuse results that differ in them.
+/// `--reference-modulator NAME` of `measure` and `quick`: what writes the DSD that a class A converter reads.
+fn modulator_arg() -> Arg {
+    Arg::new("reference-modulator")
+        .long("reference-modulator")
+        .value_name("NAME")
+        .value_parser(["usual", "look-ahead"])
+        .default_value("usual")
+        .help("What writes the DSD64 a class A converter reads. look-ahead has about 25 dB less noise and distortion, so it shows more of a very good converter, and takes longer. Compare only figures with the same one")
+}
+
+fn modulator(m: &clap::ArgMatches) -> Result<Modulator> {
+    Modulator::parse(m.get_one::<String>("reference-modulator").unwrap())
+}
+
+/// Record the format of the PCM input where it is not the usual one, the decoder that read the DSD of a converter, and the modulator
+/// that wrote the DSD for one: `gate` and `compare` refuse results that differ in them.
 fn record_conditions(res: &mut Value, dev: &Converter) {
     if dev.format() != Subtype::Pcm32 {
         res["run"]["input_format"] = json!(dev.format().name());
     }
     if dev.klass() != DeviceClass::A {
         res["run"]["decoder_stop_band_db"] = json!(dev.stop_band().db());
+    } else {
+        res["run"]["reference_modulator"] = json!(dev.modulator().name());
     }
 }
 
@@ -674,6 +693,15 @@ fn check_device_options(m: &clap::ArgMatches, built_in: bool, klass: DeviceClass
             "stop-band",
             "is for a converter that writes DSD (class B and C)",
         );
+    }
+    if modulator(m)? != Modulator::Usual {
+        if klass != DeviceClass::A {
+            return wrong("reference-modulator", "is for class A");
+        }
+        let other = m.get_one::<u32>("rate").is_some_and(|r| *r != DSD_BASE);
+        if other || m.try_contains_id("rates").unwrap_or(false) {
+            return wrong("reference-modulator look-ahead", "is for DSD64 alone");
+        }
     }
     if m.try_contains_id("rates").unwrap_or(false) && klass == DeviceClass::C {
         return wrong("rates", "is for class A and B");
@@ -1640,7 +1668,8 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             );
             let dev = Converter::new(program)
                 .with_format(input_format(s, klass)?)
-                .with_stop_band(stop_band(s)?);
+                .with_stop_band(stop_band(s)?)
+                .with_modulator(modulator(s)?);
             check_device_options(s, spec == "reference", klass)?;
             let ctl = progress_flag();
             let mut v = stereo::measure(
@@ -1699,7 +1728,8 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             );
             let dev = Converter::new(program)
                 .with_format(input_format(s, klass)?)
-                .with_stop_band(stop_band(s)?);
+                .with_stop_band(stop_band(s)?)
+                .with_modulator(modulator(s)?);
             check_device_options(s, conv == "reference" && cmd.is_none(), klass)?;
             let ctl = progress_flag();
             let runs = repeats(s).unwrap_or(1);

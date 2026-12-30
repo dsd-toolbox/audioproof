@@ -4,8 +4,9 @@
 //! reference modulator, whose noise and what the decoder lets through of it are the limit. `docs/known-answers.md` has the figures.
 
 use audioproof::analyse as an;
+use audioproof::control::NoControl;
 use audioproof::decode::{decode, decode_stream_f64_with, decode_stream_with, StopBand};
-use audioproof::modulator::encode;
+use audioproof::modulator::{encode_stream_by, Modulator};
 use std::f64::consts::PI;
 
 /// The rate the decoder writes, and the length of the record.
@@ -143,16 +144,27 @@ fn the_meter_reads_minus_200_db_at_dsd256() {
     the_meter_reads(DSD256);
 }
 
+const LOOK_AHEAD: Modulator = Modulator::LookAhead;
+const USUAL: Modulator = Modulator::Usual;
+
 /// The signal through the reference modulator at `rate`. `run` changes the last digits of the input, so that the modulator takes
 /// another course.
-fn modulated(rate: u32, fault: Fault, run: usize) -> Vec<i8> {
+fn modulated(m: Modulator, rate: u32, fault: Fault, run: usize) -> Vec<i8> {
     let x = signal(88_200, 70_000, fault);
     let scale = 1.0 + run as f64 * 1e-12;
-    encode(&x, 88_200, rate, None, scale).unwrap().0
+    let source =
+        || -> Box<dyn Iterator<Item = Vec<f64>> + '_> { Box::new(std::iter::once(x.clone())) };
+    let mut bits = vec![];
+    let n = x.len();
+    let info = encode_stream_by(
+        m, &source, n, 88_200, rate, None, scale, &mut bits, &NoControl,
+    );
+    assert_eq!(info.unwrap().overload_samples, 0);
+    bits
 }
 
 fn one_bit(fault: Fault) -> Vec<i8> {
-    modulated(DSD256, fault, 0)
+    modulated(USUAL, DSD256, fault, 0)
 }
 
 fn decoded(bits: &[i8], rate: u32, stop_band: StopBand) -> Reading {
@@ -162,11 +174,11 @@ fn decoded(bits: &[i8], rate: u32, stop_band: StopBand) -> Reading {
 }
 
 /// The largest error in dB of the third harmonic, of the line at 21 kHz and of the THD+N of noise, over four runs of the modulator.
-fn worst_errors(rate: u32, db: f64, stop_bands: &[StopBand]) -> Vec<[f64; 3]> {
+fn worst_errors(m: Modulator, rate: u32, db: f64, stop_bands: &[StopBand]) -> Vec<[f64; 3]> {
     let runs: Vec<Vec<[f64; 3]>> = std::thread::scope(|s| {
         let one = |run: usize| {
-            let lines = modulated(rate, Fault::Lines(db), run);
-            let noise = modulated(rate, Fault::Noise(db), run);
+            let lines = modulated(m, rate, Fault::Lines(db), run);
+            let noise = modulated(m, rate, Fault::Noise(db), run);
             let errors = |stop: &StopBand| {
                 let r = decoded(&lines, rate, *stop);
                 let n = decoded(&noise, rate, *stop);
@@ -188,10 +200,10 @@ fn worst_errors(rate: u32, db: f64, stop_bands: &[StopBand]) -> Vec<[f64; 3]> {
 
 /// The depths of the table in `docs/known-answers.md` with a stop band of 220 dB: the harmonic, the line at 21 kHz and the noise,
 /// each read within 0.5 dB in four runs of the modulator.
-fn one_bit_is_read_down_to(rate: u32, depths: [f64; 3]) {
+fn one_bit_is_read_down_to(m: Modulator, rate: u32, depths: [f64; 3]) {
     let names = ["third harmonic", "line at 21 kHz", "THD+N of noise"];
     for (k, (name, db)) in names.into_iter().zip(depths).enumerate() {
-        let e = worst_errors(rate, db, &[StopBand::Db220])[0][k];
+        let e = worst_errors(m, rate, db, &[StopBand::Db220])[0][k];
         println!("{rate} Hz, {name} at {db} dB: {e:+.2} dB");
         near(name, db + e, db, 0.5);
     }
@@ -199,27 +211,33 @@ fn one_bit_is_read_down_to(rate: u32, depths: [f64; 3]) {
 
 #[test]
 fn one_bit_at_dsd128_with_220_db() {
-    one_bit_is_read_down_to(5_644_800, [-170.0, -160.0, -160.0]);
+    one_bit_is_read_down_to(USUAL, 5_644_800, [-170.0, -160.0, -160.0]);
 }
 
 #[test]
 fn one_bit_at_dsd256_with_220_db() {
-    one_bit_is_read_down_to(DSD256, [-200.0, -200.0, -180.0]);
+    one_bit_is_read_down_to(USUAL, DSD256, [-200.0, -200.0, -180.0]);
 }
 
 #[test]
 fn one_bit_at_dsd512_with_220_db() {
-    one_bit_is_read_down_to(22_579_200, [-180.0, -200.0, -180.0]);
+    one_bit_is_read_down_to(USUAL, 22_579_200, [-180.0, -200.0, -180.0]);
+}
+
+#[test]
+fn one_bit_at_dsd64_from_the_modulator_that_looks_ahead() {
+    one_bit_is_read_down_to(LOOK_AHEAD, 2_822_400, [-170.0, -150.0, -160.0]);
 }
 
 /// The table of `docs/known-answers.md`, one rate: how far down a one-bit stream is read.
-fn ladder(rate: u32) {
+fn ladder(m: Modulator, rate: u32) {
     for db in (13..=21).map(|k| -10.0 * f64::from(k)) {
-        let e = worst_errors(rate, db, &[StopBand::Db160, StopBand::Db220]);
+        let e = worst_errors(m, rate, db, &[StopBand::Db160, StopBand::Db220]);
         println!("{rate} {db}: 160 dB {:+.2?}, 220 dB {:+.2?}", e[0], e[1]);
     }
     for stop in [StopBand::Db160, StopBand::Db220] {
-        let own = [0, 1, 2, 3].map(|k| decoded(&modulated(rate, Fault::None, k), rate, stop).thdn);
+        let own =
+            [0, 1, 2, 3].map(|k| decoded(&modulated(m, rate, Fault::None, k), rate, stop).thdn);
         println!("{rate} without a fault, {} dB: {own:.2?}", stop.db());
     }
 }
@@ -227,31 +245,37 @@ fn ladder(rate: u32) {
 #[test]
 #[ignore = "minutes: prints the table of the documentation"]
 fn ladder_dsd64() {
-    ladder(2_822_400);
+    ladder(USUAL, 2_822_400);
+}
+
+#[test]
+#[ignore = "minutes: prints the table of the documentation"]
+fn ladder_dsd64_look_ahead() {
+    ladder(LOOK_AHEAD, 2_822_400);
 }
 
 #[test]
 #[ignore = "minutes: prints the table of the documentation"]
 fn ladder_dsd128() {
-    ladder(5_644_800);
+    ladder(USUAL, 5_644_800);
 }
 
 #[test]
 #[ignore = "minutes: prints the table of the documentation"]
 fn ladder_dsd256() {
-    ladder(DSD256);
+    ladder(USUAL, DSD256);
 }
 
 #[test]
 #[ignore = "minutes: prints the table of the documentation"]
 fn ladder_dsd512() {
-    ladder(22_579_200);
+    ladder(USUAL, 22_579_200);
 }
 
 #[test]
 #[ignore = "minutes: prints the table of the documentation"]
 fn ladder_dsd1024() {
-    ladder(45_158_400);
+    ladder(USUAL, 45_158_400);
 }
 
 /// One bit at DSD256: lines are read as long as they stand well above the noise in their own place, and noise adds to that of the chain.

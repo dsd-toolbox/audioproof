@@ -8,12 +8,13 @@ use crate::control::Control;
 use crate::decode::{to_rate, to_rate_with};
 use crate::device::{failed_soon, Device, DeviceClass, DsdOut, Work};
 use crate::dsd::{DsdFile, Kind};
-use crate::encodefile::encode_to_file;
+use crate::encodefile::encode_to_file_by;
 use crate::error::{Error, Result};
 use crate::fileanalysis::round2;
 use crate::floor::{self, slice};
 use crate::levels::{amp_to_db, db_of, db_value, peak_dbfs, ref_dbfs};
 use crate::memory::{is_killed_error, Gate};
+use crate::modulator::Modulator;
 use crate::onebit;
 use crate::outformat;
 use crate::repeat::Realisation;
@@ -366,6 +367,7 @@ fn ref_encode_dsd(
     x: &[Vec<f64>],
     fs: u32,
     dsd_rate: u32,
+    modulator: Modulator,
     tag: &str,
     work: &mut Work,
     ctl: &dyn Control,
@@ -378,11 +380,14 @@ fn ref_encode_dsd(
         let src = move || -> Box<dyn Iterator<Item = Vec<f64>> + '_> {
             Box::new(c.chunks(1 << 16).map(|p| p.to_vec()))
         };
-        last_info = Some(encode_to_file(
+        last_info = Some(encode_to_file_by(
+            modulator,
             &src,
             n,
             fs,
             dsd_rate,
+            None,
+            1.0,
             Kind::Dsf,
             &path,
             ctl,
@@ -670,8 +675,16 @@ impl<'a> Chain<'a> {
         let x = self.led(x, r);
         let (mut ys, fs, dsd) = match self.dev.klass() {
             DeviceClass::A | DeviceClass::C => {
-                let (dsd, info) =
-                    ref_encode_dsd(&x, r, self.dsd_rate, tag, &mut self.work, self.ctl)?;
+                let modulator = self.dev.modulator();
+                let (dsd, info) = ref_encode_dsd(
+                    &x,
+                    r,
+                    self.dsd_rate,
+                    modulator,
+                    tag,
+                    &mut self.work,
+                    self.ctl,
+                )?;
                 self.ntf.insert(tag.to_string(), info);
                 let (y, fs) = self.play_dsd(&dsd, tag, decode_rate, passband)?;
                 (y, fs, dsd)
@@ -840,9 +853,13 @@ impl Ctx<'_, '_> {
         let df = match &*slot {
             Some(v) => v.clone(),
             None => {
-                let (runs, stop) = (floor::DESIGN_FLOOR_RUNS, self.dev.stop_band());
-                let ir = self.in_rate;
-                let v = floor::design_floor_with(rate, order, hinf, ir, runs, stop, self.ctl)?;
+                let (ir, used) = (self.in_rate, self.dev.reference());
+                // the loop that looks ahead takes longer, and its runs differ by less
+                let runs = match used.modulator {
+                    Modulator::Usual => floor::DESIGN_FLOOR_RUNS,
+                    Modulator::LookAhead => floor::DESIGN_FLOOR_RUNS / 2,
+                };
+                let v = floor::design_floor_with(rate, order, hinf, ir, runs, used, self.ctl)?;
                 slot.insert(v).clone()
             }
         };
@@ -2450,8 +2467,8 @@ impl Ctx<'_, '_> {
                 );
                 row["noise_a_dbfs"] = on["a_weighted_dbfs"].clone();
             }
-            let stop = self.dev.stop_band();
-            row["reference_floor"] = floor::reference_floor_with(r, 88200, stop, self.ctl)?;
+            let used = self.dev.reference();
+            row["reference_floor"] = floor::reference_floor_with(r, 88200, used, self.ctl)?;
             let rname = format!("DSD{}", r / 44100 / 64 * 64);
             out.insert(rname, row);
         }
@@ -2552,7 +2569,7 @@ fn run_step(
     let mut not_run = Map::new();
     let r: T = match name {
         "reference_floor" => {
-            floor::reference_floor_with(dev.dsd_rate(), 88200, dev.stop_band(), ctl)
+            floor::reference_floor_with(dev.dsd_rate(), 88200, dev.reference(), ctl)
                 .map(|v| {
                     ctx.m.insert("reference_floor".into(), v);
                 })

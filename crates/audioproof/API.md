@@ -60,10 +60,11 @@ used and how many samples overloaded.
   `dsd::DsdWriter`, `dsd::write_file`, `dsd::convert` (DSF <-> DFF, bit exact).
 * `decode::decode_stream` / `decode::decode`: DSD to PCM, streaming, the same, bit for bit to
   `resample_poly` with the same taps. `decode_stream_with` takes a `StopBand` (`Db160`, the default, or `Db220`); a `Converter` gets it with `with_stop_band`,
-  and the floors with `floor::reference_floor_with`.
+  and the floors with `floor::reference_floor_with`, which takes a `floor::Reference`: the stop band and the modulator.
 * `pcm::PcmStream`: streaming WAV (header and sample formats from `dsd2pcm` 0.2.1, `default-features = false`) and AIFF (`aiff::AiffReader`, marked for a later merge). A float WAV with a NaN or infinite sample is an error that names the first one. `wav::write_wav` writes a WAV file.
 * `signals::*`: the test-signal generators of the Python tool.
-* `modulator::{design_ntf, dsm_run, encode, encode_stream}`.
+* `modulator::{design_ntf, dsm_run, encode, encode_stream}`. `encode_stream_by` takes a `Modulator`: `Usual`, or `LookAhead` for DSD64 with less noise in the audio band; a
+  `Converter` of class A gets it with `with_modulator`.
 
 ## Command line
 

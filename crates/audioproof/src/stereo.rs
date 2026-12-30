@@ -20,6 +20,7 @@ use crate::gate::GATE_METRICS;
 use crate::levels::{db_of, db_to_amp, db_value, ref_dbfs};
 use crate::measure::{audio_band, cfreq, nfft_for, tpdf, REF_NFFT};
 use crate::memory::keep_fewest;
+use crate::modulator::Modulator;
 use crate::outformat::AudioFormat;
 use crate::repeat::{self, measure_repeated, Part};
 use crate::rng::Pcg64;
@@ -402,6 +403,9 @@ impl Device for OneOfTwo<'_> {
     }
     fn stop_band(&self) -> StopBand {
         self.dev.stop_band()
+    }
+    fn modulator(&self) -> Modulator {
+        self.dev.modulator()
     }
     fn takes_full_scale(&self) -> bool {
         self.dev.takes_full_scale()
