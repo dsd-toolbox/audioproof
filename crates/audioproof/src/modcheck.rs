@@ -34,8 +34,11 @@ pub const FS_441: u32 = 352_800;
 pub const FS_48: u32 = 384_000;
 pub const DSD64: u32 = 2_822_400;
 /// The DSD rates a source can have, with the name of the option.
-pub const SOURCE_RATES: [(&str, u32); 3] =
-    [("dsd64", DSD64), ("dsd128", 2 * DSD64), ("dsd256", 4 * DSD64)];
+pub const SOURCE_RATES: [(&str, u32); 3] = [
+    ("dsd64", DSD64),
+    ("dsd128", 2 * DSD64),
+    ("dsd256", 4 * DSD64),
+];
 pub const JUDGED_FROM: u32 = 8;
 pub const LEAD_S: f64 = 0.6;
 pub const TAIL_S: f64 = 0.35;

@@ -62,7 +62,10 @@ fn modcheck_marks_the_reference_modulator_at_its_own_floor() {
     assert!(rows[0]["loop_input_db_sacd"].is_null());
     for (k, row) in rows.iter().enumerate() {
         let of = |key: &str| row[key].as_f64().unwrap();
-        assert!((of("noise_dbfs") - of("reference_dbfs")).abs() < 0.1, "{row}");
+        assert!(
+            (of("noise_dbfs") - of("reference_dbfs")).abs() < 0.1,
+            "{row}"
+        );
         assert!(of("lowest_dbfs") <= of("noise_dbfs") && of("noise_dbfs") <= of("highest_dbfs"));
         assert_eq!(row["at_floor"], true, "{row}");
         if k > 0 {
