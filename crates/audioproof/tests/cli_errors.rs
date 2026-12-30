@@ -241,6 +241,35 @@ fn modcheck_refuses_at_loop_where_nothing_can_be_raised() {
     assert!(err.contains("only PCM files"), "{err}");
 }
 
+/// A format is that of the PCM files a converter reads: refused where there are none, or where it cannot hold the signals.
+#[test]
+fn an_input_format_without_pcm_files_is_refused() {
+    let float = ["--input-format", "float64"];
+    let with = |args: &[&'static str], more: &[&'static str]| [args, more].concat();
+    assert_usage(&with(&["modcheck", "--reference"], &float));
+    assert_usage(&with(&["modcheck", "--compare", OK, OK], &float));
+    assert_usage(&["modcheck", "--command", "x", "--input-format", "pcm16"]);
+    assert_usage(&["quick", "x", "--class", "B", "--input-format", "pcm8"]);
+    let command = ["modcheck", "--command", "x"];
+    let class_b = "is for a class B converter";
+    for (args, why) in [
+        (with(&command, &["--source", "dsd64"]), "for the PCM files"),
+        (vec!["quick", "x", "--class", "A"], class_b),
+        (vec!["measure", "--device", "x", "--class", "C"], class_b),
+        (
+            vec!["measure", "--device", "x", "--source", "dsd64"],
+            class_b,
+        ),
+    ] {
+        let (code, err) = run(&with(&args, &float));
+        assert_eq!(code, Some(1), "{args:?}: {err}");
+        assert!(err.contains(why), "{args:?}: {err}");
+    }
+    let (code, err) = run(&with(&command, &["--at-loop", "--input-format", "pcm32"]));
+    assert_eq!(code, Some(1), "{err}");
+    assert!(err.contains("--at-loop needs float64"), "{err}");
+}
+
 #[test]
 fn the_matrix_refuses_an_input_it_does_not_have() {
     assert_usage(&["matrix", "--in-rate", "48000"]);

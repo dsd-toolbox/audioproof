@@ -70,13 +70,27 @@ The status is 0 when no figure is worse, 1 when one is, and 2 when none is worse
 `quick`, `measure` and `run` print a table with the floors of each figure beside it, for one run as well as with `--repeat`:
 
 - **reference chain**: the built-in modulator and decoder at the same DSD rate, the less good end of [their range](accuracy.md#the-last-bits-of-the-design) where that was measured.
-- **test file**: for a modulator (class B), what the PCM file it reads gives by itself. A 32-bit file at 88.2 kHz holds the 0 dB SACD tone with 191.8 dB SINAD, a 16-bit file with far less. A decoder reads DSD of the reference modulator, which is in the first column already.
+- **test file**: for a modulator (class B), what the PCM file it reads gives by itself. A 32-bit file at 88.2 kHz holds the 0 dB SACD tone with 191.8 dB SINAD, a 16-bit file with far less, and a [64-bit float file](#the-format-of-the-test-files) with more than 250 dB. A decoder reads DSD of the reference modulator, which is in the first column already.
 
 For a converter that writes DSD (class B and C) the column `loop input` has the level in dB SACD at which the test signal reaches the modulator's loop: that of the signal and what the converter does to it. A converter that halves the level is at -6.02 where another one is at 0. To compare two modulators at the same level, use [`modcheck --at-loop`](high-rates.md#the-level-at-the-loop).
 
 `at the floor` means within 6 dB of one of the two or beyond it: the converter may be better than the figure says. For class B the reference chain is another modulator and not a limit, so a better one can read beyond it, up to the figure of the test file. `floor not known` stands beside a figure whose floor nobody measured. `results.json` has all of it in `metrics.floors`. The marks of `compare` are those of `metrics.repeatability`, where a modulator is held against the decoder alone.
 
 `modcheck` has the same two floors [in its table](high-rates.md#the-floor-beside-every-figure), `compare-devices` a [row of its own](#many-converters-in-one-table).
+
+## The format of the test files
+
+A class B converter gets 32-bit integer WAV files. Their rounding is a floor of its own: 191.8 dB SINAD at 0 dB SACD, 194.9 dB at the peak level. A figure close to that is one of the file. `--input-format float64` (`quick`, `measure`, [`modcheck`](high-rates.md#the-command)) writes 64-bit float files instead, which read more than 250 dB by themselves at 1 kHz and 236 dB at 15 kHz, where the calculated sine is the limit ([test](../crates/audioproof/tests/floors.rs)):
+
+<!-- docs-run: skip="needs a converter" -->
+```sh
+audioproof quick mymodulator --class B --command "mymodulator {input} {output}" --input-format float64
+```
+
+- The converter has to read such files, and to calculate in 64 bits: one that turns the samples into 32-bit numbers has that rounding in its figures again.
+- `quick` and `measure` take `pcm16`, `pcm24`, `pcm32`, `float32` and `float64`, as `input_format` does in a [suite file](#the-suite-file). `modcheck` takes `pcm32` and `float64`.
+- The noise figures of `quick` and `measure` are read with the dither of a 32-bit file in every format. So their floor stays where it is.
+- The result has the format in `run.input_format` when it is not `pcm32`, `modcheck.json` always in `input_format`. `gate` and `compare` refuse two results with different formats.
 
 ## Many converters in one table
 

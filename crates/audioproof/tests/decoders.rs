@@ -148,6 +148,7 @@ fn modcheck_takes_a_dsd64_source() {
             out_dir: None,
             gain_db: 0.0,
             at_loop: false,
+            input_format: None,
             stimuli: None,
             floor: true,
         },

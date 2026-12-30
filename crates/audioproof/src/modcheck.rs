@@ -1246,6 +1246,9 @@ pub struct ModcheckOptions {
     /// Raise the test signals by [`Self::gain_db`] instead of the output, so that 0 dB SACD is the level at the modulator's loop. The
     /// input files are 64-bit float then: the loud signals go beyond full scale.
     pub at_loop: bool,
+    /// The samples of the PCM files the command reads, [`Subtype::Pcm32`] or [`Subtype::Float64`]. `None`: 32-bit integers, and
+    /// 64-bit float with [`Self::at_loop`], which needs it. A 32-bit file bounds the figures at 192 dB, a float one does not.
+    pub input_format: Option<Subtype>,
     /// Keep the input files of the command in this folder and use the ones that are already there, so that two machines can
     /// be given the same files. Needs a command: the built-in modulator reads no file.
     pub stimuli: Option<PathBuf>,
@@ -1686,10 +1689,26 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
             "only PCM files for a converter given with --command can be raised by its gain".into(),
         ));
     }
-    let format = if opts.at_loop {
-        Subtype::Float64
-    } else {
-        Subtype::Pcm32
+    let format = match (opts.input_format, opts.at_loop) {
+        (Some(_), _) if self_check || opts.source_dsd64 => {
+            return Err(Error::Invalid(
+                "the input format is for the PCM files of a converter given with --command".into(),
+            ));
+        }
+        (Some(Subtype::Float64), _) | (None, true) => Subtype::Float64,
+        (Some(Subtype::Pcm32) | None, false) => Subtype::Pcm32,
+        (Some(f), true) => {
+            return Err(Error::Invalid(format!(
+                "--at-loop needs float64 input files, not {}: the loud signals go beyond full scale",
+                f.name()
+            )));
+        }
+        (Some(f), false) => {
+            return Err(Error::Invalid(format!(
+                "modcheck writes pcm32 or float64 input files, not {}",
+                f.name()
+            )));
+        }
     };
     let stimuli = match &opts.stimuli {
         Some(_) if self_check => {
@@ -1942,6 +1961,7 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
         "self_check": self_check,
         "form": opts.form,
         "source": if opts.source_dsd64 { "dsd64" } else { "pcm" },
+        "input_format": (!self_check && !opts.source_dsd64).then(|| format.name()),
         "reference_chain": crate::decoders::REFERENCE_CHAIN,
         "in_rate": opts.in_rate,
         "rates": rate_rows,
