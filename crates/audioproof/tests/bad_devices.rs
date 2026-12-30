@@ -530,8 +530,15 @@ fn modcheck_with_the_gain_of_the_converter() {
 /// Known answer for the level at the loop. A converter that halves the level and gets signals 6.0206 dB louder gives its modulator what
 /// a converter without attenuation gives it, so it reads the same. With the gain at the output its loop works 6.02 dB lower, and the
 /// noise reads 6.02 dB higher.
+///
+/// The gain is a factor of exactly 2 and both read 64-bit float, so the two modulators get the same samples and have to write the same
+/// bits. With 6.0206 dB the samples differ in their last digits, and then the noise of two runs differs by an amount that depends on
+/// the processor.
 #[test]
 fn modcheck_at_the_loop_reads_like_a_converter_without_attenuation() {
+    const TWICE: &str = "6.020599913279624";
+    let factor = audioproof::levels::db_to_amp(TWICE.parse().unwrap());
+    assert_eq!(factor, 2.0, "the gain of this test has to be exact");
     let measured = |kind: &str, more: &[&str]| -> serde_json::Value {
         let dir = tempfile::tempdir().unwrap();
         let command = converter(kind, "{rate}");
@@ -547,9 +554,17 @@ fn modcheck_at_the_loop_reads_like_a_converter_without_attenuation() {
         assert_eq!(r["rates"][0]["errors"], serde_json::json!([]));
         r
     };
-    let whole = measured("good", &[]);
-    let output = measured("half", &["--gain-db", "6.0206"]);
-    let input = measured("half", &["--gain-db", "6.0206", "--at-loop"]);
+    let whole = measured("good", &["--input-format", "float64"]);
+    let output = measured("half", &["--gain-db", TWICE]);
+    let input = measured("half", &["--gain-db", TWICE, "--at-loop"]);
+    let bits = |r: &serde_json::Value| -> Vec<(String, String)> {
+        let of = r["rates"][0]["hashes"].as_object().unwrap();
+        of.iter()
+            .map(|(tag, h)| (tag.clone(), h["output"].as_str().unwrap().to_string()))
+            .collect()
+    };
+    assert_eq!(bits(&whole).len(), 10);
+    assert_eq!(bits(&whole), bits(&input));
     let read = |r: &serde_json::Value, key: &str, what: &str| -> f64 {
         let rows = r["rates"][0]["verdict"].as_array().unwrap();
         let row = rows.iter().find(|row| row["key"] == key).unwrap();
@@ -567,17 +582,16 @@ fn modcheck_at_the_loop_reads_like_a_converter_without_attenuation() {
             assert!((at - want).abs() < 0.01, "{key}: {at} {want}");
         }
     }
-    for (key, tolerance) in [
-        ("gain_db", 0.001),
-        ("thdn_0_db", 0.5),
-        ("thdn_m20_db", 0.5),
-        ("dr_20k_db", 0.5),
-        // digital silence: the same bits
-        ("noise_20k_dbfs", 1e-9),
+    for key in [
+        "gain_db",
+        "thdn_0_db",
+        "thdn_m20_db",
+        "dr_20k_db",
+        "noise_20k_dbfs",
     ] {
         let (a, b) = (read(&whole, key, "value"), read(&input, key, "value"));
         println!("{key}: {a} {b}, {}", read(&output, key, "value"));
-        assert!((a - b).abs() < tolerance, "{key}: {a} {b}");
+        assert_eq!(a, b, "{key}");
     }
     let lost = |key: &str| read(&output, key, "value") - read(&whole, key, "value");
     assert!((lost("noise_20k_dbfs") - 6.0206).abs() < 1e-6);
