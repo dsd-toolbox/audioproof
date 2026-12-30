@@ -59,7 +59,9 @@ impl Device for Faulty {
                 y
             })
             .collect();
-        self.0.pcm_to_dsd_at(rate, &y, times * fs, tag, w, c)
+        let o = self.0.pcm_to_dsd_at(rate, &y, times * fs, tag, w, c)?;
+        println!("{tag}: {:?}", o.log);
+        Ok(o)
     }
 }
 
@@ -152,12 +154,7 @@ fn distortion_against_level() {
         }
     }
     let zero = &r["metrics"]["tone_0dbsacd"];
-    near(
-        "0 dB SACD",
-        &zero["thdn_db"],
-        harmonic(1000.0, REF),
-        0.05,
-    );
+    near("0 dB SACD", &zero["thdn_db"], harmonic(1000.0, REF), 0.05);
 }
 
 /// x^2 of two tones of amplitude A1 and A2 has b A1 A2 at the difference of the frequencies, and [`slope`] g1 g2 times that.
@@ -236,7 +233,12 @@ fn twice(x: &[f64]) -> Vec<f64> {
             window * t.sin() / t
         })
         .collect();
-    let at = |k: i64| usize::try_from(k).ok().and_then(|k| x.get(k)).unwrap_or(&0.0);
+    let at = |k: i64| {
+        usize::try_from(k)
+            .ok()
+            .and_then(|k| x.get(k))
+            .unwrap_or(&0.0)
+    };
     let mut y = Vec::with_capacity(2 * x.len());
     for (k, v) in x.iter().enumerate() {
         y.push(*v);
@@ -329,4 +331,18 @@ fn drift_during_the_hold() {
     near("start", &m["thdn_start_db"], db(0.001 * REF / 2.0), 0.05);
     near("end", &m["thdn_end_db"], db(0.01 * REF / 2.0), 0.05);
     near("drift", &m["thdn_drift_db"], 20.0, 0.05);
+}
+
+#[test]
+fn diagnose() {
+    let small: Fault = |x, _| {
+        let y = slope(x, 0).0;
+        (x.iter().zip(y).map(|(x, y)| x + 0.3 * (y - x)).collect(), 1)
+    };
+    let none: Fault = |x, _| (x.to_vec(), 1);
+    for (name, f) in [("0.1", slope as Fault), ("0.03", small), ("0", none)] {
+        let r = measure(&device(f), IN_RATE, "thdn_freq");
+        println!("{name}: {}", r["metrics"]["thdn_vs_frequency"]);
+    }
+    panic!("to see the output");
 }

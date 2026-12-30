@@ -49,7 +49,11 @@ fn the_signals_of_the_ebu() {
             let what = format!("{} at {fs} Hz", c.name);
             near(&what, &r, c.key, c.answer, c.allowed.0, c.allowed.1);
             // what these signals allow without the tolerance of the document, which is made for simple meters
-            let within = if c.key == "integrated_lufs" { 0.05 } else { 0.03 };
+            let within = if c.key == "integrated_lufs" {
+                0.05
+            } else {
+                0.03
+            };
             near(&what, &r, c.key, c.answer, within, within);
         }
     }

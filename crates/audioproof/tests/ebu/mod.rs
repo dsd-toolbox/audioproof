@@ -129,9 +129,11 @@ impl Case {
                     let a = 10f64.powf(level / 20.0);
                     // the sine goes on through the change of level
                     let end = x.len() + (seconds * rate).round() as usize;
-                    x.extend((x.len()..end).map(|k| {
-                        a * (2.0 * PI * ((1000 * k) % fs as usize) as f64 / rate).sin()
-                    }));
+                    x.extend(
+                        (x.len()..end).map(|k| {
+                            a * (2.0 * PI * ((1000 * k) % fs as usize) as f64 / rate).sin()
+                        }),
+                    );
                 }
                 x
             }

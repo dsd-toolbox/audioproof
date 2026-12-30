@@ -423,7 +423,11 @@ fn ebur128(program: &str, path: &Path, key: &str) -> Res<f64> {
             .and_then(|(_, v)| v.trim().parse().ok())
             .ok_or_else(|| {
                 let end = text.len().saturating_sub(2000);
-                format!("no {label:?} in: {}", String::from_utf8_lossy(&text.as_bytes()[end..])).into()
+                format!(
+                    "no {label:?} in: {}",
+                    String::from_utf8_lossy(&text.as_bytes()[end..])
+                )
+                .into()
             })
     };
     match key {
