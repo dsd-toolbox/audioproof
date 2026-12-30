@@ -278,7 +278,7 @@ fn floor_of(
         Floor::Peak => vec!["peak", "sinad_db"],
         Floor::Chain(key) => {
             if dsd_in {
-                let range = chain_range_with(dev.dsd_rate(), dev.stop_band());
+                let range = chain_range_with(dev.dsd_rate(), dev.reference());
                 if let Some(v) = range[key][worse_end].as_f64() {
                     return Ok(Some(v));
                 }
@@ -289,7 +289,7 @@ fn floor_of(
     if reference.is_none() {
         *reference = Some(match metrics.get("reference_floor") {
             Some(v) if v.is_object() => v.clone(),
-            _ => reference_floor_with(dev.dsd_rate(), 88_200, dev.stop_band(), ctl)?,
+            _ => reference_floor_with(dev.dsd_rate(), 88_200, dev.reference(), ctl)?,
         });
     }
     let klass = match dev.klass() {
@@ -547,6 +547,11 @@ pub fn table(metrics: &Value) -> Option<String> {
     }
     if let Some(db) = floors.and_then(|f| f["decoder_stop_band_db"].as_u64()) {
         lines.push(crate::decode::decoder_line(db));
+    }
+    if let Some(name) = floors.and_then(|f| f["reference_modulator"].as_str()) {
+        lines.push(format!(
+            "Test signals: DSD from the reference modulator ({name})."
+        ));
     }
     if floors.is_some() {
         lines.push(format!(

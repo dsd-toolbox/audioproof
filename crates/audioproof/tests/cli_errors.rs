@@ -283,6 +283,23 @@ fn a_stop_band_without_dsd_to_read_is_refused() {
     }
 }
 
+/// The modulator that looks ahead writes DSD64 for a class A converter, and nothing else.
+#[test]
+fn a_look_ahead_modulator_with_nothing_to_write_is_refused() {
+    assert_usage(&["quick", "x", "--reference-modulator", "best"]);
+    let ahead = ["--reference-modulator", "look-ahead"];
+    for (more, why) in [
+        (&["--class", "B"][..], "is for class A"),
+        (&["--class", "C"], "is for class A"),
+        (&["--class", "A", "--rate", "5644800"], "is for DSD64"),
+        (&["--class", "A", "--rates", "5644800"], "is for DSD64"),
+    ] {
+        let (code, err) = run(&[&["measure", "--device=x"], more, &ahead].concat());
+        assert_eq!(code, Some(1), "{err}");
+        assert!(err.contains(why), "{err}");
+    }
+}
+
 #[test]
 fn the_matrix_refuses_an_input_it_does_not_have() {
     assert_usage(&["matrix", "--in-rate", "48000"]);

@@ -5,10 +5,9 @@
 use crate::analyse as an;
 use crate::control::{CancelOnly, Control};
 use crate::converter::{in_file, Converter};
-use crate::decode::StopBand;
 use crate::device::{Device, DeviceClass};
 use crate::error::{Error, Result};
-use crate::floor::{chain_range_with, peak_sinad, reference_floor_with, silence_dither};
+use crate::floor::{chain_range_with, peak_sinad, reference_floor_with, silence_dither, Reference};
 use crate::levels::{db_of, db_to_amp, db_value, dbfs_to_sacd, peak_dbfs, ref_dbfs};
 use crate::measure::{cfreq, nfft_for, REF_NFFT};
 use crate::repeat::{at_floor, get, Better, Figure, Floor, FIGURES};
@@ -74,28 +73,28 @@ pub fn test_signal(in_rate: u32, format: Subtype) -> Map<String, Value> {
 }
 
 /// The figure of the reference chain at `rate`: the less good end of what its last bits can do, or where that was not measured its
-/// own figure, from `metrics` when it is there. `None` when there is none, also at a rate the chain does not have. The decoder has the
-/// stop band `stop_band`, as in `metrics`.
+/// own figure, from `metrics` when it is there. `None` when there is none, also at a rate the chain does not have. The chain is
+/// `reference`, as in `metrics`.
 fn chain(
     fig: &Figure,
     rate: u32,
     metrics: &Value,
-    stop_band: StopBand,
+    reference: Reference,
     ctl: &dyn Control,
 ) -> Result<Option<f64>> {
     let key = match fig.floor {
         Floor::None | Floor::Unknown => return Ok(None),
-        Floor::Peak => return possible(peak_sinad(rate, stop_band, ctl)),
+        Floor::Peak => return possible(peak_sinad(rate, reference, ctl)),
         Floor::Chain(key) => key,
     };
-    if let Some(v) = chain_range_with(rate, stop_band)[key][fig.worse_end()].as_f64() {
+    if let Some(v) = chain_range_with(rate, reference)[key][fig.worse_end()].as_f64() {
         return Ok(Some(v));
     }
     let own = &metrics["reference_floor"];
     let all = if own["dsd_rate"] == rate {
         Some(own.clone())
     } else {
-        possible(reference_floor_with(rate, 88_200, stop_band, ctl).map(Some))?
+        possible(reference_floor_with(rate, 88_200, reference, ctl).map(Some))?
     };
     let Some(all) = all else { return Ok(None) };
     let c = &all["chain"];
@@ -132,12 +131,12 @@ fn signal_level(fig: &Figure) -> Option<f64> {
 ///
 /// A converter that writes DSD has a modulator: its figures get `loop_input_db_sacd` too, the level at which the signal reaches the
 /// loop, which is that of the signal and what the converter does to it (`metrics.level.measured_db`). The decoder that read it is
-/// named by `decoder_stop_band_db`, and the floors are read with the same one.
+/// named by `decoder_stop_band_db`, and the modulator that fed a decoder by `reference_modulator`; the floors are read with the same.
 pub fn add(res: &mut Value, dev: &Converter, in_rate: u32, ctl: &dyn Control) -> Result<()> {
     let ctl = CancelOnly(ctl); // the progress of the run is at its end already
     let (metrics, rate) = (&res["metrics"], dev.dsd_rate());
     let class_b = dev.klass() == DeviceClass::B;
-    let stop_band = dev.stop_band();
+    let used = dev.reference();
     let has_file = class_b && dev.source_dsd_rate().is_none();
     // the built-in converter gets the samples themselves, unless a format was asked for
     let exact = dev.is_built_in() && matches!(dev.format(), Subtype::Pcm32 | Subtype::Float64);
@@ -154,7 +153,7 @@ pub fn add(res: &mut Value, dev: &Converter, in_rate: u32, ctl: &dyn Control) ->
                 let range = design["ranges"]["sinad_db"][fig.worse_end()].as_f64();
                 range.or(design["sinad_db"].as_f64())
             }
-            _ => chain(fig, rate, metrics, stop_band, &ctl)?,
+            _ => chain(fig, rate, metrics, used, &ctl)?,
         };
         let key = match fig.floor {
             Floor::Chain(key) => Some(key),
@@ -168,7 +167,7 @@ pub fn add(res: &mut Value, dev: &Converter, in_rate: u32, ctl: &dyn Control) ->
             }
             Some(_) if class_b && !has_file => {
                 let source = dev.source_dsd_rate().unwrap_or(DSD64);
-                chain(fig, source, metrics, stop_band, &ctl)?
+                chain(fig, source, metrics, used, &ctl)?
             }
             _ => None,
         };
@@ -195,9 +194,12 @@ pub fn add(res: &mut Value, dev: &Converter, in_rate: u32, ctl: &dyn Control) ->
     if !figures.is_empty() {
         res["metrics"]["floors"] =
             json!({"margin_db": crate::floor::MARGIN_DB, "figures": figures});
-        if dev.klass() != DeviceClass::A {
-            res["metrics"]["floors"]["decoder_stop_band_db"] = json!(stop_band.db());
-        }
+        let (key, name) = if dev.klass() == DeviceClass::A {
+            ("reference_modulator", json!(used.modulator.name()))
+        } else {
+            ("decoder_stop_band_db", json!(used.stop_band.db()))
+        };
+        res["metrics"]["floors"][key] = name;
     }
     Ok(())
 }

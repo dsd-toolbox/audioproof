@@ -164,6 +164,15 @@ pub fn check_same_conditions(old: &Value, new: &Value) -> Vec<String> {
     if a != b {
         out.push(format!("stop band of the decoder differs ({a} and {b} dB)"));
     }
+    // older results do not have it: there was one modulator
+    let modulator = |r: &Value| {
+        let name = r["run"].get("reference_modulator").cloned();
+        name.unwrap_or(json!("usual"))
+    };
+    let (a, b) = (modulator(old), modulator(new));
+    if a != b {
+        out.push(format!("reference modulator differs ({a} and {b})"));
+    }
     for (name, r) in [("old", old), ("new", new)] {
         match r["errors"].as_array() {
             Some(e) if e.is_empty() => {}

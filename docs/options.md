@@ -61,7 +61,7 @@ audioproof compare old new
 
 When only one of the two is at the floor, the change reads `or more`: the floor hides how good that one is, so the true difference is at least as large.
 
-The status is 0 when no figure is worse, 1 when one is, and 2 when none is worse but one could not be compared. Results that do not belong together are refused with status 1: another DSD rate, class, profile, input rate, output rate, stop band of the decoder or analysis version, a failed test, or no intervals. `compare` finds small differences; `gate` is the check for a release, with fixed tolerances. `--json FILE` writes the rows.
+The status is 0 when no figure is worse, 1 when one is, and 2 when none is worse but one could not be compared. Results that do not belong together are refused with status 1: another DSD rate, class, profile, input rate, output rate, stop band of the decoder, reference modulator or analysis version, a failed test, or no intervals. `compare` finds small differences; `gate` is the check for a release, with fixed tolerances. `--json FILE` writes the rows.
 
 `measure`, `quick` and `run` end with status 1 when a test failed, when a test you named with `--only` could not be measured, and when nothing was measured at all. A test that does not exist for the device, such as alias images of a modulator, is named and does no harm. A converter has failed when it does not start, ends with an error, writes another DSD rate than it was asked for, another number of channels, or far too little or too much sound. After an hour it is stopped; `--timeout SECONDS` changes that.
 
@@ -106,6 +106,34 @@ audioproof quick mymodulator --class B --command "mymodulator {input} {output}" 
 - The report names the decoder, and the result has it in `run.decoder_stop_band_db`. `gate` and `compare` refuse two results with different ones; one without the entry has 160 dB.
 - The floors beside the figures are read with the same decoder. The [recorded range](accuracy.md#the-last-bits-of-the-design) of the chain is that of 160 dB, so with 220 dB the chain is measured once instead, which takes longer.
 - A class A converter is a decoder itself, and the option is refused. A [suite file](#the-suite-file) and `compare-devices` always use 160 dB.
+
+## The modulator that feeds a decoder
+
+A class A converter reads DSD that audioproof writes with its reference modulator. At DSD64 that modulator leaves -147 dB THD+N at 0 dB SACD, and a decoder that is better than this cannot show it. `--reference-modulator look-ahead` (`quick`, `measure`) writes the test signals with another loop. It follows 16 bit streams at a time and keeps the one with the least error, so it can push more of the noise out of the audio band:
+
+<!-- docs-run: skip="needs a converter" -->
+```sh
+audioproof quick mydecoder --class A --command "mydecoder {input} {output}" --reference-modulator look-ahead
+```
+
+What the built-in decoder reads from each, which is the floor of the figures (DSD64, one run of `quick`):
+
+| Figure (dB) | `usual` | `look-ahead` |
+|---|---:|---:|
+| SINAD, 1 kHz at 0 dB SACD | 147.0 | 171.5 |
+| THD, 1 kHz at 0 dB SACD | -163.9 | -194.3 |
+| SINAD at the peak level | 129.0 | 157.6 |
+
+- Use it for a decoder that is marked `at the floor` and writes 32-bit or floating-point samples. In a file with 24 bits the rounding is the limit, at about -140 dB, and the option shows nothing new.
+- It is for DSD64 and class A. Another rate, `--rates` or another class is refused. A [suite file](#the-suite-file) and `compare-devices` always use the usual modulator.
+- `quick` takes about four times as long: 1 min 48 s and not 28 s for the built-in decoder, on a machine with 32 threads.
+- The default is `usual`, and all published figures are read with it. Do not put figures of both into one table.
+- The report names the modulator, and the result has it in `run.reference_modulator`. `gate` and `compare` refuse two results with different ones; one without the entry has the usual one.
+- The floors beside the figures are read with the same modulator. The [recorded range](accuracy.md#the-last-bits-of-the-design) is that of the usual one, so with `look-ahead` the chain is measured once instead.
+- A loud signal needs a gentler noise filter. Like the usual loop, this one starts again with the next design when it overloads: the largest gain is 1.7 at 0 dB SACD and 1.5 at the peak level. The row of the peak level names its design.
+- The impulse test, which takes the noise out of the reading itself, and the second signal of `--channels 2` come from the usual modulator.
+
+[How far down a fault is read with it](known-answers.md#from--170-to--200-db).
 
 ## Many converters in one table
 

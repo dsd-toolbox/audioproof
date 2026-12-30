@@ -14,6 +14,7 @@ use crate::floor::median;
 use crate::levels::ref_dbfs;
 use crate::measure::{cfreq, DITHER_LSB};
 use crate::memory::peak_kib;
+use crate::modulator::Modulator;
 use crate::outformat::AudioFormat;
 use crate::rng::Pcg64;
 use crate::signals as sg;
@@ -274,6 +275,7 @@ pub struct Converter {
     format: Subtype,
     container: Option<Container>,
     stop_band: StopBand,
+    modulator: Modulator,
 }
 
 /// Seconds of sound of one timing run, and how many of them are made.
@@ -288,6 +290,7 @@ impl Converter {
             format: Subtype::Pcm32,
             container: None,
             stop_band: StopBand::Db160,
+            modulator: Modulator::Usual,
         }
     }
     /// Give a class B converter PCM in this format. 16 and 24 bits are dithered (TPDF), as they have to be.
@@ -298,6 +301,11 @@ impl Converter {
     /// Read the DSD of a class B or C converter with this stop band of the reference decoder.
     pub fn with_stop_band(mut self, stop_band: StopBand) -> Self {
         self.stop_band = stop_band;
+        self
+    }
+    /// Feed a class A converter DSD from this reference modulator.
+    pub fn with_modulator(mut self, modulator: Modulator) -> Self {
+        self.modulator = modulator;
         self
     }
     /// Start the command in a container. The built-in converters have none.
@@ -491,6 +499,9 @@ impl Device for Converter {
     }
     fn stop_band(&self) -> StopBand {
         self.stop_band
+    }
+    fn modulator(&self) -> Modulator {
+        self.modulator
     }
     fn takes_full_scale(&self) -> bool {
         self.device().takes_full_scale()

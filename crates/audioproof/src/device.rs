@@ -7,8 +7,9 @@ use crate::decode::{decode_stream_with, StopBand};
 use crate::dsd::{DsdFile, Kind};
 use crate::encodefile::encode_to_file;
 use crate::error::{Error, Result};
+use crate::floor::Reference;
 use crate::memory::{self, Gate, Place};
-use crate::modulator::EncodeInfo;
+use crate::modulator::{EncodeInfo, Modulator};
 use crate::outformat::{self, AudioFormat};
 use crate::pcm::PcmStream;
 use crate::wav::{write_wav, Subtype};
@@ -419,6 +420,17 @@ pub trait Device: Sync {
     /// [`DsdOut`] itself ([`DsdOut::with_stop_band`]).
     fn stop_band(&self) -> StopBand {
         StopBand::Db160
+    }
+    /// Class A: the reference modulator that writes the DSD the device reads.
+    fn modulator(&self) -> Modulator {
+        Modulator::Usual
+    }
+    /// The reference chain the device is measured with, whose floors stand beside its figures.
+    fn reference(&self) -> Reference {
+        Reference {
+            modulator: self.modulator(),
+            stop_band: self.stop_band(),
+        }
     }
     /// May the device be given signals above the peak level (71.43 % modulation)? The stress test does not run where not.
     fn takes_full_scale(&self) -> bool {
