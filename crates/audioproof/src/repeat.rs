@@ -9,7 +9,7 @@
 use crate::control::Control;
 use crate::device::{Device, DeviceClass};
 use crate::error::{Error, Result};
-use crate::floor::{chain_range, limit_for, reference_floor_at, MARGIN_DB};
+use crate::floor::{chain_range_with, limit_for, reference_floor_with, MARGIN_DB};
 use crate::gate;
 use crate::levels::{db_of, db_value, noise_of, sacd_text};
 use crate::measure::{measure_once, profile_tests, DesignFloors, STEPS};
@@ -278,7 +278,8 @@ fn floor_of(
         Floor::Peak => vec!["peak", "sinad_db"],
         Floor::Chain(key) => {
             if dsd_in {
-                if let Some(v) = chain_range(dev.dsd_rate())[key][worse_end].as_f64() {
+                let range = chain_range_with(dev.dsd_rate(), dev.stop_band());
+                if let Some(v) = range[key][worse_end].as_f64() {
                     return Ok(Some(v));
                 }
             }
@@ -288,7 +289,7 @@ fn floor_of(
     if reference.is_none() {
         *reference = Some(match metrics.get("reference_floor") {
             Some(v) if v.is_object() => v.clone(),
-            _ => reference_floor_at(dev.dsd_rate(), 88_200, ctl)?,
+            _ => reference_floor_with(dev.dsd_rate(), 88_200, dev.stop_band(), ctl)?,
         });
     }
     let klass = match dev.klass() {
@@ -543,6 +544,9 @@ pub fn table(metrics: &Value) -> Option<String> {
     }
     if levels {
         lines.push("Loop input: the level in dB SACD at which the test signal reaches the modulator's loop.".into());
+    }
+    if let Some(db) = floors.and_then(|f| f["decoder_stop_band_db"].as_u64()) {
+        lines.push(crate::decode::decoder_line(db));
     }
     if floors.is_some() {
         lines.push(format!(

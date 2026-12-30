@@ -50,6 +50,7 @@ audioproof modcheck --command "MODULATOR {input} {output} --rate {rate}" --rates
 | `--gain-db DB` | Level the modulator takes away on purpose, added again before anything is read, such as `6.0206` for half the level (default 0) |
 | `--at-loop` | Raise the test signals by `--gain-db` instead of the output: [the level at the loop](#the-level-at-the-loop) |
 | `--input-format FORMAT` | `pcm32` (default) or `float64`: the samples of the WAV files the command reads. A 32-bit file is a [floor of its own](#the-floor-beside-every-figure) at 191.8 dB. `--at-loop` always writes `float64` |
+| `--stop-band DB` | `160` (default) or `220`: the stop band of the [decoder that reads the output](options.md#the-stop-band-of-the-decoder), and the floors. The limits were set with 160 |
 | `--no-floor` | Leave out [the floors beside the figures](#the-floor-beside-every-figure) and the time they take |
 | `--timeout SECONDS` | Longest time the command may take for one file (default 3600) |
 | `-o DIR` | Folder for the result (default `modcheck`) |
@@ -216,7 +217,7 @@ A figure within 6 dB of one of them, or beyond it, has a `*`: the converter may 
 
 The reference modulator runs once more for each rate, which takes the time in the [table](#lower-rates-beside-the-high-ones). `--no-floor` leaves that out. It reaches only rates that are a whole multiple of `--in-rate`: for `512x48` use `--in-rate 96000`, otherwise the table says that there is no floor.
 
-At DSD256 and above the floor is that of the meter after all. The noise that the decoder's stop band of 160 dB lets through is louder than what the modulator leaves in the audio band, and a better modulator reads [about the same](known-answers.md#from--170-to--200-db).
+At DSD256 and above the floor is that of the meter after all. The noise that the decoder's stop band of 160 dB lets through is louder than what the modulator leaves in the audio band, and a better modulator reads [about the same](known-answers.md#from--170-to--200-db). `--stop-band 220` takes that away: the reference modulator at DSD256 then reads -194 dB THD+N at 0 dB SACD and not -178 dB. The table and `decoder_stop_band_db` in `modcheck.json` name the decoder. Use `--input-format float64` with it, or the test file is the next limit.
 
 The floor is one run of a chaotic loop. Eight runs whose input differs in the last digits give the THD+N at 0 dB SACD within 0.5 dB of their median at DSD64 and DSD128 ([test](../crates/audioproof/tests/floors.rs)). Close to the peak level it varies [more](accuracy.md#the-last-bits-of-the-design).
 

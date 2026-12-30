@@ -3,6 +3,7 @@
 #![cfg(unix)]
 
 use audioproof::control::NoControl;
+use audioproof::decode::StopBand;
 use audioproof::decoders::{null_file, write_signals, Decoder};
 use audioproof::device::{CliDevice, DeviceClass, ReferenceDevice};
 use audioproof::measure::measure_device;
@@ -151,6 +152,7 @@ fn modcheck_takes_a_dsd64_source() {
             input_format: None,
             stimuli: None,
             floor: true,
+            stop_band: StopBand::Db160,
         },
         &NoControl,
     )

@@ -11,6 +11,7 @@
 
 use crate::analyse::{argmax_abs, bh7, SINE_REF_DB};
 use crate::control::{CancelOnly, Control};
+use crate::decode::StopBand;
 use crate::device::{Device, DeviceClass, DsdOut, Work};
 use crate::dsd::{DsdFile, Kind};
 use crate::encodefile::encode_to_file;
@@ -398,6 +399,9 @@ impl Device for OneOfTwo<'_> {
     }
     fn fed_in_stereo(&self) -> bool {
         true
+    }
+    fn stop_band(&self) -> StopBand {
+        self.dev.stop_band()
     }
     fn takes_full_scale(&self) -> bool {
         self.dev.takes_full_scale()

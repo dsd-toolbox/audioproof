@@ -2,6 +2,7 @@
 #![cfg(feature = "cli")]
 use audioproof::control::NoControl;
 use audioproof::converter::{Converter, Program};
+use audioproof::decode::StopBand;
 use audioproof::device::CliDevice;
 use audioproof::floor::{encode_decode_h, median, slice, NFFT, REF_FS};
 use audioproof::levels::{peak_dbfs, ref_dbfs};
@@ -35,6 +36,7 @@ fn modcheck_marks_the_reference_modulator_at_its_own_floor() {
             input_format: None,
             stimuli: None,
             floor: true,
+            stop_band: StopBand::Db160,
         },
         &NoControl,
     )
@@ -214,4 +216,79 @@ fn measure_shows_the_floors() {
     assert!(f["test_signal_db"].is_null());
     // a decoder has no loop
     assert!(f["loop_input_db_sacd"].is_null() && !text.contains("oop input"));
+}
+
+/// `--stop-band 220` reaches every decoding: the built-in modulator at DSD256 and its floor read more than 10 dB lower than the known
+/// figure with 160 dB, which is -178, and the report names the decoder.
+#[test]
+fn modcheck_reads_with_the_stop_band_asked_for() {
+    let r = modcheck::run(
+        &ModcheckOptions {
+            command: Some(modulator()),
+            source_dsd64: false,
+            rates: vec![11_289_600],
+            form: "gate".into(),
+            in_rate: 88_200,
+            out_dir: None,
+            gain_db: 0.0,
+            at_loop: false,
+            input_format: Some(Subtype::Float64),
+            stimuli: None,
+            floor: true,
+            stop_band: StopBand::Db220,
+        },
+        &NoControl,
+    )
+    .unwrap();
+    let table = modcheck::table(&r);
+    println!("{table}");
+    assert_eq!(r["decoder_stop_band_db"], 220);
+    assert!(table.contains("a stop band of 220 dB"));
+    let rows = r["rates"][0]["verdict"].as_array().unwrap();
+    let row = rows.iter().find(|v| v["key"] == "thdn_0_db").unwrap();
+    for k in ["value", "reference_db"] {
+        assert!(row[k].as_f64().unwrap() < -188.0, "{row}");
+    }
+}
+
+/// The same in `measure`, whose floor is calculated anew: the recorded range is that of 160 dB. The result says which decoder it was,
+/// and `gate` refuses to compare it with one of 160 dB.
+#[test]
+fn measure_reads_with_the_stop_band_asked_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let measure = |more: &[&str]| -> (Value, String) {
+        let out = dir.path().join("r.json");
+        let o = std::process::Command::new(env!("CARGO_BIN_EXE_audioproof"))
+            .args(["measure", "--device", "reference", "--class", "B"])
+            .args(["--rate", "11289600", "--profile", "tiny"])
+            .args(["--only", "levels"])
+            .args(more)
+            .arg("--out")
+            .arg(&out)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&o.stderr).into_owned();
+        println!("{text}");
+        assert!(o.status.success());
+        let r = serde_json::from_slice(&std::fs::read(&out).unwrap()).unwrap();
+        (r, text)
+    };
+    let sinad = |r: &Value, key: &str| {
+        let f = &r["metrics"]["floors"]["figures"]["tone_0dbsacd.sinad_db"];
+        f[key].as_f64().unwrap()
+    };
+    let (usual, text) = measure(&[]);
+    assert!(text.contains("a stop band of 160 dB"));
+    assert_eq!(usual["run"]["decoder_stop_band_db"], 160);
+    // the less good end of the range in docs/accuracy.md
+    assert_eq!(sinad(&usual, "reference_db"), 173.61);
+    let (deep, text) = measure(&["--stop-band", "220"]);
+    assert!(text.contains("a stop band of 220 dB"));
+    assert_eq!(deep["run"]["decoder_stop_band_db"], 220);
+    for key in ["value_db", "reference_db"] {
+        assert!(sinad(&deep, key) > 188.0, "{key}: {}", sinad(&deep, key));
+    }
+    let why = audioproof::gate::check_same_conditions(&usual, &deep);
+    assert!(why.iter().any(|w| w.contains("stop band")), "{why:?}");
+    assert!(audioproof::gate::check_same_conditions(&usual, &usual).is_empty());
 }

@@ -270,6 +270,19 @@ fn an_input_format_without_pcm_files_is_refused() {
     assert!(err.contains("--at-loop needs float64"), "{err}");
 }
 
+/// The decoder reads what a class B or C converter writes. A class A converter is a decoder itself.
+#[test]
+fn a_stop_band_without_dsd_to_read_is_refused() {
+    let deep = ["--stop-band", "220"];
+    assert_usage(&["modcheck", "--reference", "--stop-band", "200"]);
+    assert_usage(&["modcheck", "--compare", OK, OK, "--stop-band", "220"]);
+    for start in [["quick", "x"], ["measure", "--device=x"]] {
+        let (code, err) = run(&[&start[..], &["--class", "A"], &deep].concat());
+        assert_eq!(code, Some(1), "{err}");
+        assert!(err.contains("--stop-band is for a converter"), "{err}");
+    }
+}
+
 #[test]
 fn the_matrix_refuses_an_input_it_does_not_have() {
     assert_usage(&["matrix", "--in-rate", "48000"]);

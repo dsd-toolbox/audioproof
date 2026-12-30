@@ -7,6 +7,7 @@
 use crate::analyse as an;
 use crate::control::{CancelOnly, Control};
 use crate::converter::in_file;
+use crate::decode::{decoder_line, StopBand};
 use crate::device::{self, run_template, DsdOut, Work, PEAK_LIMIT};
 use crate::dsd::{sha256_path, sha256_path_with, DsdFile, DsdWriter, Kind};
 use crate::encodefile::encode_to_file;
@@ -1255,6 +1256,8 @@ pub struct ModcheckOptions {
     /// Measure the built-in modulator at every rate too, and the input files by themselves, and put both beside the figures. It has no
     /// effect without a command: the built-in modulator is that floor.
     pub floor: bool,
+    /// The stop band of the reference decoder that reads every stream, also those of the floors.
+    pub stop_band: StopBand,
 }
 
 /// The figures that have a floor: those that noise and distortion of the source add to. The DC is the mean of one record, which
@@ -1291,6 +1294,7 @@ fn reference_figures(
     sigs: &[(String, Vec<f64>)],
     in_rate: u32,
     rate: u32,
+    stop_band: StopBand,
     work: &mut Work,
     ctl: &dyn Control,
 ) -> Result<Map<String, Value>> {
@@ -1301,7 +1305,7 @@ fn reference_figures(
             continue;
         }
         let (f, _) = reference_file(tag, x, in_rate, rate, work, ctl)?;
-        let s = DsdOut::from_one(f);
+        let s = DsdOut::from_one(f).with_stop_band(stop_band);
         analyse_tag(tag, &s, 0.0, in_rate, &mut f_map, &mut extra, ctl)?;
     }
     f_map.retain(|k, _| has_floor(k));
@@ -1777,7 +1781,7 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
     if opts.source_dsd64 {
         let (mut f_map, mut extra) = (Map::new(), Map::new());
         for ((tag, _), p) in sigs.iter().zip(&sources) {
-            let s = DsdOut::borrow(DsdFile::open(p)?);
+            let s = DsdOut::borrow(DsdFile::open(p)?).with_stop_band(opts.stop_band);
             if tag == "impulse" {
                 source_curves = Some(impulse_curves(&s, opts.in_rate, ctl)?);
             } else {
@@ -1823,7 +1827,7 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
             let stream_res: Result<DsdOut> = if self_check {
                 reference_file(tag, x, opts.in_rate, rate, &mut work, ctl).map(|(f, ntf)| {
                     extra.insert("reference_design".into(), json!(ntf));
-                    DsdOut::dual_mono(f)
+                    DsdOut::dual_mono(f).with_stop_band(opts.stop_band)
                 })
             } else {
                 let cmd = opts.command.as_deref().unwrap();
@@ -1841,7 +1845,8 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
                     f.validate()?;
                     let want = x.len() as f64 / opts.in_rate as f64;
                     device::check_dsd("the converter", &f, rate, 2, want)?;
-                    Ok(DsdOut::from_one(f).with_gain_db(make_up))
+                    let out = DsdOut::from_one(f).with_gain_db(make_up);
+                    Ok(out.with_stop_band(opts.stop_band))
                 };
                 let st = run(tag, &mut work);
                 if tag == "tone_0" {
@@ -1919,7 +1924,8 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
             let frac = (ri as f64 + 1.0) / rates.len() as f64;
             ctl.progress(frac, &format!("{}: reference floor", rate_label(rate)));
             let quiet = CancelOnly(ctl);
-            match reference_figures(&as_read, opts.in_rate, rate, &mut work, &quiet) {
+            let stop = opts.stop_band;
+            match reference_figures(&as_read, opts.in_rate, rate, stop, &mut work, &quiet) {
                 Ok(f) => reference = Some(f),
                 Err(Error::Cancelled) => return Err(Error::Cancelled),
                 Err(e) => no_floor = json!(e.to_string()),
@@ -1963,6 +1969,7 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
         "source": if opts.source_dsd64 { "dsd64" } else { "pcm" },
         "input_format": (!self_check && !opts.source_dsd64).then(|| format.name()),
         "reference_chain": crate::decoders::REFERENCE_CHAIN,
+        "decoder_stop_band_db": opts.stop_band.db(),
         "in_rate": opts.in_rate,
         "rates": rate_rows,
         "pass": all_pass,
@@ -2116,6 +2123,10 @@ pub fn table(res: &Value) -> String {
                 lines.push(format!("No floor at {name}: {why}"));
             }
         }
+        lines.push(String::new());
+    }
+    if let Some(db) = res["decoder_stop_band_db"].as_u64() {
+        lines.push(decoder_line(db));
         lines.push(String::new());
     }
     let pass = res["pass"].as_bool() == Some(true);

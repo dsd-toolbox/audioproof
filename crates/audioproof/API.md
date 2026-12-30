@@ -59,7 +59,8 @@ used and how many samples overloaded.
 * `dsd::DsdFile::open(path)`, `.bits(channel, start, stop) -> Vec<i8>` (+1/-1), `.validate()`;
   `dsd::DsdWriter`, `dsd::write_file`, `dsd::convert` (DSF <-> DFF, bit exact).
 * `decode::decode_stream` / `decode::decode`: DSD to PCM, streaming, the same, bit for bit to
-  `resample_poly` with the same taps.
+  `resample_poly` with the same taps. `decode_stream_with` takes a `StopBand` (`Db160`, the default, or `Db220`); a `Converter` gets it with `with_stop_band`,
+  and the floors with `floor::reference_floor_with`.
 * `pcm::PcmStream`: streaming WAV (header and sample formats from `dsd2pcm` 0.2.1, `default-features = false`) and AIFF (`aiff::AiffReader`, marked for a later merge). A float WAV with a NaN or infinite sample is an error that names the first one. `wav::write_wav` writes a WAV file.
 * `signals::*`: the test-signal generators of the Python tool.
 * `modulator::{design_ntf, dsm_run, encode, encode_stream}`.
@@ -113,7 +114,7 @@ All return `serde_json::Value` (or plain values) and take a `&dyn Control` where
 * `rate_table`: not a module but the measure test `"rate_table"` (SINAD, THD and noise at the extra DSD rates of the device, such as DSD256 and DSD512).
   It runs inside `measure_device` when `ReferenceDevice::with_rates(...)` or the device's `extra_rates()` is non-empty, else it lands in `not_run`.
 * `modcheck`: fixed-limit check of a modulator at DSD512 and DSD1024 (lower rates are listed as reference rows).
-  `modcheck::run(&ModcheckOptions { command, source_dsd64, rates, form, in_rate, out_dir, stimuli, gain_db, at_loop, input_format, floor }, ctl) -> Result<Value>` (`command: None` is the built-in modulator),
+  `modcheck::run(&ModcheckOptions { command, source_dsd64, rates, form, in_rate, out_dir, stimuli, gain_db, at_loop, input_format, floor, stop_band }, ctl) -> Result<Value>` (`command: None` is the built-in modulator),
   `modcheck::parse_rate("dsd512")`, `modcheck::table(&result) -> String`, `modcheck::compare(&a, &b) -> Result<Comparison>` (the output bits of two results), plus `LIMITS` and `judge`.
 * `nulltest`: real-music null test. `ArrayTrack::from_wav(path) -> Result<(ArrayTrack, AudioFormat)>`, then
   `nulltest::compare(&a, &b, &NullOptions::default(), diff_wav: Option<&Path>) -> Result<Value>`: aligns delay (fractional, to the sample),

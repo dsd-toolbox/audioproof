@@ -4,6 +4,7 @@
 //! how much memory ([`Converter::speed`]).
 
 use crate::control::Control;
+use crate::decode::StopBand;
 use crate::device::{
     fill_template, run_template, run_words, CliDevice, CliDeviceA, CliDeviceC, Device, DeviceClass,
     DsdOut, ReferenceDevice, Work,
@@ -272,6 +273,7 @@ pub struct Converter {
     program: Program,
     format: Subtype,
     container: Option<Container>,
+    stop_band: StopBand,
 }
 
 /// Seconds of sound of one timing run, and how many of them are made.
@@ -285,11 +287,17 @@ impl Converter {
             program,
             format: Subtype::Pcm32,
             container: None,
+            stop_band: StopBand::Db160,
         }
     }
     /// Give a class B converter PCM in this format. 16 and 24 bits are dithered (TPDF), as they have to be.
     pub fn with_format(mut self, format: Subtype) -> Self {
         self.format = format;
+        self
+    }
+    /// Read the DSD of a class B or C converter with this stop band of the reference decoder.
+    pub fn with_stop_band(mut self, stop_band: StopBand) -> Self {
+        self.stop_band = stop_band;
         self
     }
     /// Start the command in a container. The built-in converters have none.
@@ -481,6 +489,9 @@ impl Device for Converter {
     fn source_dsd_rate(&self) -> Option<u32> {
         self.device().source_dsd_rate()
     }
+    fn stop_band(&self) -> StopBand {
+        self.stop_band
+    }
     fn takes_full_scale(&self) -> bool {
         self.device().takes_full_scale()
     }
@@ -507,12 +518,14 @@ impl Device for Converter {
         let Program::B(d) = &self.program else {
             return self
                 .device()
-                .pcm_to_dsd_at(dsd_rate, &x, fs, tag, work, ctl);
+                .pcm_to_dsd_at(dsd_rate, &x, fs, tag, work, ctl)
+                .map(|o| o.with_stop_band(self.stop_band));
         };
         let start = |i: &Path, o: &Path, rate, work: &mut Work, ctl: &dyn Control| {
             self.start(i, o, rate, work, ctl)
         };
         d.convert(&start, self.format, dsd_rate, &x, fs, tag, work, ctl)
+            .map(|o| o.with_stop_band(self.stop_band))
     }
     fn pcm_to_dsd_float(
         &self,
@@ -526,7 +539,8 @@ impl Device for Converter {
         let Program::B(d) = &self.program else {
             return self
                 .device()
-                .pcm_to_dsd_float(dsd_rate, x, fs, tag, work, ctl);
+                .pcm_to_dsd_float(dsd_rate, x, fs, tag, work, ctl)
+                .map(|o| o.with_stop_band(self.stop_band));
         };
         let format = match self.format {
             Subtype::Pcm16 | Subtype::Pcm24 => {
@@ -541,6 +555,7 @@ impl Device for Converter {
             self.start(i, o, rate, work, ctl)
         };
         d.convert(&start, format, dsd_rate, x, fs, tag, work, ctl)
+            .map(|o| o.with_stop_band(self.stop_band))
     }
     fn dsd_to_pcm(
         &self,
@@ -565,12 +580,16 @@ impl Device for Converter {
         ctl: &dyn Control,
     ) -> Result<DsdOut> {
         let Program::C(d) = &self.program else {
-            return self.device().dsd_to_dsd(dsd, tag, work, ctl);
+            return self
+                .device()
+                .dsd_to_dsd(dsd, tag, work, ctl)
+                .map(|o| o.with_stop_band(self.stop_band));
         };
         let start = |i: &Path, o: &Path, rate, work: &mut Work, ctl: &dyn Control| {
             self.start(i, o, rate, work, ctl)
         };
         d.convert(&start, dsd, tag, work, ctl)
+            .map(|o| o.with_stop_band(self.stop_band))
     }
     fn reference_convert(
         &self,
@@ -579,7 +598,9 @@ impl Device for Converter {
         work: &mut Work,
         ctl: &dyn Control,
     ) -> Result<DsdOut> {
-        self.device().reference_convert(dsd, target_rate, work, ctl)
+        self.device()
+            .reference_convert(dsd, target_rate, work, ctl)
+            .map(|o| o.with_stop_band(self.stop_band))
     }
 }
 

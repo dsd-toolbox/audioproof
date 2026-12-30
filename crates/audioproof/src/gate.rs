@@ -155,6 +155,15 @@ pub fn check_same_conditions(old: &Value, new: &Value) -> Vec<String> {
     if a != b {
         out.push(format!("format of the PCM input differs ({a} and {b})"));
     }
+    // older results do not have it: there was one decoder
+    let decoder = |r: &Value| {
+        let db = r["run"].get("decoder_stop_band_db").cloned();
+        db.unwrap_or(json!(160))
+    };
+    let (a, b) = (decoder(old), decoder(new));
+    if a != b {
+        out.push(format!("stop band of the decoder differs ({a} and {b} dB)"));
+    }
     for (name, r) in [("old", old), ("new", new)] {
         match r["errors"].as_array() {
             Some(e) if e.is_empty() => {}
