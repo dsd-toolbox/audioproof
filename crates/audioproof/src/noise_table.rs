@@ -253,7 +253,8 @@ pub(crate) fn print(rate: &Value, lines: &mut Vec<String>) {
         t["runs"]
     ));
     lines.push(String::new());
-    let mut head = "| Tone, dB SACD | Loop input, dB SACD | Median | Lowest | Highest |".to_string();
+    let mut head =
+        "| Tone, dB SACD | Loop input, dB SACD | Median | Lowest | Highest |".to_string();
     if floors {
         head += &format!(" Test file | Floor at {name} |");
     }
