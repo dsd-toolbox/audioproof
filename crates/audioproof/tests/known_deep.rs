@@ -285,4 +285,6 @@ fn the_stop_band_of_the_decoder_is_the_floor_at_dsd256() {
     let deep = decoded(&bits, DSD256, StopBand::Db220);
     println!("160 dB: {usual:.2?}, 220 dB: {deep:.2?}");
     assert!(deep.thdn < usual.thdn - 10.0, "{usual:?} {deep:?}");
+    // what the decoder alone adds with 160 dB is measured in `decoder_alone.rs`
+    near("THD+N", usual.thdn, sum(deep.thdn, -178.1), 0.5);
 }

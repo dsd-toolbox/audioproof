@@ -65,59 +65,48 @@ fn brought_down(x: &[f64], rate: u32, to: u32) -> Vec<f64> {
 }
 
 /// In dB re the tone, from 20 Hz to 20 kHz without the lines of the tone: the difference between what was decoded and the lines of
-/// the stream itself, and those lines.
-fn error_and_content(y: &[f64], x: &[f64]) -> (f64, f64) {
+/// the stream itself.
+fn error(y: &[f64], x: &[f64]) -> f64 {
     let (got, want) = (rfft(y, y.len()), rfft(x, x.len()));
     let scale = y.len() as f64 / x.len() as f64;
     let line = f64::from(OUT) / M as f64;
     let (lo, hi) = ((20.0 / line).ceil() as usize, (20_000.0 / line) as usize);
-    let (mut error, mut content) = (0.0, 0.0);
+    let mut error = 0.0;
     for k in (lo..=hi).filter(|k| k.abs_diff(TONE) > 10) {
         let own = want[k] * scale;
         error += (got[k] - own).norm_sqr();
-        content += own.norm_sqr();
     }
     let tone = (want[TONE] * scale).norm_sqr();
-    (an::db(error / tone), an::db(content / tone))
+    an::db(error / tone)
 }
 
-/// The floor of the decoder with a stop band of 160 and of 220 dB, four runs of the modulator each.
-fn floors(rate: u32) -> [[f64; 4]; 2] {
-    let mut all = [[0.0; 4]; 2];
-    for run in 0..4 {
-        let x = block(rate, run);
-        for (s, stop) in BOTH.into_iter().enumerate() {
-            let (error, content) = error_and_content(&decoded(&x, rate, stop), &x);
-            println!(
-                "{rate} Hz, run {run}, stop band {} dB: decoder {error:.2} dB, stream {content:.2} dB",
-                stop.db()
-            );
-            all[s][run] = error;
-        }
-    }
-    all
-}
-
+/// The table of `docs/known-answers.md`: with 160 dB the floor of each rate within 0.5 dB, with 220 dB at least 40 dB below it.
 #[test]
 fn the_floor_of_the_decoder_alone() {
-    for k in 0..5 {
-        floors(DSD64 << k);
+    let table = [-185.5, -180.4, -178.1, -186.9, -182.0];
+    for (k, want) in table.into_iter().enumerate() {
+        let rate = DSD64 << k;
+        for run in 0..4 {
+            let x = block(rate, run);
+            let [usual, deep] = BOTH.map(|stop| error(&decoded(&x, rate, stop), &x));
+            println!("{rate} Hz, run {run}: 160 dB {usual:.2} dB, 220 dB {deep:.2} dB");
+            assert!((usual - want).abs() < 0.5, "{rate}: {usual}, not {want}");
+            assert!(deep < -230.0, "{rate}: {deep}");
+        }
     }
 }
 
-/// One stream of DSD1024, brought down with many bits.
+/// One stream of DSD1024, brought down with many bits: with little noise left above the audio band, the decoder adds less than to
+/// one bit at the same rate, and its calculation is no limit.
 #[test]
-fn one_known_stream_reads_the_same_at_every_rate() {
+fn one_known_stream_is_read_at_every_rate() {
     let x = block(DSD1024, 0);
-    for k in 0..3 {
+    for (k, limit) in [-210.0, -205.0, -185.0].into_iter().enumerate() {
         let rate = DSD64 << k;
         let low = brought_down(&x, DSD1024, rate);
-        for stop in BOTH {
-            let (error, content) = error_and_content(&decoded(&low, rate, stop), &x);
-            println!(
-                "DSD1024 at {rate} Hz, stop band {} dB: decoder {error:.2} dB, stream {content:.2} dB",
-                stop.db()
-            );
-        }
+        let [usual, deep] = BOTH.map(|stop| error(&decoded(&low, rate, stop), &x));
+        println!("DSD1024 at {rate} Hz: 160 dB {usual:.2} dB, 220 dB {deep:.2} dB");
+        assert!(usual < limit, "{rate}: {usual}");
+        assert!(deep < -230.0, "{rate}: {deep}");
     }
 }
