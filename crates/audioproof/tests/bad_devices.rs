@@ -532,8 +532,8 @@ fn modcheck_with_the_gain_of_the_converter() {
 /// noise reads 6.02 dB higher.
 ///
 /// The gain is a factor of exactly 2 and both read 64-bit float, so the two modulators get the same samples and have to write the same
-/// bits. With 6.0206 dB the samples differ in their last digits, and then the noise of two runs differs by an amount that depends on
-/// the processor.
+/// bits. With 6.0206 dB the samples differ in their last digits. The delay read from the impulse then differs too, and where it rounds to
+/// another sample, even digital silence is measured from there: 0.000002 dB, on some processors and not on others.
 #[test]
 fn modcheck_at_the_loop_reads_like_a_converter_without_attenuation() {
     const TWICE: &str = "6.020599913279624";
@@ -557,14 +557,15 @@ fn modcheck_at_the_loop_reads_like_a_converter_without_attenuation() {
     let whole = measured("good", &["--input-format", "float64"]);
     let output = measured("half", &["--gain-db", TWICE]);
     let input = measured("half", &["--gain-db", TWICE, "--at-loop"]);
-    let bits = |r: &serde_json::Value| -> Vec<(String, String)> {
-        let of = r["rates"][0]["hashes"].as_object().unwrap();
-        of.iter()
-            .map(|(tag, h)| (tag.clone(), h["output"].as_str().unwrap().to_string()))
-            .collect()
+    let signals = whole["rates"][0]["hashes"].as_object().unwrap();
+    assert_eq!(signals.len(), 10);
+    let bits = |r: &serde_json::Value, tag: &str| -> String {
+        let hash = &r["rates"][0]["hashes"][tag]["output"];
+        hash.as_str().unwrap().to_string()
     };
-    assert_eq!(bits(&whole).len(), 10);
-    assert_eq!(bits(&whole), bits(&input));
+    for tag in signals.keys() {
+        assert_eq!(bits(&whole, tag), bits(&input, tag), "{tag}");
+    }
     let read = |r: &serde_json::Value, key: &str, what: &str| -> f64 {
         let rows = r["rates"][0]["verdict"].as_array().unwrap();
         let row = rows.iter().find(|row| row["key"] == key).unwrap();
@@ -594,7 +595,9 @@ fn modcheck_at_the_loop_reads_like_a_converter_without_attenuation() {
         assert_eq!(a, b, "{key}");
     }
     let lost = |key: &str| read(&output, key, "value") - read(&whole, key, "value");
-    assert!((lost("noise_20k_dbfs") - 6.0206).abs() < 1e-6);
+    // half of nothing is nothing: the same bits, read 6.02 dB higher, but maybe from the next sample on
+    assert_eq!(bits(&whole, "silence"), bits(&output, "silence"));
+    assert!((lost("noise_20k_dbfs") - 6.0206).abs() < 1e-4);
     assert!(lost("thdn_0_db") > 3.0, "{}", lost("thdn_0_db"));
 }
 
