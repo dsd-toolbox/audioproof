@@ -16,6 +16,7 @@ use crate::levels::{
     db_of, db_to_amp, db_value, dbfs_to_sacd, peak_dbfs, ref_dbfs, sacd_text, SILENT,
 };
 use crate::measure::nfft_for;
+use crate::noise_table;
 use crate::rng::Pcg64;
 use crate::signals as sg;
 use crate::wav::{write_wav, Subtype};
@@ -32,6 +33,9 @@ pub const NFFT: usize = 1 << 18;
 pub const FS_441: u32 = 352_800;
 pub const FS_48: u32 = 384_000;
 pub const DSD64: u32 = 2_822_400;
+/// The DSD rates a source can have, with the name of the option.
+pub const SOURCE_RATES: [(&str, u32); 3] =
+    [("dsd64", DSD64), ("dsd128", 2 * DSD64), ("dsd256", 4 * DSD64)];
 pub const JUDGED_FROM: u32 = 8;
 pub const LEAD_S: f64 = 0.6;
 pub const TAIL_S: f64 = 0.35;
@@ -491,7 +495,7 @@ pub fn mib_per_minute(rate: u32, channels: u32) -> f64 {
     rate as f64 / 8.0 * channels as f64 * 60.0 / 1_048_576.0
 }
 
-fn f1k() -> f64 {
+pub(crate) fn f1k() -> f64 {
     sg::coherent_freq(1000.0, FS_441 as f64, NFFT)
 }
 
@@ -660,7 +664,7 @@ pub fn bits_sha256(stream: &DsdOut) -> Result<String> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn pcm_win(
+pub(crate) fn pcm_win(
     stream: &DsdOut,
     ch: usize,
     t0: f64,
@@ -1234,9 +1238,9 @@ fn analyse_tag(
 /// Options for [`run`].
 pub struct ModcheckOptions {
     pub command: Option<String>,
-    /// Feed the device DSD64 files made by the reference modulator instead of PCM, for a DSD-to-DSD converter. What the
-    /// source files read themselves is measured too and taken into account in the limits.
-    pub source_dsd64: bool,
+    /// Feed the device DSD files of this rate, made by the reference modulator, instead of PCM, for a DSD-to-DSD converter. What
+    /// the source files read themselves is measured too and taken into account in the limits. See [`SOURCE_RATES`].
+    pub source_dsd: Option<u32>,
     pub rates: Vec<u32>,
     pub form: String,
     pub in_rate: u32,
@@ -1256,6 +1260,9 @@ pub struct ModcheckOptions {
     /// Measure the built-in modulator at every rate too, and the input files by themselves, and put both beside the figures. It has no
     /// effect without a command: the built-in modulator is that floor.
     pub floor: bool,
+    /// Read the noise in the audio band beside a tone at several levels too, in eight runs each: `noise_modulation` of each rate. It
+    /// is not judged.
+    pub noise_modulation: bool,
     /// The stop band of the reference decoder that reads every stream, also those of the floors.
     pub stop_band: StopBand,
 }
@@ -1270,7 +1277,7 @@ fn has_floor(key: &str) -> bool {
 }
 
 /// A signal through the built-in modulator: one mono file, and the design it used.
-fn reference_file(
+pub(crate) fn reference_file(
     tag: &str,
     x: &[f64],
     in_rate: u32,
@@ -1449,8 +1456,16 @@ fn add_loop_input(verdict: &mut [Value], change_db: f64) {
     }
 }
 
+/// The name of a DSD source of this rate, if there is one.
+fn source_name(rate: u32) -> Option<&'static str> {
+    SOURCE_RATES
+        .iter()
+        .find(|(_, r)| *r == rate)
+        .map(|(n, _)| *n)
+}
+
 /// Is a kept input file the one this run would write? A WAV file may differ by the last bits of the machine's sine; the
-/// bits of a DSD64 file (`wav` is `None`) may all differ for that reason, so there only the size and the format count.
+/// bits of a DSD file (`wav` is `None`) may all differ for that reason, so there only the size and the format count.
 fn same_input(kept: &Path, fresh: &Path, samples: usize, wav: Option<Subtype>) -> Result<bool> {
     if std::fs::metadata(kept)?.len() != std::fs::metadata(fresh)?.len() {
         return Ok(false);
@@ -1608,13 +1623,14 @@ pub fn compare(a: &Value, b: &Value) -> Result<Comparison> {
     Ok(c)
 }
 
-/// A signal as a stereo DSD64 file from the reference modulator. That modulator has no overload protection: the burst would
+/// A signal as a stereo DSD file at `rate` from the reference modulator. That modulator has no overload protection: the burst would
 /// leave its loop saturated to the end of the file. So the parts before, in and after the burst are encoded apart, each from
 /// a loop at rest: the file still saturates in the burst and is clean after it.
-fn dsd64_source(
+fn dsd_source(
     tag: &str,
     x: &[f64],
     in_rate: u32,
+    rate: u32,
     work: &mut Work,
     ctl: &dyn Control,
 ) -> Result<PathBuf> {
@@ -1631,17 +1647,73 @@ fn dsd64_source(
         let src = || -> Box<dyn Iterator<Item = Vec<f64>> + '_> {
             Box::new(p.chunks(1 << 16).map(<[f64]>::to_vec))
         };
-        encode_to_file(&src, p.len(), in_rate, DSD64, Kind::Dsf, &path, ctl)?;
+        encode_to_file(&src, p.len(), in_rate, rate, Kind::Dsf, &path, ctl)?;
         let f = DsdFile::open(&path)?;
-        bits.extend(f.bits(0, 0, p.len() * (DSD64 / in_rate) as usize)?);
+        bits.extend(f.bits(0, 0, p.len() * (rate / in_rate) as usize)?);
         drop(f);
         std::fs::remove_file(&path)?;
     }
     let path = work.path(&format!("{tag}-source.dsf"));
-    let mut w = DsdWriter::create(&path, Kind::Dsf, 2, DSD64, bits.len())?;
+    let mut w = DsdWriter::create(&path, Kind::Dsf, 2, rate, bits.len())?;
     w.write(&[&bits, &bits])?;
     w.finish()?;
     Ok(path)
+}
+
+/// The input file of the command for a signal: DSD from the reference modulator, or a WAV file, raised by the gain where asked for.
+pub(crate) fn write_input(
+    opts: &ModcheckOptions,
+    tag: &str,
+    x: &[f64],
+    format: Subtype,
+    work: &mut Work,
+    ctl: &dyn Control,
+) -> Result<PathBuf> {
+    if let Some(rate) = opts.source_dsd {
+        return dsd_source(tag, x, opts.in_rate, rate, work, ctl);
+    }
+    let p = work.path(&format!("{tag}.wav"));
+    let mut y = x.to_vec();
+    if opts.at_loop {
+        let g = db_to_amp(opts.gain_db);
+        y.iter_mut().for_each(|v| *v *= g);
+    }
+    write_wav(&p, &[y.clone(), y], opts.in_rate, format)?;
+    Ok(p)
+}
+
+/// A signal as the built-in modulator gets it for the floor: as the converter reads it from its file. A DSD source is made from the
+/// signal itself, and 64-bit float rounds nothing. The raised level of `at_loop` is one for the converter: the floors are those of the
+/// signals at the loop.
+pub(crate) fn as_read(opts: &ModcheckOptions, x: &[f64], format: Subtype) -> Vec<f64> {
+    if opts.source_dsd.is_some() || opts.at_loop {
+        x.to_vec()
+    } else {
+        in_file(x, format)
+    }
+}
+
+/// What is added to the output of the converter: nothing when the input has it already.
+pub(crate) fn make_up(opts: &ModcheckOptions) -> f64 {
+    if opts.at_loop {
+        0.0
+    } else {
+        opts.gain_db
+    }
+}
+
+/// The file the command wrote for `seconds` of sound, checked and ready to be decoded.
+pub(crate) fn written(
+    opts: &ModcheckOptions,
+    path: &Path,
+    rate: u32,
+    seconds: f64,
+) -> Result<DsdOut> {
+    let f = DsdFile::open(path)?;
+    f.validate()?;
+    device::check_dsd("the converter", &f, rate, 2, seconds)?;
+    let out = DsdOut::from_one(f).with_gain_db(make_up(opts));
+    Ok(out.with_stop_band(opts.stop_band))
 }
 
 /// Ripple and group-delay variation of an impulse record, over the source's own when there is one.
@@ -1678,23 +1750,28 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
         return Err(Error::Invalid("--form must be gate or full".into()));
     }
     let self_check = opts.command.is_none();
-    if self_check && opts.source_dsd64 {
+    if self_check && opts.source_dsd.is_some() {
         return Err(Error::Invalid(
-            "the reference modulator takes PCM: a DSD64 source needs --command".into(),
+            "the reference modulator takes PCM: a DSD source needs --command".into(),
         ));
     }
+    let source = match opts.source_dsd {
+        None => "pcm",
+        Some(rate) => source_name(rate)
+            .ok_or_else(|| Error::Invalid(format!("a DSD source cannot have {rate} Hz")))?,
+    };
     if !opts.gain_db.is_finite() || (self_check && opts.gain_db != 0.0) {
         return Err(Error::Invalid(
             "the gain is a number in dB for a converter given with --command".into(),
         ));
     }
-    if opts.at_loop && (self_check || opts.source_dsd64) {
+    if opts.at_loop && (self_check || opts.source_dsd.is_some()) {
         return Err(Error::Invalid(
             "only PCM files for a converter given with --command can be raised by its gain".into(),
         ));
     }
     let format = match (opts.input_format, opts.at_loop) {
-        (Some(_), _) if self_check || opts.source_dsd64 => {
+        (Some(_), _) if self_check || opts.source_dsd.is_some() => {
             return Err(Error::Invalid(
                 "the input format is for the PCM files of a converter given with --command".into(),
             ));
@@ -1752,22 +1829,14 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
         if ctl.cancelled() {
             return Err(Error::Cancelled);
         }
-        let (fresh, name) = if opts.source_dsd64 {
-            let p = dsd64_source(tag, x, opts.in_rate, &mut work, ctl)?;
-            (p, format!("{tag}-{}-dsd64.dsf", opts.in_rate))
-        } else {
-            let p = work.path(&format!("{tag}.wav"));
-            let mut y = x.clone();
-            if opts.at_loop {
-                let g = db_to_amp(opts.gain_db);
-                y.iter_mut().for_each(|v| *v *= g);
-            }
-            write_wav(&p, &[y.clone(), y], opts.in_rate, format)?;
-            (p, format!("{tag}-{}.wav", opts.in_rate))
+        let fresh = write_input(opts, tag, x, format, &mut work, ctl)?;
+        let name = match opts.source_dsd {
+            Some(_) => format!("{tag}-{}-{source}.dsf", opts.in_rate),
+            None => format!("{tag}-{}.wav", opts.in_rate),
         };
         let p = match &stimuli {
             Some(d) => {
-                let wav = (!opts.source_dsd64).then_some(format);
+                let wav = opts.source_dsd.is_none().then_some(format);
                 keep_input(d, &name, &fresh, x.len(), wav)?
             }
             None => fresh,
@@ -1778,7 +1847,7 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
     let floors = opts.floor && !self_check;
     let mut source_figures: Option<Map<String, Value>> = None;
     let mut source_curves: Option<ImpulseCurves> = None;
-    if opts.source_dsd64 {
+    if opts.source_dsd.is_some() {
         let (mut f_map, mut extra) = (Map::new(), Map::new());
         for ((tag, _), p) in sigs.iter().zip(&sources) {
             let s = DsdOut::borrow(DsdFile::open(p)?).with_stop_band(opts.stop_band);
@@ -1792,22 +1861,19 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
         derive(&mut f_map);
         source_figures = Some(f_map);
     }
-    // the samples as the converter reads them; a DSD64 source is made from the signals themselves, and 64-bit float rounds nothing
-    // (the raised level is one for the converter: the floors are those of the signals at the loop)
-    let as_read: Vec<(String, Vec<f64>)> = match floors {
-        true if opts.source_dsd64 || opts.at_loop => sigs.clone(),
-        true => sigs
-            .iter()
-            .map(|(tag, x)| (tag.clone(), in_file(x, format)))
-            .collect(),
-        false => vec![],
-    };
+    let as_read: Vec<(String, Vec<f64>)> = sigs
+        .iter()
+        .filter(|_| floors)
+        .map(|(tag, x)| (tag.clone(), as_read(opts, x, format)))
+        .collect();
     let signal_floor = match &source_figures {
         Some(f) => f.clone(),
         None => file_figures(&as_read, opts.in_rate),
     };
-    // what is added to the output: nothing when the input has it already
-    let make_up = if opts.at_loop { 0.0 } else { opts.gain_db };
+    let mut noise = Vec::new().into_iter();
+    if opts.noise_modulation {
+        noise = noise_table::measure(opts, &rates, format, &mut work, ctl)?.into_iter();
+    }
     let mut rate_rows = Vec::new();
     for (ri, &rate) in rates.iter().enumerate() {
         let mut f_map = Map::new();
@@ -1841,12 +1907,7 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
                             sources[si].display()
                         )));
                     }
-                    let f = DsdFile::open(&o)?;
-                    f.validate()?;
-                    let want = x.len() as f64 / opts.in_rate as f64;
-                    device::check_dsd("the converter", &f, rate, 2, want)?;
-                    let out = DsdOut::from_one(f).with_gain_db(make_up);
-                    Ok(out.with_stop_band(opts.stop_band))
+                    written(opts, &o, rate, x.len() as f64 / opts.in_rate as f64)
                 };
                 let st = run(tag, &mut work);
                 if tag == "tone_0" {
@@ -1915,9 +1976,15 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
         let fam = family(rate).unwrap_or(44_100);
         let judged = rate / fam >= 64 * JUDGED_FROM;
         let mut verdict = judge(&f_map, &opts.form, source_figures.as_ref(), &limits);
-        if let Some(g) = f_map.get("gain_db").and_then(db_of) {
-            add_loop_input(&mut verdict, g - make_up);
+        let change = f_map.get("gain_db").and_then(db_of);
+        let change = change.map(|g| g - make_up(opts));
+        if let Some(change) = change {
+            add_loop_input(&mut verdict, change);
         }
+        let noise = noise.next().map(|t| {
+            errors.extend(t.error.clone());
+            t.result(change)
+        });
         let (mut reference, mut no_floor) = (None, Value::Null);
         // a converter that gave nothing needs no floor
         if floors && f_map.keys().any(|k| has_floor(k)) {
@@ -1943,6 +2010,7 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
             "verdict": verdict,
             "reference_figures": reference,
             "no_reference": no_floor,
+            "noise_modulation": noise,
             "tables": extra,
             "hashes": hashes,
             "errors": errors,
@@ -1966,8 +2034,8 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
         "device": opts.command.as_deref().unwrap_or("built-in reference modulator"),
         "self_check": self_check,
         "form": opts.form,
-        "source": if opts.source_dsd64 { "dsd64" } else { "pcm" },
-        "input_format": (!self_check && !opts.source_dsd64).then(|| format.name()),
+        "source": source,
+        "input_format": (!self_check && opts.source_dsd.is_none()).then(|| format.name()),
         "reference_chain": crate::decoders::REFERENCE_CHAIN,
         "decoder_stop_band_db": opts.stop_band.db(),
         "in_rate": opts.in_rate,
@@ -2124,6 +2192,9 @@ pub fn table(res: &Value) -> String {
             }
         }
         lines.push(String::new());
+    }
+    for r in &rates {
+        noise_table::print(r, &mut lines);
     }
     if let Some(db) = res["decoder_stop_band_db"].as_u64() {
         lines.push(decoder_line(db));

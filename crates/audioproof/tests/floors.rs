@@ -26,7 +26,7 @@ fn modcheck_marks_the_reference_modulator_at_its_own_floor() {
     let r = modcheck::run(
         &ModcheckOptions {
             command: Some(modulator()),
-            source_dsd64: false,
+            source_dsd: None,
             rates: vec![2_822_400],
             form: "gate".into(),
             in_rate: 88_200,
@@ -36,6 +36,7 @@ fn modcheck_marks_the_reference_modulator_at_its_own_floor() {
             input_format: None,
             stimuli: None,
             floor: true,
+            noise_modulation: true,
             stop_band: StopBand::Db160,
         },
         &NoControl,
@@ -53,8 +54,63 @@ fn modcheck_marks_the_reference_modulator_at_its_own_floor() {
         seen += 1;
     }
     assert!(seen >= 14, "{seen} figures with a floor");
+    // the same in the table of the noise against the level
+    let noise = &r["rates"][0]["noise_modulation"];
+    let rows = noise["levels"].as_array().unwrap();
+    assert_eq!((rows.len(), &noise["runs"]), (7, &Value::from(8)));
+    assert_eq!(rows[0]["level_db_sacd"], "-inf");
+    assert!(rows[0]["loop_input_db_sacd"].is_null());
+    for (k, row) in rows.iter().enumerate() {
+        let of = |key: &str| row[key].as_f64().unwrap();
+        assert!((of("noise_dbfs") - of("reference_dbfs")).abs() < 0.1, "{row}");
+        assert!(of("lowest_dbfs") <= of("noise_dbfs") && of("noise_dbfs") <= of("highest_dbfs"));
+        assert_eq!(row["at_floor"], true, "{row}");
+        if k > 0 {
+            let level = 20.0 * k as f64 - 120.0;
+            assert_eq!(of("level_db_sacd"), level);
+            assert!((of("loop_input_db_sacd") - level).abs() < 0.01, "{row}");
+            // the rounding of the 32-bit file: 2^-62 / 12 up to 44.1 kHz
+            assert!((of("test_signal_dbfs") + 197.9).abs() < 0.5, "{row}");
+        }
+    }
+    assert!(table.contains("DSD64: noise 20 Hz-20 kHz in dBFS beside a 1 kHz tone, 8 runs"));
+    assert!(table.contains("From -100 to 0 dB SACD the noise changes by"));
     assert!(table.contains("| Test file | DSD64 (reference row) | Floor at DSD64 |"));
     assert!(table.contains("\\* Within 6 dB"));
+}
+
+/// A converter without a usable output: the table of the noise is a fault like any other signal that could not be measured.
+#[cfg(unix)]
+#[test]
+fn a_noise_table_that_cannot_be_measured_is_an_error() {
+    let r = modcheck::run(
+        &ModcheckOptions {
+            command: Some("cp {input} {output}".into()),
+            source_dsd: None,
+            rates: vec![2_822_400],
+            form: "gate".into(),
+            in_rate: 88_200,
+            out_dir: None,
+            gain_db: 0.0,
+            at_loop: false,
+            input_format: None,
+            stimuli: None,
+            floor: true,
+            noise_modulation: true,
+            stop_band: StopBand::Db160,
+        },
+        &NoControl,
+    )
+    .unwrap();
+    let rate = &r["rates"][0];
+    let errors = rate["errors"].as_array().unwrap();
+    let ours = errors
+        .iter()
+        .filter(|e| e.as_str().unwrap().starts_with("noise at silence"));
+    assert_eq!(ours.count(), 1, "{errors:?}");
+    let levels = &rate["noise_modulation"]["levels"];
+    assert_eq!(levels, &serde_json::json!([]));
+    assert_eq!(rate["limits_met"], false);
 }
 
 /// 16-bit files bound a modulator at DSD128 far above the reference chain: the mark comes from the file.
@@ -225,7 +281,7 @@ fn modcheck_reads_with_the_stop_band_asked_for() {
     let r = modcheck::run(
         &ModcheckOptions {
             command: Some(modulator()),
-            source_dsd64: false,
+            source_dsd: None,
             rates: vec![11_289_600],
             form: "gate".into(),
             in_rate: 88_200,
@@ -235,6 +291,7 @@ fn modcheck_reads_with_the_stop_band_asked_for() {
             input_format: Some(Subtype::Float64),
             stimuli: None,
             floor: true,
+            noise_modulation: false,
             stop_band: StopBand::Db220,
         },
         &NoControl,

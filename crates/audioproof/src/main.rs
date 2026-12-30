@@ -167,7 +167,7 @@ fn cli_base() -> Command {
                 .arg(Arg::new("class").long("class").value_parser(["A", "B", "C"]).default_value("B"))
                 .arg(Arg::new("rate").long("rate").value_parser(clap::value_parser!(u32)).default_value("2822400"))
                 .arg(Arg::new("out-rate").long("out-rate").value_parser(clap::value_parser!(u32)).default_value("352800"))
-                .arg(Arg::new("source").long("source").value_parser(["pcm", "dsd64"]).help("Class B: dsd64 gives the converter DSD64 made by the reference modulator instead of PCM"))
+                .arg(Arg::new("source").long("source").value_parser(["pcm", "dsd64", "dsd128", "dsd256"]).help("Class B: a DSD rate gives the converter DSD made by the reference modulator instead of PCM"))
                 .arg(Arg::new("target-rate").long("target-rate").value_parser(clap::value_parser!(u32)).default_value("11289600"))
                 .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]).default_value("quick"))
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
@@ -189,7 +189,7 @@ fn cli_base() -> Command {
                 .arg(Arg::new("class").long("class").value_parser(["A", "B", "C"]).default_value("A"))
                 .arg(Arg::new("rate").long("rate").value_parser(clap::value_parser!(u32)).default_value("2822400"))
                 .arg(Arg::new("out-rate").long("out-rate").value_parser(clap::value_parser!(u32)).default_value("352800"))
-                .arg(Arg::new("source").long("source").value_parser(["pcm", "dsd64"]).help("Class B: dsd64 gives the converter DSD64 made by the reference modulator instead of PCM"))
+                .arg(Arg::new("source").long("source").value_parser(["pcm", "dsd64", "dsd128", "dsd256"]).help("Class B: a DSD rate gives the converter DSD made by the reference modulator instead of PCM"))
                 .arg(Arg::new("target-rate").long("target-rate").value_parser(clap::value_parser!(u32)).default_value("11289600"))
                 .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]).default_value("quick"))
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
@@ -284,7 +284,7 @@ fn cli_base() -> Command {
                 .about("Judge a PCM-to-DSD modulator at DSD512 and DSD1024 against fixed limits")
                 .arg(Arg::new("command").long("command").conflicts_with("reference"))
                 .arg(Arg::new("reference").long("reference").action(ArgAction::SetTrue))
-                .arg(Arg::new("source").long("source").value_parser(["pcm", "dsd64"]).default_value("pcm").help("What {input} is: a WAV file, or a DSD64 file made by the reference modulator"))
+                .arg(Arg::new("source").long("source").value_parser(["pcm", "dsd64", "dsd128", "dsd256"]).default_value("pcm").help("What {input} is: a WAV file, or a DSD file made by the reference modulator"))
                 .arg(Arg::new("rates").long("rates").num_args(1..).default_values(["512", "1024"]))
                 .arg(Arg::new("gain-db").long("gain-db").value_parser(clap::value_parser!(f64)).allow_hyphen_values(true).default_value("0").help("Level the converter takes away on purpose, to be added again: 6.0206 for one that writes half the level"))
                 .arg(Arg::new("at-loop").long("at-loop").action(ArgAction::SetTrue).conflicts_with("reference").help("Raise the test signals by --gain-db instead of the output, so that 0 dB SACD is the level at the modulator's loop; the input files are 64-bit float then"))
@@ -294,7 +294,8 @@ fn cli_base() -> Command {
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
                 .arg(Arg::new("stimuli").long("stimuli").value_name("DIR").conflicts_with("reference").help("Keep the input files in this folder, and use the ones already there"))
                 .arg(Arg::new("no-floor").long("no-floor").action(ArgAction::SetTrue).conflicts_with("reference").help("Leave out the floors beside the figures, which take one more run of the built-in modulator for each rate"))
-                .arg(Arg::new("compare").long("compare").num_args(2).value_names(["A.json", "B.json"]).conflicts_with_all(["command", "reference", "no-floor", "at-loop", "input-format", "stop-band", "stimuli", "source", "rates", "form", "in-rate", "out"]).help("Compare the output bits recorded in two results. Status 0: all the same. 1: one differs. 2: not all could be compared"))
+                .arg(Arg::new("noise-modulation").long("noise-modulation").action(ArgAction::SetTrue).help("Read the noise beside a 1 kHz tone too, at silence and from -100 to 0 dB SACD, in eight runs each. Takes about four times as long again"))
+                .arg(Arg::new("compare").long("compare").num_args(2).value_names(["A.json", "B.json"]).conflicts_with_all(["command", "reference", "no-floor", "noise-modulation", "at-loop", "input-format", "stop-band", "stimuli", "source", "rates", "form", "in-rate", "out"]).help("Compare the output bits recorded in two results. Status 0: all the same. 1: one differs. 2: not all could be compared"))
                 .arg(Arg::new("out").short('o').long("out").default_value("modcheck")),
         )
         .subcommand(
@@ -439,7 +440,7 @@ fn input_format(m: &clap::ArgMatches, klass: DeviceClass) -> Result<Subtype> {
     let Some(name) = m.get_one::<String>("input-format") else {
         return Ok(Subtype::Pcm32);
     };
-    let dsd = m.get_one::<String>("source").is_some_and(|s| s == "dsd64");
+    let dsd = m.get_one::<String>("source").is_some_and(|s| s != "pcm");
     if klass != DeviceClass::B || dsd {
         return Err(Error::Invalid(
             "--input-format is for a class B converter that reads PCM".into(),
@@ -565,18 +566,22 @@ fn parse_u32_list(s: &str) -> Result<Vec<u32>> {
         .collect()
 }
 
-/// What a class B converter is fed: PCM, or DSD64 from the reference modulator.
+/// What a class B converter is fed: PCM, or DSD from the reference modulator.
 fn source_dsd(name: Option<&str>, klass: DeviceClass) -> Result<Option<u32>> {
-    match (name, klass) {
-        (None | Some("pcm"), _) => Ok(None),
-        (Some("dsd64"), DeviceClass::B) => Ok(Some(2_822_400)),
-        (Some("dsd64"), _) => Err(Error::Invalid(
-            "source = \"dsd64\" is for class B: class A and C devices are fed DSD anyway".into(),
-        )),
-        (Some(other), _) => Err(Error::Invalid(format!(
-            "unknown source {other:?}: use pcm or dsd64"
-        ))),
+    let Some(name) = name.filter(|n| *n != "pcm") else {
+        return Ok(None);
+    };
+    let Some((_, rate)) = modcheck::SOURCE_RATES.iter().find(|(n, _)| *n == name) else {
+        return Err(Error::Invalid(format!(
+            "unknown source {name:?}: use pcm, dsd64, dsd128 or dsd256"
+        )));
+    };
+    if klass != DeviceClass::B {
+        return Err(Error::Invalid(format!(
+            "source = {name:?} is for class B: class A and C devices are fed DSD anyway"
+        )));
     }
+    Ok(Some(*rate))
 }
 
 /// Was this option on the command line (and not only its default)?
@@ -2026,7 +2031,10 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 .collect::<Result<_>>()?;
             let opts = modcheck::ModcheckOptions {
                 command,
-                source_dsd64: s.get_one::<String>("source").unwrap() == "dsd64",
+                source_dsd: source_dsd(
+                    s.get_one::<String>("source").map(String::as_str),
+                    DeviceClass::B,
+                )?,
                 rates,
                 form: s.get_one::<String>("form").unwrap().clone(),
                 in_rate: *s.get_one::<u32>("in-rate").unwrap(),
@@ -2039,6 +2047,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 out_dir: Some(PathBuf::from(s.get_one::<String>("out").unwrap())),
                 stimuli: s.get_one::<String>("stimuli").map(PathBuf::from),
                 floor: !s.get_flag("no-floor"),
+                noise_modulation: s.get_flag("noise-modulation"),
                 stop_band: stop_band(s)?,
             };
             let ctl = progress_flag();
