@@ -82,6 +82,23 @@ So the calculation is good to -200 dB, and a one-bit stream is read that far dow
 
 What is left with 220 dB is the reference modulator. At DSD512 and DSD1024 its own third harmonic is what a harmonic below -180 or -170 dB is lost in. A better modulator at DSD256 or above does not show it with 160 dB: its figure is near the first row and is [marked](options.md#the-floor-beside-every-figure).
 
+### The floor of the decoder alone
+
+What the decoder itself adds to a one-bit stream, without the noise and the distortion of the modulator. A block of 0.19 s of the reference modulator's bits, a 1 kHz tone at 0 dB SACD, is repeated without end. Such a stream has single lines only, and a Fourier transform of the bits gives each of them exactly. The table has the sum of all differences between them and what the decoder writes, from 20 Hz to 20 kHz without 55 Hz on each side of the tone, in dB re the tone:
+
+| Stop band | DSD64 | DSD128 | DSD256 | DSD512 | DSD1024 |
+|---|---:|---:|---:|---:|---:|
+| 160 dB, the usual one | -185.5 | -180.4 | -178.1 | -186.9 | -182.0 |
+| 220 dB | -247.9 | -238.5 | -235.8 | -242.4 | -244.6 |
+
+Median of four runs of the modulator, which differ by at most 0.2 dB. The tests are in [`decoder_alone.rs`](../crates/audioproof/tests/decoder_alone.rs) and allow 0.5 dB in the first row; in the second they ask for less than -230 dB.
+
+- The two tables fit: the reading with 220 dB and the floor of the decoder with 160 dB, added as powers, give the reading with 160 dB within 0.3 dB at every rate.
+- At DSD64 the decoder is 39 dB below the reference modulator and changes nothing. At DSD128 it is 3 dB below it and costs 2 dB. From DSD256 on it is above it.
+- With 220 dB the decoder is at least 39 dB below the reference modulator at every rate, so what is read there is the modulator.
+- The noise above the audio band makes this floor, so it belongs to the modulator's bits too: a modulator with more noise there reads a higher one.
+- One DSD1024 stream, brought down to DSD64, DSD128 and DSD256 with many bits, has little of that noise. The usual decoder then adds -216.9, -213.4 and -192.4 dB: its calculation is not what limits it.
+
 ## Whole sweeps, images and stability
 
 The tests in [`known_sweeps.rs`](../crates/audioproof/tests/known_sweeps.rs) measure class B converters with a fault that is a formula. The built-in modulator writes their DSD. So each row of a sweep has its own answer.
