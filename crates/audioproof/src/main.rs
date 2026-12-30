@@ -172,6 +172,7 @@ fn cli_base() -> Command {
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
                 .arg(only_arg())
                 .arg(channels_arg())
+                .arg(input_format_arg())
                 .arg(Arg::new("rates").long("rates").help("Comma-separated extra DSD rates for the rate table"))
                 .arg(Arg::new("plots").long("plots").help("Directory to write SVG plots into"))
                 .arg(jobs_arg())
@@ -191,6 +192,7 @@ fn cli_base() -> Command {
                 .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]).default_value("quick"))
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
                 .arg(channels_arg())
+                .arg(input_format_arg())
                 .arg(jobs_arg())
                 .arg(repeat_arg())
                 .arg(Arg::new("out").short('o').long("out").default_value("report")),
@@ -283,11 +285,12 @@ fn cli_base() -> Command {
                 .arg(Arg::new("rates").long("rates").num_args(1..).default_values(["512", "1024"]))
                 .arg(Arg::new("gain-db").long("gain-db").value_parser(clap::value_parser!(f64)).allow_hyphen_values(true).default_value("0").help("Level the converter takes away on purpose, to be added again: 6.0206 for one that writes half the level"))
                 .arg(Arg::new("at-loop").long("at-loop").action(ArgAction::SetTrue).conflicts_with("reference").help("Raise the test signals by --gain-db instead of the output, so that 0 dB SACD is the level at the modulator's loop; the input files are 64-bit float then"))
+                .arg(Arg::new("input-format").long("input-format").value_name("FORMAT").value_parser(["pcm32", "float64"]).conflicts_with("reference").help("The samples of the WAV files the command reads [default: pcm32, with --at-loop float64]. A 32-bit file ends at 192 dB, float64 beyond 250 dB"))
                 .arg(Arg::new("form").long("form").value_parser(["gate", "full"]).default_value("gate"))
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
                 .arg(Arg::new("stimuli").long("stimuli").value_name("DIR").conflicts_with("reference").help("Keep the input files in this folder, and use the ones already there"))
                 .arg(Arg::new("no-floor").long("no-floor").action(ArgAction::SetTrue).conflicts_with("reference").help("Leave out the floors beside the figures, which take one more run of the built-in modulator for each rate"))
-                .arg(Arg::new("compare").long("compare").num_args(2).value_names(["A.json", "B.json"]).conflicts_with_all(["command", "reference", "no-floor", "at-loop", "stimuli", "source", "rates", "form", "in-rate", "out"]).help("Compare the output bits recorded in two results. Status 0: all the same. 1: one differs. 2: not all could be compared"))
+                .arg(Arg::new("compare").long("compare").num_args(2).value_names(["A.json", "B.json"]).conflicts_with_all(["command", "reference", "no-floor", "at-loop", "input-format", "stimuli", "source", "rates", "form", "in-rate", "out"]).help("Compare the output bits recorded in two results. Status 0: all the same. 1: one differs. 2: not all could be compared"))
                 .arg(Arg::new("out").short('o').long("out").default_value("modcheck")),
         )
         .subcommand(
@@ -417,6 +420,35 @@ fn channels_arg() -> Arg {
         .value_parser(clap::value_parser!(u32).range(1..=2))
         .default_value("1")
         .help("2: feed the converter stereo, with another signal in each channel, measure both and report the less good one")
+}
+
+/// `--input-format FORMAT` of `measure` and `quick`: the PCM file a class B converter reads.
+fn input_format_arg() -> Arg {
+    Arg::new("input-format")
+        .long("input-format")
+        .value_name("FORMAT")
+        .value_parser(["pcm16", "pcm24", "pcm32", "float32", "float64"])
+        .help("Class B: the samples of the WAV files the converter reads [default: pcm32]. A 32-bit file ends at 192 dB SINAD, float64 beyond 250 dB; 16 and 24 bits are dithered")
+}
+
+fn input_format(m: &clap::ArgMatches, klass: DeviceClass) -> Result<Subtype> {
+    let Some(name) = m.get_one::<String>("input-format") else {
+        return Ok(Subtype::Pcm32);
+    };
+    let dsd = m.get_one::<String>("source").is_some_and(|s| s == "dsd64");
+    if klass != DeviceClass::B || dsd {
+        return Err(Error::Invalid(
+            "--input-format is for a class B converter that reads PCM".into(),
+        ));
+    }
+    Subtype::parse(name)
+}
+
+/// Record the format of the PCM input where it is not the usual one: `gate` and `compare` refuse results that differ in it.
+fn record_format(res: &mut Value, format: Subtype) {
+    if format != Subtype::Pcm32 {
+        res["run"]["input_format"] = json!(format.name());
+    }
 }
 
 fn channels(m: &clap::ArgMatches) -> u32 {
@@ -1319,9 +1351,7 @@ fn cmd_run(
         if let Some(v) = version {
             res["device_version"] = json!(v);
         }
-        if d.format != Subtype::Pcm32 {
-            res["run"]["input_format"] = json!(d.format.name());
-        }
+        record_format(&mut res, d.format);
         if let Some(c) = dev.container() {
             res["container"] = json!({"image": c.image(), "id": c.id()});
         }
@@ -1575,7 +1605,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 source_dsd(s.get_one::<String>("source").map(String::as_str), klass)?,
                 Kind::Dsf,
             );
-            let dev = Converter::new(program);
+            let dev = Converter::new(program).with_format(input_format(s, klass)?);
             check_device_options(s, spec == "reference", klass)?;
             let ctl = progress_flag();
             let mut v = stereo::measure(
@@ -1588,6 +1618,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 channels(s),
                 &ctl,
             )?;
+            record_format(&mut v, dev.format());
             floors::add(&mut v, &dev, in_rate, &ctl)?;
             end_progress();
             print_faults(spec, &v);
@@ -1631,7 +1662,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 source_dsd(s.get_one::<String>("source").map(String::as_str), klass)?,
                 Kind::Dsf,
             );
-            let dev = Converter::new(program);
+            let dev = Converter::new(program).with_format(input_format(s, klass)?);
             check_device_options(s, conv == "reference" && cmd.is_none(), klass)?;
             let ctl = progress_flag();
             let runs = repeats(s).unwrap_or(1);
@@ -1645,6 +1676,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 channels(s),
                 &ctl,
             )?;
+            record_format(&mut v, dev.format());
             floors::add(&mut v, &dev, in_rate, &ctl)?;
             end_progress();
             print_faults(conv, &v);
@@ -1968,6 +2000,10 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 in_rate: *s.get_one::<u32>("in-rate").unwrap(),
                 gain_db: *s.get_one::<f64>("gain-db").unwrap(),
                 at_loop: s.get_flag("at-loop"),
+                input_format: s
+                    .get_one::<String>("input-format")
+                    .map(|f| Subtype::parse(f))
+                    .transpose()?,
                 out_dir: Some(PathBuf::from(s.get_one::<String>("out").unwrap())),
                 stimuli: s.get_one::<String>("stimuli").map(PathBuf::from),
                 floor: !s.get_flag("no-floor"),
