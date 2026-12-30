@@ -6,6 +6,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Added
 
+- The floor beside every figure: `quick`, `measure`, `run` and `modcheck` print what the reference chain reads at the same DSD rate and what the test file reads by itself, and mark a figure within 6 dB of one of them ([how to read it](docs/options.md#the-floor-beside-every-figure)). No figure and no verdict changes. `modcheck` runs the built-in modulator once more for each rate; `--no-floor` leaves that out. Results get the keys `metrics.floors`, and in `modcheck.json` `reference_db`, `test_signal_db` and `at_floor`. Library: the module `floors`, and `ModcheckOptions` has the new field `floor`.
 - `resampler`: two channels with different signals, so that swapped, mixed or copied channels, a late channel and crosstalk are found, and signals at full scale, with peaks 3 dB above it between the samples, and 3 dB above it ([rate converters](docs/options.md#rate-converters)). Results get the keys `channels` and `full_scale`; a fault between the channels or an output that wraps round ends with status 1. The other figures do not change.
 - A table of [AES17 against audioproof](docs/aes17.md): every measurement of AES17-2020 with its clause, and what audioproof does the same, differently or not at all.
 - Library: the module `aes17`, with filters and test signals that AES17-2020 asks for: low-pass, notch, CCIR-RMS weighting and a dithered 997 Hz sine. No figure uses them yet, and no figure changes.

@@ -97,6 +97,8 @@ while a device command runs) and returns `Err(Error::Cancelled)`.
   the one test that is running (about 300 MB for the 108 s level staircase of the full profile), not by the DSD rate or the hold.
 * `floor::reference_floor(dsd_rate, ctl)` and `floor::design_floor(dsd_rate, order, hinf, in_rate, ctl)`: the floor of the reference chain (cached per rate).
   `design_floor` runs 8 input-scaled realisations (`1 + k * 1e-12`) and reports the median and min-max range in JSON (`runs`, `ranges`, `text`, plus median `thdn_db`, `thd_db`, `sinad_db`, `lobe_noise_db`), because a single design-floor figure carries about ±1 dB of modulator variation from last-bit NTF coefficient sensitivity. Use `design_floor_n` to pick another run count (e.g. 4 for a quick CI check) and `format_design_floor` to render the summary line.
+* `floors::add(&mut result, &converter, in_rate, ctl)` adds `metrics.floors`: per figure its value, the figure of the reference chain, that of the test file, and `at_floor`. `repeat::table` prints them. `floors::test_signal(in_rate, format)` is what a PCM test file reads by itself.
+
 ## Step 2 modules
 
 All return `serde_json::Value` (or plain values) and take a `&dyn Control` where they run long.
@@ -111,7 +113,7 @@ All return `serde_json::Value` (or plain values) and take a `&dyn Control` where
 * `rate_table`: not a module but the measure test `"rate_table"` (SINAD, THD and noise at the extra DSD rates of the device, such as DSD256 and DSD512).
   It runs inside `measure_device` when `ReferenceDevice::with_rates(...)` or the device's `extra_rates()` is non-empty, else it lands in `not_run`.
 * `modcheck`: fixed-limit check of a modulator at DSD512 and DSD1024 (lower rates are listed as reference rows).
-  `modcheck::run(&ModcheckOptions { command, source_dsd64, rates, form, in_rate, out_dir, stimuli, gain_db }, ctl) -> Result<Value>` (`command: None` is the built-in modulator),
+  `modcheck::run(&ModcheckOptions { command, source_dsd64, rates, form, in_rate, out_dir, stimuli, gain_db, floor }, ctl) -> Result<Value>` (`command: None` is the built-in modulator),
   `modcheck::parse_rate("dsd512")`, `modcheck::table(&result) -> String`, `modcheck::compare(&a, &b) -> Result<Comparison>` (the output bits of two results), plus `LIMITS` and `judge`.
 * `nulltest`: real-music null test. `ArrayTrack::from_wav(path) -> Result<(ArrayTrack, AudioFormat)>`, then
   `nulltest::compare(&a, &b, &NullOptions::default(), diff_wav: Option<&Path>) -> Result<Value>`: aligns delay (fractional, to the sample),

@@ -444,6 +444,18 @@ fn quantised(x: &[Vec<f64>], format: Subtype) -> Cow<'_, [Vec<f64>]> {
     Cow::Owned(x.iter().map(round).collect())
 }
 
+/// One channel as a converter reads it from a file of the format: [`quantised`], and rounded as [`crate::wav::write_wav`] does.
+pub(crate) fn in_file(x: &[f64], format: Subtype) -> Vec<f64> {
+    let y = quantised(&[x.to_vec()], format).into_owned().remove(0);
+    if format != Subtype::Pcm32 {
+        return y;
+    }
+    let scale = 2f64.powi(31);
+    y.iter()
+        .map(|v| (v * scale).round_ties_even().clamp(-scale, scale - 1.0) / scale)
+        .collect()
+}
+
 impl Device for Converter {
     fn name(&self) -> &str {
         self.device().name()

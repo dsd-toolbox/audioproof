@@ -12,8 +12,8 @@ use audioproof::dsd::Kind;
 use audioproof::error::{Error, Result};
 use audioproof::wav::Subtype;
 use audioproof::{
-    compare_devices, fileanalysis, gate, identical, matrix, measure, modcheck, nulltest, pcm,
-    pcm_stage, plots, repeat, resampler, stereo, stimuli, verify, verify_encoder,
+    compare_devices, fileanalysis, floors, gate, identical, matrix, measure, modcheck, nulltest,
+    pcm, pcm_stage, plots, repeat, resampler, stereo, stimuli, verify, verify_encoder,
 };
 use clap::{Arg, ArgAction, Command};
 use serde_json::{json, Value};
@@ -285,7 +285,8 @@ fn cli_base() -> Command {
                 .arg(Arg::new("form").long("form").value_parser(["gate", "full"]).default_value("gate"))
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
                 .arg(Arg::new("stimuli").long("stimuli").value_name("DIR").conflicts_with("reference").help("Keep the input files in this folder, and use the ones already there"))
-                .arg(Arg::new("compare").long("compare").num_args(2).value_names(["A.json", "B.json"]).conflicts_with_all(["command", "reference", "stimuli", "source", "rates", "form", "in-rate", "out"]).help("Compare the output bits recorded in two results. Status 0: all the same. 1: one differs. 2: not all could be compared"))
+                .arg(Arg::new("no-floor").long("no-floor").action(ArgAction::SetTrue).conflicts_with("reference").help("Leave out the floors beside the figures, which take one more run of the built-in modulator for each rate"))
+                .arg(Arg::new("compare").long("compare").num_args(2).value_names(["A.json", "B.json"]).conflicts_with_all(["command", "reference", "no-floor", "stimuli", "source", "rates", "form", "in-rate", "out"]).help("Compare the output bits recorded in two results. Status 0: all the same. 1: one differs. 2: not all could be compared"))
                 .arg(Arg::new("out").short('o').long("out").default_value("modcheck")),
         )
         .subcommand(
@@ -1303,6 +1304,7 @@ fn cmd_run(
             }
             r => r?,
         };
+        floors::add(&mut res, dev, d.in_rate.unwrap_or(suite.in_rate), &ctl)?;
         print_faults(name, &res);
         if let Some(t) = stereo::table(&res["metrics"]) {
             println!("{name}\n{t}\n");
@@ -1575,7 +1577,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             let dev = Converter::new(program);
             check_device_options(s, spec == "reference", klass)?;
             let ctl = progress_flag();
-            let v = stereo::measure(
+            let mut v = stereo::measure(
                 &dev,
                 profile,
                 in_rate,
@@ -1585,6 +1587,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 channels(s),
                 &ctl,
             )?;
+            floors::add(&mut v, &dev, in_rate, &ctl)?;
             end_progress();
             print_faults(spec, &v);
             if let Some(t) = stereo::table(&v["metrics"]) {
@@ -1631,7 +1634,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             check_device_options(s, conv == "reference" && cmd.is_none(), klass)?;
             let ctl = progress_flag();
             let runs = repeats(s).unwrap_or(1);
-            let v = stereo::measure(
+            let mut v = stereo::measure(
                 &dev,
                 profile,
                 in_rate,
@@ -1641,6 +1644,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 channels(s),
                 &ctl,
             )?;
+            floors::add(&mut v, &dev, in_rate, &ctl)?;
             end_progress();
             print_faults(conv, &v);
             if let Some(t) = stereo::table(&v["metrics"]) {
@@ -1964,6 +1968,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 gain_db: *s.get_one::<f64>("gain-db").unwrap(),
                 out_dir: Some(PathBuf::from(s.get_one::<String>("out").unwrap())),
                 stimuli: s.get_one::<String>("stimuli").map(PathBuf::from),
+                floor: !s.get_flag("no-floor"),
             };
             let ctl = progress_flag();
             let res = modcheck::run(&opts, &ctl)?;

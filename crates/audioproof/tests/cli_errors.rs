@@ -220,6 +220,11 @@ fn every_command_rejects_bad_values_with_status_2() {
 }
 
 #[test]
+fn modcheck_refuses_no_floor_for_the_reference_run() {
+    assert_usage(&["modcheck", "--reference", "--no-floor"]);
+}
+
+#[test]
 fn the_matrix_refuses_an_input_it_does_not_have() {
     assert_usage(&["matrix", "--in-rate", "48000"]);
     assert_usage(&["matrix", "--channels", "3"]);

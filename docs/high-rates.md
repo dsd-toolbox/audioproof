@@ -13,6 +13,7 @@ How audioproof judges a PCM-to-DSD or DSD-to-DSD modulator at 22.5792 MHz (DSD51
 - [Where the limits come from](#where-the-limits-come-from)
 - [Lower rates beside the high ones](#lower-rates-beside-the-high-ones)
 - [A DSD source](#a-dsd-source)
+- [The floor beside every figure](#the-floor-beside-every-figure)
 - [The meter's own floor](#the-meters-own-floor)
 - [Use it in a converter's CI](#use-it-in-a-converters-ci)
 - [The same bits on two machines](#the-same-bits-on-two-machines)
@@ -46,6 +47,7 @@ audioproof modcheck --command "MODULATOR {input} {output} --rate {rate}" --rates
 | `--in-rate HZ` | PCM rate of the generated signals (default 88200) |
 | `--stimuli DIR` | Keep the command's input files there and use the ones already there; not with `--reference` |
 | `--gain-db DB` | Level the modulator takes away on purpose, added again before anything is read, such as `6.0206` for half the level (default 0) |
+| `--no-floor` | Leave out [the floors beside the figures](#the-floor-beside-every-figure) and the time they take |
 | `--timeout SECONDS` | Longest time the command may take for one file (default 3600) |
 | `-o DIR` | Folder for the result (default `modcheck`) |
 
@@ -200,6 +202,19 @@ What this means for a rate converter: in 20 Hz to 20 kHz the source is the refer
 
 The burst file is made in three parts. The reference modulator has no overload protection, so one run over the whole signal would stay saturated to the end of the file, and the two rows after the burst would judge the source. The parts before, in and after the burst are encoded apart, each from a modulator at rest: the file saturates during the burst and is clean after it, so what the two rows find is the device's (`test_the_burst_rows_judge_the_device_and_not_the_dsd64_source`).
 
+## The floor beside every figure
+
+A figure of a very good modulator can be that of the test and not its own. So two more columns stand in the table:
+
+- **Floor at a rate**: the built-in reference modulator at that rate, given the same samples, decoded and analysed in the same way. It is the floor of a design and not of the meter: a better modulator reads beyond it.
+- **Test file**: what the input reads by itself, without a modulator. A 32-bit file at 88.2 kHz holds the 0 dB SACD tone with 191.8 dB, whatever the modulator does. With `--source dsd64` it is the DSD64 source.
+
+A figure within 6 dB of one of them, or beyond it, has a `*`: the converter may be better than the figure says. Figures that noise does not limit, such as the level and the ripple, have no floor, and neither has the DC: the mean of a short record comes out by chance. `-` means that there is none: digital silence in a file has no noise. In `modcheck.json` every row has `reference_db`, `test_signal_db` and `at_floor`. The mark changes no verdict.
+
+The reference modulator runs once more for each rate, which takes the time in the [table](#lower-rates-beside-the-high-ones). `--no-floor` leaves that out. It reaches only rates that are a whole multiple of `--in-rate`: for `512x48` use `--in-rate 96000`, otherwise the table says that there is no floor.
+
+The floor is one run of a chaotic loop. Eight runs whose input differs in the last digits give the THD+N at 0 dB SACD within 0.5 dB of their median at DSD64 and DSD128 ([test](../crates/audioproof/tests/floors.rs)). Close to the peak level it varies [more](accuracy.md#the-last-bits-of-the-design).
+
 ## The meter's own floor
 
 <!-- docs-run: skip="takes minutes at DSD1024" -->
@@ -220,7 +235,7 @@ The two rows after a full-scale burst are not part of this run. The reference mo
 
 The slow tests of the Python version ran this at DSD512 and required that the reference modulator meets every limit of this run and that both defects are read back (`test_the_reference_modulator_meets_every_limit_at_dsd512`), and at DSD64 that the defects are read back. A test of the Rust version runs `modcheck --reference` at DSD512, and the [ARM check](ci.md#the-arm-check) runs it at five rates on every release candidate. The floor figures themselves are not in this page yet. At DSD1024 the run was made once by hand (2026-12-09, 119 s, peak memory 800 MiB; DSD512: 40 s, 575 MiB): the figures were inside the limits except the burst rows and the 100 kHz-1 MHz noise against its first limit, both described on this page.
 
-Compare a device's table with this one by eye: the program does not mark a figure that is close to the floor.
+The table of a device has these figures [beside its own](#the-floor-beside-every-figure).
 
 The reference modulator is also the named reference to compare a converter with: the kit has no other modulator that runs at DSD512 or DSD1024 (the pinned SoX-DSD of [Reference tools](reference-tools.md) stops at DSD256).
 

@@ -65,6 +65,17 @@ The status is 0 when no figure is worse, 1 when one is, and 2 when none is worse
 
 `measure`, `quick` and `run` end with status 1 when a test failed, when a test you named with `--only` could not be measured, and when nothing was measured at all. A test that does not exist for the device, such as alias images of a modulator, is named and does no harm. A converter has failed when it does not start, ends with an error, writes another DSD rate than it was asked for, another number of channels, or far too little or too much sound. After an hour it is stopped; `--timeout SECONDS` changes that.
 
+## The floor beside every figure
+
+`quick`, `measure` and `run` print a table with the floors of each figure beside it, for one run as well as with `--repeat`:
+
+- **reference chain**: the built-in modulator and decoder at the same DSD rate, the less good end of [their range](accuracy.md#the-last-bits-of-the-design) where that was measured.
+- **test file**: for a modulator (class B), what the PCM file it reads gives by itself. A 32-bit file at 88.2 kHz holds the 0 dB SACD tone with 191.8 dB SINAD, a 16-bit file with far less. A decoder reads DSD of the reference modulator, which is in the first column already.
+
+`at the floor` means within 6 dB of one of the two or beyond it: the converter may be better than the figure says. For class B the reference chain is another modulator and not a limit, so a better one can read beyond it, up to the figure of the test file. `floor not known` stands beside a figure whose floor nobody measured. `results.json` has all of it in `metrics.floors`. The marks of `compare` are those of `metrics.repeatability`, where a modulator is held against the decoder alone.
+
+`modcheck` has the same two floors [in its table](high-rates.md#the-floor-beside-every-figure), `compare-devices` a [row of its own](#many-converters-in-one-table).
+
 ## Many converters in one table
 
 <!-- docs-run: skip="needs converters" -->
