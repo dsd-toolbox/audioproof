@@ -53,6 +53,24 @@ Other test files have the known answers for these:
 | Rate converters at full scale: an output that goes above it, clips, wraps round or keeps headroom; a true peak of +2.98 dBFS (within 0.02 dB); THD+N of a clipped sine, which is a formula (within 0.02 dB) | the same |
 | PCM stages (class E) | [`pcm_stage.rs`](../crates/audioproof/tests/pcm_stage.rs) |
 
+## From -170 to -200 dB
+
+A tone at 0 dB SACD with one small fault: a third harmonic, white noise in the audio band, or a line at 21 kHz, each at -170, -180, -190 and -200 dB. The tests are in [`known_deep.rs`](../crates/audioproof/tests/known_deep.rs).
+
+| Where the fault is put in | Rate | What is read | Allowed error |
+|---|---|---|---|
+| Before the decoder, as samples of many bits: the decoder and the analyser alone | DSD64, DSD128, DSD256 | all of them, down to -200 dB; without a fault, below -300 dB | lines 0.01 dB, noise 0.1 dB |
+| Before the reference modulator, so that the decoder gets one bit | DSD256 | the harmonic at -170 dB, the line at -170 and -180 dB; noise of -170 and -180 dB, added to that of the chain | 0.5 dB |
+
+So the calculation is good to -200 dB, and a DSD stream is not read that far down. Up to DSD128 the reference modulator is the limit. From DSD256 on it is **the decoder**: its stop band is 160 dB, and the strong noise that every one-bit stream has above the audio band comes through at that level. The same bits read with a stop band of 220 dB, THD+N at 0 dB SACD:
+
+| | DSD64 | DSD128 | DSD256 | DSD512 | DSD1024 |
+|---|---:|---:|---:|---:|---:|
+| the decoder of audioproof, 160 dB | -147.2 | -175.7 | -177.9 | -186.5 | -181.6 |
+| 220 dB, in the test only | -147.2 | -177.8 | -194.5 | -197.3 | -196.3 |
+
+A modulator at DSD256 or above that is better than the first row does not show it: its figure is near that row and is [marked](options.md#the-floor-beside-every-figure). Do not take a figure there as that of the modulator. This is one run for each rate on an x86-64 machine; the figures move by some tenths of a dB from run to run.
+
 ## Whole sweeps, images and stability
 
 The tests in [`known_sweeps.rs`](../crates/audioproof/tests/known_sweeps.rs) measure class B converters with a fault that is a formula. The built-in modulator writes their DSD. So each row of a sweep has its own answer.

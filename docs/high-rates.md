@@ -215,6 +215,8 @@ A figure within 6 dB of one of them, or beyond it, has a `*`: the converter may 
 
 The reference modulator runs once more for each rate, which takes the time in the [table](#lower-rates-beside-the-high-ones). `--no-floor` leaves that out. It reaches only rates that are a whole multiple of `--in-rate`: for `512x48` use `--in-rate 96000`, otherwise the table says that there is no floor.
 
+At DSD256 and above the floor is that of the meter after all. The noise that the decoder's stop band of 160 dB lets through is louder than what the modulator leaves in the audio band, and a better modulator reads [about the same](known-answers.md#from--170-to--200-db).
+
 The floor is one run of a chaotic loop. Eight runs whose input differs in the last digits give the THD+N at 0 dB SACD within 0.5 dB of their median at DSD64 and DSD128 ([test](../crates/audioproof/tests/floors.rs)). Close to the peak level it varies [more](accuracy.md#the-last-bits-of-the-design).
 
 ## The level at the loop
