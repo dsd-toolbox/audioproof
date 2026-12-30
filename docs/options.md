@@ -72,6 +72,8 @@ The status is 0 when no figure is worse, 1 when one is, and 2 when none is worse
 - **reference chain**: the built-in modulator and decoder at the same DSD rate, the less good end of [their range](accuracy.md#the-last-bits-of-the-design) where that was measured.
 - **test file**: for a modulator (class B), what the PCM file it reads gives by itself. A 32-bit file at 88.2 kHz holds the 0 dB SACD tone with 191.8 dB SINAD, a 16-bit file with far less. A decoder reads DSD of the reference modulator, which is in the first column already.
 
+For a converter that writes DSD (class B and C) the column `loop input` has the level in dB SACD at which the test signal reaches the modulator's loop: that of the signal and what the converter does to it. A converter that halves the level is at -6.02 where another one is at 0. To compare two modulators at the same level, use [`modcheck --at-loop`](high-rates.md#the-level-at-the-loop).
+
 `at the floor` means within 6 dB of one of the two or beyond it: the converter may be better than the figure says. For class B the reference chain is another modulator and not a limit, so a better one can read beyond it, up to the figure of the test file. `floor not known` stands beside a figure whose floor nobody measured. `results.json` has all of it in `metrics.floors`. The marks of `compare` are those of `metrics.repeatability`, where a modulator is held against the decoder alone.
 
 `modcheck` has the same two floors [in its table](high-rates.md#the-floor-beside-every-figure), `compare-devices` a [row of its own](#many-converters-in-one-table).

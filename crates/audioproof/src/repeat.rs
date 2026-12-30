@@ -11,7 +11,7 @@ use crate::device::{Device, DeviceClass};
 use crate::error::{Error, Result};
 use crate::floor::{chain_range, limit_for, reference_floor_at, MARGIN_DB};
 use crate::gate;
-use crate::levels::{db_of, db_value, noise_of};
+use crate::levels::{db_of, db_value, noise_of, sacd_text};
 use crate::measure::{measure_once, profile_tests, DesignFloors, STEPS};
 use crate::memory::keep_fewest;
 use crate::signals as sg;
@@ -486,19 +486,29 @@ pub fn table(metrics: &Value) -> Option<String> {
         return None;
     }
     let number = |v: &Value| db_of(v).map_or("-".into(), |x| format!("{x:.2}"));
-    let line = |label: &str, value: &str, reference: &str, signal: &str, note: &str| {
-        let beside = match floors {
-            Some(_) => format!("  {reference:>15}  {signal:>9}"),
-            None => String::new(),
-        };
+    // only a converter with a modulator has a loop
+    let level = |fig: &Figure| {
+        floors.map_or(Value::Null, |f| {
+            f["figures"][fig.path.join(".")]["loop_input_db_sacd"].clone()
+        })
+    };
+    let levels = FIGURES.iter().any(|f| !level(f).is_null());
+    let line = |label: &str, value: &str, input: &str, floor: [&str; 2], note: &str| {
+        let mut beside = String::new();
+        if levels {
+            beside += &format!("  {input:>10}");
+        }
+        if floors.is_some() {
+            beside += &format!("  {:>15}  {:>9}", floor[0], floor[1]);
+        }
         let row = format!("{label:<38}  {value:>18}{beside}  {note}");
         row.trim_end().to_string()
     };
     let mut lines = vec![line(
         "Figure (dB)",
         "value",
-        "reference chain",
-        "test file",
+        "loop input",
+        ["reference chain", "test file"],
         "note",
     )];
     for fig in FIGURES {
@@ -521,7 +531,8 @@ pub fn table(metrics: &Value) -> Option<String> {
             number(&floor["reference_db"]),
             number(&floor["test_signal_db"]),
         );
-        lines.push(line(fig.label, &value, &reference, &signal, note));
+        let input = level(fig).as_f64().map_or("-".into(), sacd_text);
+        lines.push(line(fig.label, &value, &input, [&reference, &signal], note));
     }
     lines.push(String::new());
     if let Some(r) = rep {
@@ -529,6 +540,9 @@ pub fn table(metrics: &Value) -> Option<String> {
             "Median of {} realisations +- the distance to the farthest one.",
             r["runs"]
         ));
+    }
+    if levels {
+        lines.push("Loop input: the level in dB SACD at which the test signal reaches the modulator's loop.".into());
     }
     if floors.is_some() {
         lines.push(format!(
