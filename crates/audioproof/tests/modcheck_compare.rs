@@ -251,10 +251,37 @@ fn a_wrong_kept_input_is_refused() {
             tmp.path().join("out").to_str().unwrap(),
         ])
     };
+    refuses_a_changed_file(&stim, &run);
+}
+
+/// The same for the 64-bit float files of `--at-loop`, and a folder with files of the other kind is refused too.
+#[cfg(unix)]
+#[test]
+fn a_wrong_kept_float_input_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let stim = tmp.path().join("stimuli");
+    let run = |stim: &Path, more: &[&str]| {
+        let out = tmp.path().join("out");
+        let mut args = vec!["--command", "false", "--rates", "64", "--stimuli"];
+        args.extend([stim.to_str().unwrap(), "-o", out.to_str().unwrap()]);
+        args.extend(more);
+        modcheck(&args)
+    };
+    let raised = |stim: &Path| run(stim, &["--at-loop", "--gain-db", "6.0206"]);
+    refuses_a_changed_file(&stim, &raised);
+    let whole_numbers = tmp.path().join("whole");
+    run(&whole_numbers, &[]);
+    let (code, text) = raised(&whole_numbers);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("is not the input this run needs"), "{text}");
+}
+
+#[cfg(unix)]
+fn refuses_a_changed_file(stim: &Path, run: &dyn Fn(&Path) -> (Option<i32>, String)) {
     // the command fails, the input files are there all the same, and a second run accepts them
     let refusal = "is not the input this run needs";
     for _ in 0..2 {
-        let (code, text) = run(&stim);
+        let (code, text) = run(stim);
         assert_eq!(code, Some(1), "{text}");
         assert!(!text.contains(refusal), "{text}");
     }
@@ -263,7 +290,7 @@ fn a_wrong_kept_input_is_refused() {
     let middle = bytes.len() / 2;
     bytes[middle..middle + 400].fill(0x55);
     std::fs::write(&file, bytes).unwrap();
-    let (code, text) = run(&stim);
+    let (code, text) = run(stim);
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains(refusal), "{text}");
 }

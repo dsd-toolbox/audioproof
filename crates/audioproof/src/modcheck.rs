@@ -11,7 +11,9 @@ use crate::device::{self, run_template, DsdOut, Work, PEAK_LIMIT};
 use crate::dsd::{sha256_path, sha256_path_with, DsdFile, DsdWriter, Kind};
 use crate::encodefile::encode_to_file;
 use crate::error::{Error, Result};
-use crate::levels::{db_of, db_value, peak_dbfs, ref_dbfs, SILENT};
+use crate::levels::{
+    db_of, db_to_amp, db_value, dbfs_to_sacd, peak_dbfs, ref_dbfs, sacd_text, SILENT,
+};
 use crate::measure::nfft_for;
 use crate::rng::Pcg64;
 use crate::signals as sg;
@@ -1241,6 +1243,9 @@ pub struct ModcheckOptions {
     /// Level in dB to add to what the converter writes. For one that lowers the level on purpose: every figure is then read at the
     /// level of the input, and a level that is off by more than 0.1 dB fails.
     pub gain_db: f64,
+    /// Raise the test signals by [`Self::gain_db`] instead of the output, so that 0 dB SACD is the level at the modulator's loop. The
+    /// input files are 64-bit float then: the loud signals go beyond full scale.
+    pub at_loop: bool,
     /// Keep the input files of the command in this folder and use the ones that are already there, so that two machines can
     /// be given the same files. Needs a command: the built-in modulator reads no file.
     pub stimuli: Option<PathBuf>,
@@ -1399,31 +1404,75 @@ fn add_floors(
     }
 }
 
+/// The level in dB SACD of the signal a figure is read from: of a tone, or of a sine with the same peak. `None` for a figure of
+/// digital silence, of the impulse, of the burst or of several levels.
+fn signal_level(key: &str) -> Option<f64> {
+    Some(match key {
+        "gain_db" | "thdn_0_db" | "thd_0_db" | "thdn_100_db" | "thdn_10k_db" | "thdn_20k_db"
+        | "imd_ccif_db" | "imd_smpte_db" | "multitone_dfr_db" | "channel_gain_diff_db"
+        | "channel_phase_diff_deg" | "deterministic" | "known_thd_error_db"
+        | "known_noise_error_db" => 0.0,
+        "thdn_m20_db" | "thd_m20_db" => -20.0,
+        "dr_20k_db" | "dr_50k_db" | "dr_100k_db" | "level_m60_error_db" => -60.0,
+        "tiny_line_20k_dbfs" | "tiny_line_100k_dbfs" | "level_m100_error_db" => -100.0,
+        "thdn_peak_db" | "stable_peak" | "hold_stable" | "hold_thdn_drift_db" => {
+            dbfs_to_sacd(peak_dbfs())
+        }
+        _ => return None,
+    })
+}
+
+/// Put `loop_input_db_sacd` beside the figures of a verdict: the level at which the signal reaches the modulator's loop, that of the
+/// signal and `change_db`, what the converter does to it.
+fn add_loop_input(verdict: &mut [Value], change_db: f64) {
+    for row in verdict {
+        if let Some(level) = signal_level(row["key"].as_str().unwrap_or("")) {
+            row["loop_input_db_sacd"] = db_value(level + change_db);
+        }
+    }
+}
+
 /// Is a kept input file the one this run would write? A WAV file may differ by the last bits of the machine's sine; the
-/// bits of a DSD64 file may all differ for that reason, so there only the size and the format count.
-fn same_input(kept: &Path, fresh: &Path, samples: usize, dsd: bool) -> Result<bool> {
+/// bits of a DSD64 file (`wav` is `None`) may all differ for that reason, so there only the size and the format count.
+fn same_input(kept: &Path, fresh: &Path, samples: usize, wav: Option<Subtype>) -> Result<bool> {
     if std::fs::metadata(kept)?.len() != std::fs::metadata(fresh)?.len() {
         return Ok(false);
     }
-    if dsd {
+    let Some(format) = wav else {
         let new = DsdFile::open(fresh)?;
         return Ok(DsdFile::open(kept).is_ok_and(|old| {
             old.validate().is_ok()
                 && (old.channels, old.rate, old.samples) == (new.channels, new.rate, new.samples)
         }));
-    }
+    };
     let (a, b) = (std::fs::read(kept)?, std::fs::read(fresh)?);
-    let head = b.len() - samples * 2 * 4; // stereo, 32 bits
-    let value = |c: &[u8]| i64::from(i32::from_le_bytes([c[0], c[1], c[2], c[3]]));
+    let float = format == Subtype::Float64;
+    let bytes = if float { 8 } else { 4 };
+    let head = b.len() - samples * 2 * bytes; // stereo
+    let same = |x: &[u8], y: &[u8]| {
+        if float {
+            let value = |c: &[u8]| c.try_into().map_or(f64::NAN, f64::from_le_bytes);
+            (value(x) - value(y)).abs() <= 1e-12
+        } else {
+            let value = |c: &[u8]| i64::from(i32::from_le_bytes([c[0], c[1], c[2], c[3]]));
+            (value(x) - value(y)).abs() <= 2
+        }
+    };
     Ok(a[..head] == b[..head]
         && a[head..]
-            .chunks_exact(4)
-            .zip(b[head..].chunks_exact(4))
-            .all(|(x, y)| (value(x) - value(y)).abs() <= 2))
+            .chunks_exact(bytes)
+            .zip(b[head..].chunks_exact(bytes))
+            .all(|(x, y)| same(x, y)))
 }
 
 /// The file in the `--stimuli` folder for an input just made: the one that is there, or a copy of the new one.
-fn keep_input(dir: &Path, name: &str, fresh: &Path, samples: usize, dsd: bool) -> Result<PathBuf> {
+fn keep_input(
+    dir: &Path,
+    name: &str,
+    fresh: &Path,
+    samples: usize,
+    wav: Option<Subtype>,
+) -> Result<PathBuf> {
     let kept = dir.join(name);
     if !kept.exists() {
         // under another name first: an interrupted copy must not be taken for the file
@@ -1435,7 +1484,7 @@ fn keep_input(dir: &Path, name: &str, fresh: &Path, samples: usize, dsd: bool) -
         std::io::copy(&mut std::fs::File::open(fresh)?, &mut to)?;
         drop(to);
         std::fs::rename(&part, &kept)?;
-    } else if !same_input(&kept, fresh, samples, dsd)? {
+    } else if !same_input(&kept, fresh, samples, wav)? {
         return Err(Error::Invalid(format!(
             "{} is not the input this run needs: use an empty --stimuli folder",
             kept.display()
@@ -1622,6 +1671,16 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
             "the gain is a number in dB for a converter given with --command".into(),
         ));
     }
+    if opts.at_loop && (self_check || opts.source_dsd64) {
+        return Err(Error::Invalid(
+            "only PCM files for a converter given with --command can be raised by its gain".into(),
+        ));
+    }
+    let format = if opts.at_loop {
+        Subtype::Float64
+    } else {
+        Subtype::Pcm32
+    };
     let stimuli = match &opts.stimuli {
         Some(_) if self_check => {
             return Err(Error::Invalid(
@@ -1665,11 +1724,19 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
             (p, format!("{tag}-{}-dsd64.dsf", opts.in_rate))
         } else {
             let p = work.path(&format!("{tag}.wav"));
-            write_wav(&p, &[x.clone(), x.clone()], opts.in_rate, Subtype::Pcm32)?;
+            let mut y = x.clone();
+            if opts.at_loop {
+                let g = db_to_amp(opts.gain_db);
+                y.iter_mut().for_each(|v| *v *= g);
+            }
+            write_wav(&p, &[y.clone(), y], opts.in_rate, format)?;
             (p, format!("{tag}-{}.wav", opts.in_rate))
         };
         let p = match &stimuli {
-            Some(d) => keep_input(d, &name, &fresh, x.len(), opts.source_dsd64)?,
+            Some(d) => {
+                let wav = (!opts.source_dsd64).then_some(format);
+                keep_input(d, &name, &fresh, x.len(), wav)?
+            }
             None => fresh,
         };
         input_hashes.push(sha256_path(&p)?);
@@ -1692,12 +1759,13 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
         derive(&mut f_map);
         source_figures = Some(f_map);
     }
-    // the samples as the converter reads them; a DSD64 source is made from the signals themselves
+    // the samples as the converter reads them; a DSD64 source is made from the signals themselves, and 64-bit float rounds nothing
+    // (the raised level is one for the converter: the floors are those of the signals at the loop)
     let as_read: Vec<(String, Vec<f64>)> = match floors {
-        true if opts.source_dsd64 => sigs.clone(),
+        true if opts.source_dsd64 || opts.at_loop => sigs.clone(),
         true => sigs
             .iter()
-            .map(|(tag, x)| (tag.clone(), in_file(x, Subtype::Pcm32)))
+            .map(|(tag, x)| (tag.clone(), in_file(x, format)))
             .collect(),
         false => vec![],
     };
@@ -1705,6 +1773,8 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
         Some(f) => f.clone(),
         None => file_figures(&as_read, opts.in_rate),
     };
+    // what is added to the output: nothing when the input has it already
+    let make_up = if opts.at_loop { 0.0 } else { opts.gain_db };
     let mut rate_rows = Vec::new();
     for (ri, &rate) in rates.iter().enumerate() {
         let mut f_map = Map::new();
@@ -1742,7 +1812,7 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
                     f.validate()?;
                     let want = x.len() as f64 / opts.in_rate as f64;
                     device::check_dsd("the converter", &f, rate, 2, want)?;
-                    Ok(DsdOut::from_one(f).with_gain_db(opts.gain_db))
+                    Ok(DsdOut::from_one(f).with_gain_db(make_up))
                 };
                 let st = run(tag, &mut work);
                 if tag == "tone_0" {
@@ -1811,6 +1881,9 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
         let fam = family(rate).unwrap_or(44_100);
         let judged = rate / fam >= 64 * JUDGED_FROM;
         let mut verdict = judge(&f_map, &opts.form, source_figures.as_ref(), &limits);
+        if let Some(g) = f_map.get("gain_db").and_then(db_of) {
+            add_loop_input(&mut verdict, g - make_up);
+        }
         let (mut reference, mut no_floor) = (None, Value::Null);
         // a converter that gave nothing needs no floor
         if floors && f_map.keys().any(|k| has_floor(k)) {
@@ -1853,6 +1926,7 @@ pub fn run(opts: &ModcheckOptions, ctl: &dyn Control) -> Result<Value> {
     let mut res = json!({
         "tool": "audioproof modcheck",
         "gain_db": opts.gain_db,
+        "gain_at": if opts.at_loop { "input" } else { "output" },
         "version": env!("CARGO_PKG_VERSION"),
         "device": opts.command.as_deref().unwrap_or("built-in reference modulator"),
         "self_check": self_check,
@@ -1907,7 +1981,12 @@ pub fn table(res: &Value) -> String {
     let rows_of = |r: &Value| r["verdict"].as_array().cloned().unwrap_or_default();
     let with_floors = |r: &Value| rows_of(r).iter().any(|v| v.get("at_floor").is_some());
     let floors = rates.iter().any(with_floors);
+    let with_level = |r: &Value| rows_of(r).iter().any(|v| !v["loop_input_db_sacd"].is_null());
+    let levels = rates.iter().any(with_level);
     let mut head = vec!["Figure".to_string(), "Limit".to_string()];
+    if levels {
+        head.push("Loop input, dB SACD".into());
+    }
     if floors {
         head.push("Test file".into());
     }
@@ -1944,6 +2023,18 @@ pub fn table(res: &Value) -> String {
             v => shown(v, unit),
         };
         let mut cells = Vec::new();
+        if levels {
+            // one level, or one for each rate where the converter treats them differently
+            let of = |r: &Value| db_of(&r["verdict"][i]["loop_input_db_sacd"]);
+            let mut each: Vec<String> = rates
+                .iter()
+                .map(|r| of(r).map_or("-".into(), sacd_text))
+                .collect();
+            if each.iter().all(|v| *v == each[0]) {
+                each.truncate(1);
+            }
+            cells.push(each.join(" / "));
+        }
         if floors {
             // the same files at every rate
             let mut files = rates.iter().map(|r| &r["verdict"][i]["test_signal_db"]);
@@ -1977,6 +2068,10 @@ pub fn table(res: &Value) -> String {
         ));
     }
     lines.push(String::new());
+    if levels {
+        lines.push("Loop input: the level at which the test signal reaches the modulator's loop, after what the converter does to it.".into());
+        lines.push(String::new());
+    }
     if floors {
         lines.push(format!(
             "Floor: the built-in modulator with the same signals. Test file: what the input reads by itself.\n\\* Within {FLOOR_MARGIN_DB} dB of one of them or beyond it: the converter may be better than the figure says."
@@ -2033,6 +2128,40 @@ mod tests {
         // only the file is known
         assert_eq!(marks(-180.0, 181.0, None), (no.clone(), no));
         assert_eq!(marks(-190.9, 191.9, None), (yes.clone(), yes));
+    }
+
+    /// The level at the loop is that of the signal and what the converter does to it; where it differs between the rates, each is shown.
+    #[test]
+    fn the_level_at_the_loop_stands_beside_the_figures() {
+        let rate = |change: f64| {
+            let mut rows = judge(&Map::new(), "full", None, LIMITS);
+            add_loop_input(&mut rows, change);
+            json!({"name": "x", "judged": false, "verdict": rows})
+        };
+        let line = |rates: Vec<Value>, label: &str| -> String {
+            let t = table(&json!({"rates": rates, "form": "full"}));
+            assert!(t.contains("| Limit | Loop input, dB SACD | x"), "{t}");
+            t.lines().find(|l| l.contains(label)).unwrap().to_string()
+        };
+        for (label, same, both) in [
+            ("1 kHz at 0 dB SACD", "| -6.02 |", "| -6.02 / 0.00 |"),
+            ("(peak)", "| -2.92 |", "| -2.92 / 3.10 |"),
+            ("(-60 dB method)", "| -66.02 |", "| -66.02 / -60.00 |"),
+            ("Noise 20 Hz-20 kHz", "| - |", "| - |"),
+        ] {
+            let half = ref_dbfs();
+            let l = line(vec![rate(half), rate(half)], label);
+            assert!(l.contains(same), "{l}");
+            let l = line(vec![rate(half), rate(-1e-9)], label);
+            assert!(l.contains(both), "{l}");
+        }
+        // every figure that is read from a tone has a level
+        for l in LIMITS {
+            let tone = ["thd", "dr_", "imd_", "tiny_", "level_m", "hold_"]
+                .iter()
+                .any(|p| l.key.starts_with(p));
+            assert!(!tone || signal_level(l.key).is_some(), "{}", l.key);
+        }
     }
 
     /// Known answer: a 32-bit file holds a tone at 0 dB SACD with 191.8 dB below 20 kHz at 88.2 kHz, one at the peak level with

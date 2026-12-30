@@ -8,7 +8,7 @@ use crate::converter::{in_file, Converter};
 use crate::device::{Device, DeviceClass};
 use crate::error::{Error, Result};
 use crate::floor::{chain_range, peak_sinad, reference_floor_at, silence_dither};
-use crate::levels::{db_of, db_to_amp, db_value, peak_dbfs, ref_dbfs};
+use crate::levels::{db_of, db_to_amp, db_value, dbfs_to_sacd, peak_dbfs, ref_dbfs};
 use crate::measure::{cfreq, nfft_for, REF_NFFT};
 use crate::repeat::{at_floor, get, Better, Figure, Floor, FIGURES};
 use crate::signals as sg;
@@ -102,12 +102,28 @@ fn possible<T>(r: Result<Option<T>>) -> Result<Option<T>> {
     }
 }
 
+/// The level in dB SACD of the signal a figure of the table is read from: of a tone, or of a sine with the same peak. `None` for
+/// the noise, whose signal is dithered silence.
+fn signal_level(fig: &Figure) -> Option<f64> {
+    match fig.path[0] {
+        "tone_0dbsacd" | "gain_error_db" | "imd_smpte" | "imd_ccif" | "multitone"
+        | "image_rejection" => Some(0.0),
+        "tone_peak" => Some(dbfs_to_sacd(peak_dbfs())),
+        "dynamic_range" => Some(-60.0),
+        "jtest" => Some(dbfs_to_sacd(-3.0)),
+        _ => None,
+    }
+}
+
 /// Add `metrics.floors` to a result: for every figure of the table its value, the floor of the reference chain (`reference_db`),
 /// that of the test file (`test_signal_db`), and whether it is within the margin of one of them or beyond (`at_floor`, null when
 /// neither is known).
 ///
 /// For a decoder and a DSD to DSD converter the test file is part of the chain, so it has no figure of its own. For a modulator
 /// the chain is the built-in one at the same rate: a better one may read beyond it, up to the figure of the test file.
+///
+/// A converter that writes DSD has a modulator: its figures get `loop_input_db_sacd` too, the level at which the signal reaches the
+/// loop, which is that of the signal and what the converter does to it (`metrics.level.measured_db`).
 pub fn add(res: &mut Value, dev: &Converter, in_rate: u32, ctl: &dyn Control) -> Result<()> {
     let ctl = CancelOnly(ctl); // the progress of the run is at its end already
     let (metrics, rate) = (&res["metrics"], dev.dsd_rate());
@@ -155,10 +171,15 @@ pub fn add(res: &mut Value, dev: &Converter, in_rate: u32, ctl: &dyn Control) ->
             (_, None, None) => Value::Null,
             (_, a, b) => json!(a == Some(true) || b == Some(true)),
         };
-        figures.insert(
-            fig.path.join("."),
-            json!({"value_db": db_value(value), "reference_db": reference, "test_signal_db": signal.map(db_value), "at_floor": at}),
-        );
+        let mut row = json!({"value_db": db_value(value), "reference_db": reference, "test_signal_db": signal.map(db_value), "at_floor": at});
+        if dev.klass() != DeviceClass::A {
+            if let (Some(l), Some(change)) =
+                (signal_level(fig), metrics["level"]["measured_db"].as_f64())
+            {
+                row["loop_input_db_sacd"] = json!(l + change);
+            }
+        }
+        figures.insert(fig.path.join("."), row);
     }
     if !figures.is_empty() {
         res["metrics"]["floors"] =

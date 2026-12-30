@@ -30,6 +30,7 @@ fn modcheck_marks_the_reference_modulator_at_its_own_floor() {
             in_rate: 88_200,
             out_dir: None,
             gain_db: 0.0,
+            at_loop: false,
             stimuli: None,
             floor: true,
         },
@@ -80,6 +81,12 @@ fn a_figure_that_is_the_test_file_is_marked() {
     }
     assert_eq!(figures["gain_error_db"]["at_floor"], false);
     assert!(figures["gain_error_db"]["reference_db"].is_null());
+    // this modulator leaves the level as it is
+    for (key, level) in [("tone_0dbsacd.sinad_db", 0.0), ("tone_peak.sinad_db", 3.098)] {
+        let at = figures[key]["loop_input_db_sacd"].as_f64().unwrap();
+        assert!((at - level).abs() < 0.01, "{key}: {at}");
+    }
+    assert!(repeat::table(&r["metrics"]).unwrap().contains("loop input"));
 }
 
 /// The floor is one draw of a chaotic loop. Eight inputs that differ in the last digits give it within 0.5 dB.
@@ -127,4 +134,6 @@ fn measure_shows_the_floors() {
     assert_eq!(f["reference_db"], 144.6);
     assert_eq!(f["at_floor"], true);
     assert!(f["test_signal_db"].is_null());
+    // a decoder has no loop
+    assert!(f["loop_input_db_sacd"].is_null() && !text.contains("oop input"));
 }

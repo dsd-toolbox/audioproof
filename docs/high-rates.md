@@ -14,6 +14,7 @@ How audioproof judges a PCM-to-DSD or DSD-to-DSD modulator at 22.5792 MHz (DSD51
 - [Lower rates beside the high ones](#lower-rates-beside-the-high-ones)
 - [A DSD source](#a-dsd-source)
 - [The floor beside every figure](#the-floor-beside-every-figure)
+- [The level at the loop](#the-level-at-the-loop)
 - [The meter's own floor](#the-meters-own-floor)
 - [Use it in a converter's CI](#use-it-in-a-converters-ci)
 - [The same bits on two machines](#the-same-bits-on-two-machines)
@@ -28,7 +29,7 @@ How audioproof judges a PCM-to-DSD or DSD-to-DSD modulator at 22.5792 MHz (DSD51
 audioproof modcheck --command "MODULATOR {input} {output} --rate {rate}" --rates 512 1024 -o modcheck
 ```
 
-`{input}` is the file the modulator reads (a stereo 32-bit WAV at 88.2 kHz, or a DSD64 DSF file with `--source dsd64`), `{output}` the DSF file it must write and `{rate}` the DSD rate in Hz. The command is run once per signal and rate, without a shell. The result is `modcheck/modcheck.json` (every figure, its limit and its verdict, per rate), `modcheck/modcheck.md` (one table) and the exit status:
+`{input}` is the file the modulator reads (a stereo 32-bit WAV at 88.2 kHz, 64-bit float with `--at-loop`, or a DSD64 DSF file with `--source dsd64`), `{output}` the DSF file it must write and `{rate}` the DSD rate in Hz. The command is run once per signal and rate, without a shell. The result is `modcheck/modcheck.json` (every figure, its limit and its verdict, per rate), `modcheck/modcheck.md` (one table) and the exit status:
 
 | Status | Meaning |
 |---|---|
@@ -47,6 +48,7 @@ audioproof modcheck --command "MODULATOR {input} {output} --rate {rate}" --rates
 | `--in-rate HZ` | PCM rate of the generated signals (default 88200) |
 | `--stimuli DIR` | Keep the command's input files there and use the ones already there; not with `--reference` |
 | `--gain-db DB` | Level the modulator takes away on purpose, added again before anything is read, such as `6.0206` for half the level (default 0) |
+| `--at-loop` | Raise the test signals by `--gain-db` instead of the output: [the level at the loop](#the-level-at-the-loop) |
 | `--no-floor` | Leave out [the floors beside the figures](#the-floor-beside-every-figure) and the time they take |
 | `--timeout SECONDS` | Longest time the command may take for one file (default 3600) |
 | `-o DIR` | Folder for the result (default `modcheck`) |
@@ -214,6 +216,19 @@ A figure within 6 dB of one of them, or beyond it, has a `*`: the converter may 
 The reference modulator runs once more for each rate, which takes the time in the [table](#lower-rates-beside-the-high-ones). `--no-floor` leaves that out. It reaches only rates that are a whole multiple of `--in-rate`: for `512x48` use `--in-rate 96000`, otherwise the table says that there is no floor.
 
 The floor is one run of a chaotic loop. Eight runs whose input differs in the last digits give the THD+N at 0 dB SACD within 0.5 dB of their median at DSD64 and DSD128 ([test](../crates/audioproof/tests/floors.rs)). Close to the peak level it varies [more](accuracy.md#the-last-bits-of-the-design).
+
+## The level at the loop
+
+Many modulators turn the level down before their loop, for headroom. A figure then belongs to a lower level than its name says, and two converters are not compared at the same one. So the table has the column **Loop input**: the level in dB SACD at which the test signal reaches the loop. It is the level of the signal and what the converter does to it, measured with the tone at 0 dB SACD and not taken from `--gain-db`. Two tones and the multitone count as a sine with the same peak. `-` means that there is no single level: digital silence, the impulse, the burst. In `modcheck.json` it is `loop_input_db_sacd`.
+
+`--gain-db` says that the level is lower on purpose. There are two places to make up for it:
+
+| | Test signals | Output | Loop input of the 0 dB SACD row, for half the level | What the figures say |
+|---|---|---|---|---|
+| `--gain-db 6.0206` | as they are | raised by 6.0206 dB | -6.02 dB SACD | the converter as it is used |
+| `--gain-db 6.0206 --at-loop` | raised by 6.0206 dB | as it is | 0.00 dB SACD | its modulator at full level |
+
+With `--at-loop` a converter that halves the level reads what one without attenuation reads ([test](../crates/audioproof/tests/bad_devices.rs)). Use it to compare modulators, and never put the two kinds of rows into one table: `gain_at` in `modcheck.json` is `output` or `input`. The peak level and the burst are above full scale in the raised files, so these are 64-bit float WAV, and the converter must neither refuse nor clip them. `--at-loop` works with PCM only: a DSD64 source cannot be made louder.
 
 ## The meter's own floor
 

@@ -527,6 +527,63 @@ fn modcheck_with_the_gain_of_the_converter() {
     assert_eq!(code, Some(0), "{err}");
 }
 
+/// Known answer for the level at the loop. A converter that halves the level and gets signals 6.0206 dB louder gives its modulator what
+/// a converter without attenuation gives it, so it reads the same. With the gain at the output its loop works 6.02 dB lower, and the
+/// noise reads 6.02 dB higher.
+#[test]
+fn modcheck_at_the_loop_reads_like_a_converter_without_attenuation() {
+    let measured = |kind: &str, more: &[&str]| -> serde_json::Value {
+        let dir = tempfile::tempdir().unwrap();
+        let command = converter(kind, "{rate}");
+        let mut args = vec!["modcheck", "--command", &command];
+        args.extend(["--rates", "64", "--no-floor", "--out"]);
+        args.push(dir.path().to_str().unwrap());
+        args.extend(more);
+        // status 1: no rate that is judged
+        let (_, err) = run(&words(&args));
+        println!("{kind} {more:?}: {err}");
+        let text = std::fs::read_to_string(dir.path().join("modcheck.json")).unwrap();
+        let r: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(r["rates"][0]["errors"], serde_json::json!([]));
+        r
+    };
+    let whole = measured("good", &[]);
+    let output = measured("half", &["--gain-db", "6.0206"]);
+    let input = measured("half", &["--gain-db", "6.0206", "--at-loop"]);
+    let read = |r: &serde_json::Value, key: &str, what: &str| -> f64 {
+        let rows = r["rates"][0]["verdict"].as_array().unwrap();
+        let row = rows.iter().find(|row| row["key"] == key).unwrap();
+        row[what].as_f64().unwrap()
+    };
+    for (key, level) in [
+        ("thdn_0_db", 0.0),
+        ("thdn_m20_db", -20.0),
+        ("dr_20k_db", -60.0),
+        ("thdn_peak_db", 3.0984),
+        ("tiny_line_20k_dbfs", -100.0),
+    ] {
+        for (r, want) in [(&whole, level), (&input, level), (&output, level - 6.0206)] {
+            let at = read(r, key, "loop_input_db_sacd");
+            assert!((at - want).abs() < 0.01, "{key}: {at} {want}");
+        }
+    }
+    for (key, tolerance) in [
+        ("gain_db", 0.001),
+        ("thdn_0_db", 0.5),
+        ("thdn_m20_db", 0.5),
+        ("dr_20k_db", 0.5),
+        // digital silence: the same bits
+        ("noise_20k_dbfs", 1e-9),
+    ] {
+        let (a, b) = (read(&whole, key, "value"), read(&input, key, "value"));
+        println!("{key}: {a} {b}, {}", read(&output, key, "value"));
+        assert!((a - b).abs() < tolerance, "{key}: {a} {b}");
+    }
+    let lost = |key: &str| read(&output, key, "value") - read(&whole, key, "value");
+    assert!((lost("noise_20k_dbfs") - 6.0206).abs() < 1e-6);
+    assert!(lost("thdn_0_db") > 3.0, "{}", lost("thdn_0_db"));
+}
+
 /// The new version of a converter against the built-in decoder's copy of the same file: `--gate` is for two that do the same.
 #[test]
 fn null_gate() {

@@ -59,6 +59,11 @@ pub fn dbfs_to_sacd(dbfs: f64) -> f64 {
     dbfs - ref_dbfs()
 }
 
+/// A level in dB SACD for the terminal: two decimals, and no minus sign before a zero.
+pub(crate) fn sacd_text(db_sacd: f64) -> String {
+    format!("{:.2}", (db_sacd * 100.0).round() / 100.0 + 0.0)
+}
+
 /// dB SACD to dBFS.
 pub fn sacd_to_dbfs(db_sacd: f64) -> f64 {
     db_sacd + ref_dbfs()

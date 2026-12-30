@@ -224,6 +224,23 @@ fn modcheck_refuses_no_floor_for_the_reference_run() {
     assert_usage(&["modcheck", "--reference", "--no-floor"]);
 }
 
+/// The reference modulator has no gain, and a DSD64 source cannot be made louder.
+#[test]
+fn modcheck_refuses_at_loop_where_nothing_can_be_raised() {
+    assert_usage(&["modcheck", "--reference", "--at-loop"]);
+    assert_usage(&["modcheck", "--compare", OK, OK, "--at-loop"]);
+    let (code, err) = run(&[
+        "modcheck",
+        "--command",
+        "x",
+        "--source",
+        "dsd64",
+        "--at-loop",
+    ]);
+    assert_eq!(code, Some(1), "{err}");
+    assert!(err.contains("only PCM files"), "{err}");
+}
+
 #[test]
 fn the_matrix_refuses_an_input_it_does_not_have() {
     assert_usage(&["matrix", "--in-rate", "48000"]);
