@@ -4,12 +4,13 @@
 
 Which criteria of the OpenSSF for a well-kept project audioproof meets, with the evidence for each. This is our own reading. audioproof has no entry on the badge site yet, so it has no badge.
 
-Read on 2026-12-26, with the public settings of that day.
+Read on 2026-12-26, with the public settings of that day; level 2 of the Baseline on 2026-12-30. Level 2 is meant for projects with two maintainers or more.
 
 | List | Criteria | Met | Not met | Open | Does not apply |
 |---|---:|---:|---:|---:|---:|
 | [Best Practices, "passing"](https://www.bestpractices.dev/en/criteria/0) | 67 | 53 | 1 | 3 | 10 |
 | [Baseline 2026.08.28, level 1](https://baseline.openssf.org/versions/2026-08-28) | 24 | 20 | 0 | 4 | 0 |
+| [Baseline 2026.08.28, level 2](https://baseline.openssf.org/versions/2026-08-28#level-2) | 19 | 12 | 6 | 1 | 0 |
 
 "Open" means that the repository cannot show it: it is a setting that only an administrator sees, or a statement that only the maintainer can make.
 
@@ -17,7 +18,9 @@ Read on 2026-12-26, with the public settings of that day.
 
 - **For an administrator of the organisation:** is a second factor demanded, what may a member do by default, which accounts are exempt from the rule for `main`, and does GitHub refuse a push that contains a secret?
 - **For the maintainer:** the two statements about knowledge of secure software, and whether a private report came in during the last 6 months.
-- **A setting to correct:** the rule for `main` waits for four checks of the old Python version, `gate (ubuntu-24.04)`, `gate (macos-15)`, `test (3.11)` and `test (3.13)`. They no longer exist, so GitHub cannot merge a pull request there. No criterion depends on it.
+- **A setting to correct:** the rule for `main` waits for four checks of the old Python version, `gate (ubuntu-24.04)`, `gate (macos-15)`, `test (3.11)` and `test (3.13)`. They no longer exist, so GitHub cannot merge a pull request there. `OSPS-QA-03.01` of level 2 depends on it.
+- **For the maintainer, for level 2:** who has access and in which role, a time in which a report of a vulnerability is answered, and whether contributors sign off their commits.
+- **To be written, for level 2:** a description of the design with its actors, and a security assessment.
 
 ## Best Practices, "passing"
 
@@ -146,6 +149,30 @@ Read on 2026-12-26, with the public settings of that day.
 | `OSPS-QA-05.01` | Met | No built program is in the repository |
 | `OSPS-QA-05.02` | Met | The binary files are icons, short audio files for the tests and the fuzzer, and recorded test signals and results |
 | `OSPS-VM-02.01` | Met | [SECURITY](../SECURITY.md): the private form reaches the maintainers |
+
+## Baseline, level 2
+
+| Criterion | State | Evidence |
+|---|---|---|
+| `OSPS-AC-04.01` | Met | Every [workflow](../.github/workflows) starts with the right to read only; a job that needs more names it |
+| `OSPS-BR-02.01` | Met | One version for each release: [release gate](release.md#before-the-tag) |
+| `OSPS-BR-04.01` | Met | [Changelog](../CHANGELOG.md); its section is on the release page |
+| `OSPS-BR-05.01` | Met | Cargo with `--locked` |
+| `OSPS-BR-06.01` | Met | `SHA256SUMS` has the hash of each file, and build provenance: [The files](release.md#the-files) |
+| `OSPS-DO-06.01` | Met | [CONTRIBUTING](../CONTRIBUTING.md#dependencies), "Dependencies" |
+| `OSPS-DO-07.01` | Met | [README](../README.md), "Quick start": the Rust toolchain and its lowest version |
+| `OSPS-GV-01.01` | Not met | No page names the people with access to settings and releases |
+| `OSPS-GV-01.02` | Not met | No page describes roles |
+| `OSPS-GV-03.02` | Met | [CONTRIBUTING](../CONTRIBUTING.md), "Rules" |
+| `OSPS-LE-01.01` | Not met | Contributors do not state for each commit that they may give it |
+| `OSPS-QA-03.01` | Open | The rule for `main` waits for checks that no longer exist, and changes reach `main` past it: "What is open" |
+| `OSPS-QA-06.01` | Met | `rust-test` before each merge: [Continuous integration](ci.md) |
+| `OSPS-SA-01.01` | Not met | The [library API](../crates/audioproof/API.md) describes the modules, and no page the actors and what they do |
+| `OSPS-SA-02.01` | Met | [Command line options](options.md) and the [library API](../crates/audioproof/API.md) |
+| `OSPS-SA-03.01` | Not met | [SECURITY](../SECURITY.md) names what can be attacked; no assessment is written down |
+| `OSPS-VM-01.01` | Not met | [SECURITY](../SECURITY.md) says how to report, and names no time for the answer |
+| `OSPS-VM-03.01` | Met | [SECURITY](../SECURITY.md): the private form |
+| `OSPS-VM-04.01` | Met | [Advisories](https://github.com/dsd-toolbox/audioproof/security/advisories) and the changelog; no case yet |
 
 ## See also
 
