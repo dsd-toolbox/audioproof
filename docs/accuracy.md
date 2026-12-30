@@ -26,6 +26,7 @@ How the numbers of audioproof are checked, how well they agree with signals whos
 |---|---|---|
 | Tone level, gain error, channel gain and phase difference | 0.002 dB, 0.01 deg | known tones; sine fit; SoX; ffmpeg |
 | THD, THD+N, SINAD, A-weighted THD+N (-60 to -160 dB, 20 Hz to 9 kHz tones, 16-bit to float64) | 0.15 dB | known harmonics and noise; sine fit; notch method; SoX (0.02 dB) |
+| THD and THD+N from -170 to -200 dB, decoder and analyser at DSD64, DSD128 and DSD256, without a modulator | 0.01 dB for lines, 0.1 dB for noise | [known harmonic, noise and 21 kHz line](known-answers.md#from--170-to--200-db); a one-bit stream is not read that far down |
 | Noise 20 Hz-20 kHz, A-weighted, 20-40 kHz, density | 0.25 dB for one record of coloured noise, 0.1 dB for white noise | exact noise spectra; Welch with a Hann window; SoX |
 | Dynamic range (-60 dB method) | 0.1 dB | known noise, referred to 0 dB SACD |
 | A-weighting | 0.005 dB against the exact IEC 61672-1 curve, 0.05 dB against its rounded table | pole-zero evaluation |
