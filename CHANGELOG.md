@@ -20,6 +20,8 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 - A [comparison with SoX and ffmpeg](docs/tool-comparison.md) on the same files, with every difference, and one command that repeats it: `sh scripts/compare-tools.sh`.
 - A page with the [OpenSSF criteria](docs/openssf.md) that the project meets, with the evidence, and those that are open.
 - One more test signal for class A, `channels`, and 14 for class B: `channels` and those of the stress test. `audioproof stimuli --check` with a list of 0.4.0 reports them as not in the list.
+- Known answers for [loudness, loudness range and true peak](docs/known-answers.md#loudness-and-peaks-of-a-file) with the signals of EBU Tech 3341 and 3342, and for [whole sweeps, image rejection and stability](docs/known-answers.md#whole-sweeps-images-and-stability). The comparison with ffmpeg has loudness and true peak too. No figure changes.
+- The [OpenSSF criteria](docs/openssf.md) of the Baseline, level 2: those that are met, and those that are not.
 - `audio-verify --encoder`: [is what a FLAC encoder writes really lossless?](docs/audio-verify/encoder.md) The encoder gets WAV files that are hard to encode, and each FLAC file is read by the built-in strict reader and by the official FLAC program, where that is installed.
 - The strict FLAC reader takes 32-bit audio, so `identical`, `flac-decode` and `audio-verify` do too.
 - Library: the module `verify_encoder`, `flac::inspect` and `flac::inspect_limited`.

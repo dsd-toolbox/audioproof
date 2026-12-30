@@ -32,6 +32,13 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 - Tools whose source you may not read (for example proprietary or restricted decoders) are run as black boxes only; adapters never need their source.
 - Update the README and `docs/` in the same pull request.
 
+## Dependencies
+
+- A new crate needs a reason in the pull request: what it saves, and who maintains it. [A test](crates/audioproof/tests/weight.rs) limits the number of crates in the program.
+- Crates come from crates.io only. `Cargo.lock` fixes their versions and checksums, and every build uses `--locked`.
+- `cargo deny` refuses other sources, licences that are not permissive, two versions of one crate, and crates with a published vulnerability: [deny.toml](deny.toml).
+- Dependabot proposes updates once a week, a version at the earliest 7 days after its release: [dependabot.yml](.github/dependabot.yml).
+
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
 
 ## Public-text audit

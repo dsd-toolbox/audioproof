@@ -20,6 +20,7 @@ pub struct Case {
     pub key: &'static str,
     pub answer: f64,
     /// How far below and above the answer a meter may read.
+    #[allow(dead_code)] // the example has limits of its own
     pub allowed: (f64, f64),
     signal: Signal,
 }

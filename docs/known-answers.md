@@ -4,7 +4,7 @@
 
 For each figure of the report: the signal with a known answer that it is tested with, and how far the reading may be from that answer. Every change to audioproof runs these tests.
 
-The test signals and the answers are calculated in [the test file](../crates/audioproof/tests/known_answers.rs), with plain arithmetic. It takes no signal, level or random number from audioproof, only the analyser that is tested. The signals and the tests are by the authors of audioproof: this is not a check by somebody else.
+The test signals and the answers of the first table are calculated in [the test file](../crates/audioproof/tests/known_answers.rs), with plain arithmetic. It takes no signal, level or random number from audioproof, only the analyser that is tested. The signals and the tests are by the authors of audioproof: this is not a check by somebody else.
 
 ## Class A, B and C
 
@@ -53,6 +53,36 @@ Other test files have the known answers for these:
 | Rate converters at full scale: an output that goes above it, clips, wraps round or keeps headroom; a true peak of +2.98 dBFS (within 0.02 dB); THD+N of a clipped sine, which is a formula (within 0.02 dB) | the same |
 | PCM stages (class E) | [`pcm_stage.rs`](../crates/audioproof/tests/pcm_stage.rs) |
 
+## Whole sweeps, images and stability
+
+The tests in [`known_sweeps.rs`](../crates/audioproof/tests/known_sweeps.rs) measure class B converters with a fault that is a formula. The built-in modulator writes their DSD. So each row of a sweep has its own answer.
+
+| Figure | Converter with a known answer | Allowed error |
+|---|---|---|
+| THD+N against frequency, 20 Hz to 5 kHz; wide-band THD, 5 to 20 kHz | a second harmonic that grows by 12 dB for each octave | 0.05 dB |
+| THD+N and THD against level, 0 dB SACD, the peak level and -30 dB | the same: 1 dB less for each dB | 0.05 dB |
+| IMD of two close tones, 10 to 19.5 kHz | the same | 0.05 dB |
+| IMD SMPTE against level | y = x + bx² | 0.05 dB; 0.3 dB at -40 dB |
+| Rate table: level, THD+N, THD, SINAD | another gain and another distortion at DSD128 than at DSD64 | 0.05 dB; level 0.001 dB |
+| Image rejection | images of -40 and -70 dB for every tone | 0.1 dB |
+| Stability: THD+N at the start and the end, drift | distortion that grows by 20 dB during the tone | 0.05 dB |
+| Stability: bit density, modulation, longest run | bits that can be counted by hand | exact |
+
+## Loudness and peaks of a file
+
+The `dr` command. The signals are those of [EBU Tech 3341](https://tech.ebu.ch/docs/tech/tech3341.pdf) and [EBU Tech 3342](https://tech.ebu.ch/docs/tech/tech3342.pdf), calculated from their description at 44.1, 48 and 96 kHz. The tests are in [`loudness.rs`](../crates/audioproof/tests/loudness.rs). [ffmpeg reads the same signals](tool-comparison.md#loudness-and-true-peak).
+
+| Figure | Signal with a known answer | Tolerance of the document | Allowed here |
+|---|---|---|---|
+| Integrated loudness | Tech 3341, cases 1 to 5 | 0.1 LU | 0.05 LU |
+| Loudness range | Tech 3342, cases 1 to 4 | 1 LU | 0.03 LU |
+| True peak | Tech 3341, cases 15 to 19 | +0.2 and -0.4 dB | 0.03 dB |
+| K-weighting filter at 48 kHz | the table of [ITU-R BS.1770-5](https://www.itu.int/rec/R-REC-BS.1770) | - | 1e-12 |
+| K-weighting filter at 32 to 192 kHz | the response of that table, 20 Hz to 20 kHz | "the same" | 0.05 dB |
+| Loudness of one channel | a full-scale 997 Hz sine: -3.01 LUFS | - | 0.01 LU |
+| DR, sample peak, crest factor | sines at two levels and two single peaks | - | 0.005 dB, the rounding |
+| Clipped runs | runs of 2, 3 and 50 samples, one across two pieces, one at the end | - | exact |
+
 ## Tools for AES17 measurements
 
 No figure uses these filters and signals yet ([AES17 and audioproof](aes17.md)). The tests are in [`aes17.rs`](../crates/audioproof/tests/aes17.rs).
@@ -75,9 +105,10 @@ It is the error of the calculation from samples to figure, for these signals. It
 
 ## Without a test of this kind
 
-- **Image rejection of a modulator** (class B). Its reading uses the same steps as the alias images, which have a test.
-- **Stability of a modulator**: the bit density and the longest run are compared with recorded results; the verdict is tested with made-up readings.
-- **THD+N and IMD against frequency or level, and the rate table**: they repeat the figures above for other tones; the sweeps as a whole are compared with recorded results only.
+- **The other sweep points.** THD+N of the tones of 10 kHz and more has no harmonic in the audio band to read. Rows further down than -30 dB (THD+N) and -40 dB (IMD) show the noise of the chain.
+- **The verdict on stability**: tested with made-up readings.
+- **Loudness of recordings.** Cases 7 and 8 of Tech 3341 and 5 and 6 of Tech 3342 are recordings, and are not tested. Case 6 of Tech 3341 has five channels; `dr` takes one or two.
+- **Loudness below 32 kHz.** By calculation the K-weighting filter is up to 0.4 dB off at a sample rate of 8 kHz.
 
 ## See also
 

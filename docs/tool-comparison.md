@@ -4,13 +4,14 @@
 
 The same files read by audioproof, SoX and ffmpeg, with every difference, also where audioproof is the one that is off. SoX and ffmpeg share no code with audioproof: each uses its own filters and its own level meter.
 
-Made on 2026-12-26 with the code after audioproof 0.4.0, SoX 14.4.2 and ffmpeg 8.1.4.
+Made on 2026-12-30 with the code after audioproof 0.4.0, SoX 14.4.2 and ffmpeg 8.1.4.
 
 ## The result
 
 - **Pure tones and an offset:** all three give the known answer within 0.001 dB, down to harmonics at -140 dB.
 - **White noise:** all three are within 0.035 dB of the known answer. Part of that is chance.
 - **The built-in chain:** the three agree within 0.06 dB.
+- **Loudness and true peak:** audioproof and ffmpeg are within 0.021 of the known answer, in LU and dB.
 - **One short record is less exact.** A report takes THD+N from one record of 0.74 s. For a tone at -60 dB SACD through the built-in chain, such a record is up to 0.43 dB off.
 
 ## Signals with a known answer
@@ -69,6 +70,31 @@ The tables above use 5.9 s. A report takes THD+N from one record of 0.74 s, so i
 
 Compare two THD+N figures near the noise only when they differ by more than this, or measure with [`--repeat 8`](options.md#repeatability-intervals).
 
+## Loudness and true peak
+
+The signals of [EBU Tech 3341](https://tech.ebu.ch/docs/tech/tech3341.pdf) and [EBU Tech 3342](https://tech.ebu.ch/docs/tech/tech3342.pdf), and white noise, as stereo files at 48 kHz. audioproof reads them as in `audioproof dr`, ffmpeg with its filter `ebur128`. SoX has no loudness meter. The last two columns are the reading minus the known answer.
+
+| File | Reading | Known answer | audioproof | ffmpeg |
+|---|---|---:|---:|---:|
+| Tech 3341, 1 | loudness, LUFS | -23.000 | +0.010 | +0.000 |
+| Tech 3341, 2 | loudness, LUFS | -33.000 | +0.010 | +0.000 |
+| Tech 3341, 3 | loudness, LUFS | -23.000 | -0.010 | -0.021 |
+| Tech 3341, 4 | loudness, LUFS | -23.000 | -0.010 | -0.021 |
+| Tech 3341, 5 | loudness, LUFS | -23.000 | +0.020 | +0.015 |
+| Tech 3342, 1 | loudness range, LU | 10.000 | +0.000 | +0.000 |
+| Tech 3342, 2 | loudness range, LU | 5.000 | +0.000 | +0.000 |
+| Tech 3342, 3 | loudness range, LU | 20.000 | +0.000 | +0.000 |
+| Tech 3342, 4 | loudness range, LU | 15.000 | +0.000 | +0.000 |
+| Tech 3341, 15 | true peak, dBTP | -6.000 | -0.020 | -0.021 |
+| Tech 3341, 16 | true peak, dBTP | -6.000 | -0.010 | -0.021 |
+| Tech 3341, 17 | true peak, dBTP | -6.000 | -0.010 | -0.021 |
+| Tech 3341, 18 | true peak, dBTP | -6.000 | -0.010 | -0.021 |
+| Tech 3341, 19 | true peak, dBTP | 3.000 | +0.000 | -0.016 |
+| white noise, rms 0.05 | loudness, LUFS | -19.873 | +0.003 | -0.002 |
+
+- **audioproof gives two decimals**, so 0.005 of each difference can be rounding.
+- **The known peaks are rounded in the document.** The amplitudes it names, 0.50 and 1.41, are -6.02 and +2.98 dB.
+
 ## How each program reads
 
 All read the same samples of the same 64-bit WAV file at 88.2 kHz: 5.9 s, starting 5 s into the file.
@@ -99,6 +125,9 @@ It downloads the source of both programs, checks the SHA-256, builds them, and p
 | files with white noise | 0.05 dB |
 | the chain | 0.1 dB |
 | one record of 0.74 s | 0.6 dB |
+| loudness | 0.05 LU |
+| loudness range | 0.1 LU |
+| true peak | 0.1 dB |
 
 It runs once a week, and with every change to the analysers ([continuous integration](ci.md)).
 

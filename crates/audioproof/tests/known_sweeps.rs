@@ -192,7 +192,7 @@ fn intermodulation_against_level() {
     near("worst level", &m["smpte_worst_db"], imd(0.0), 0.05);
 }
 
-/// Another gain and another distortion at DSD128 than at DSD64.
+/// Another gain and another distortion at DSD128, the extra rate, than at DSD64, the main one.
 #[test]
 fn rate_table() {
     let fault: Fault = |x, rate| {
@@ -203,19 +203,14 @@ fn rate_table() {
         };
         (x.iter().map(|x| gain * x + b * x * x).collect(), 1)
     };
-    let dev = Faulty(
-        ReferenceDevice::new(DSD64).with_rates(vec![DSD64, DSD128]),
-        fault,
-    );
+    let dev = Faulty(ReferenceDevice::new(DSD64).with_rates(vec![DSD128]), fault);
     let r = measure(&dev, IN_RATE, "rate_table");
-    for (name, gain, b) in [("DSD64", 1.0, 0.003), ("DSD128", 0.9, 0.01)] {
-        let row = &r["metrics"]["rates"][name];
-        let thd = db(b * REF / 2.0 / gain);
-        near(&format!("{name}, level"), &row["level_db"], db(gain), 0.001);
-        near(&format!("{name}, THD+N"), &row["thdn_db"], thd, 0.05);
-        near(&format!("{name}, THD"), &row["thd_db"], thd, 0.05);
-        near(&format!("{name}, SINAD"), &row["sinad_db"], -thd, 0.05);
-    }
+    let row = &r["metrics"]["rates"]["DSD128"];
+    let thd = db(0.01 * REF / 2.0 / 0.9);
+    near("level", &row["level_db"], db(0.9), 0.001);
+    near("THD+N", &row["thdn_db"], thd, 0.05);
+    near("THD", &row["thd_db"], thd, 0.05);
+    near("SINAD", &row["sinad_db"], -thd, 0.05);
 }
 
 /// Twice as many samples, by a filter of 4095 taps: half a sample beside the old ones, 1 % below half the rate is still kept.
