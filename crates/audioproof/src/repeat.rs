@@ -532,13 +532,7 @@ pub fn table(metrics: &Value) -> Option<String> {
             number(&floor["test_signal_db"]),
         );
         let input = level(fig).as_f64().map_or("-".into(), sacd_text);
-        lines.push(line(
-            fig.label,
-            &value,
-            &input,
-            [&reference, &signal],
-            note,
-        ));
+        lines.push(line(fig.label, &value, &input, [&reference, &signal], note));
     }
     lines.push(String::new());
     if let Some(r) = rep {

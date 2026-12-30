@@ -1408,9 +1408,19 @@ fn add_floors(
 /// digital silence, of the impulse, of the burst or of several levels.
 fn signal_level(key: &str) -> Option<f64> {
     Some(match key {
-        "gain_db" | "thdn_0_db" | "thd_0_db" | "thdn_100_db" | "thdn_10k_db" | "thdn_20k_db"
-        | "imd_ccif_db" | "imd_smpte_db" | "multitone_dfr_db" | "channel_gain_diff_db"
-        | "channel_phase_diff_deg" | "deterministic" | "known_thd_error_db"
+        "gain_db"
+        | "thdn_0_db"
+        | "thd_0_db"
+        | "thdn_100_db"
+        | "thdn_10k_db"
+        | "thdn_20k_db"
+        | "imd_ccif_db"
+        | "imd_smpte_db"
+        | "multitone_dfr_db"
+        | "channel_gain_diff_db"
+        | "channel_phase_diff_deg"
+        | "deterministic"
+        | "known_thd_error_db"
         | "known_noise_error_db" => 0.0,
         "thdn_m20_db" | "thd_m20_db" => -20.0,
         "dr_20k_db" | "dr_50k_db" | "dr_100k_db" | "level_m60_error_db" => -60.0,
@@ -1981,7 +1991,11 @@ pub fn table(res: &Value) -> String {
     let rows_of = |r: &Value| r["verdict"].as_array().cloned().unwrap_or_default();
     let with_floors = |r: &Value| rows_of(r).iter().any(|v| v.get("at_floor").is_some());
     let floors = rates.iter().any(with_floors);
-    let with_level = |r: &Value| rows_of(r).iter().any(|v| !v["loop_input_db_sacd"].is_null());
+    let with_level = |r: &Value| {
+        rows_of(r)
+            .iter()
+            .any(|v| !v["loop_input_db_sacd"].is_null())
+    };
     let levels = rates.iter().any(with_level);
     let mut head = vec!["Figure".to_string(), "Limit".to_string()];
     if levels {

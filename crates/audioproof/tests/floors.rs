@@ -82,7 +82,10 @@ fn a_figure_that_is_the_test_file_is_marked() {
     assert_eq!(figures["gain_error_db"]["at_floor"], false);
     assert!(figures["gain_error_db"]["reference_db"].is_null());
     // this modulator leaves the level as it is
-    for (key, level) in [("tone_0dbsacd.sinad_db", 0.0), ("tone_peak.sinad_db", 3.098)] {
+    for (key, level) in [
+        ("tone_0dbsacd.sinad_db", 0.0),
+        ("tone_peak.sinad_db", 3.098),
+    ] {
         let at = figures[key]["loop_input_db_sacd"].as_f64().unwrap();
         assert!((at - level).abs() < 0.01, "{key}: {at}");
     }

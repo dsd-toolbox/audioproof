@@ -34,7 +34,7 @@ audioproof modcheck --command "MODULATOR {input} {output} --rate {rate}" --rates
 | Status | Meaning |
 |---|---|
 | 0 | Every judged rate meets every limit |
-| 1 | A limit is missed, a signal could not be measured (also when the command cannot be started), or no rate of DSD512 or above was measured. Also an unknown rate, a call without `--command`, `--reference` or `--compare`, and a refused file in the `--stimuli` folder |
+| 1 | A limit is missed, a signal could not be measured (also when the command cannot be started), or no rate of DSD512 or above was measured. Also an unknown rate, a call without `--command`, `--reference` or `--compare`, `--at-loop` with a DSD64 source, and a refused file in the `--stimuli` folder |
 | 2 | Any other bad option. With `--compare`, see [the same bits on two machines](#the-same-bits-on-two-machines) |
 
 | Option | Meaning |
