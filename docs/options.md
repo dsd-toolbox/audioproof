@@ -80,7 +80,7 @@ For a converter that writes DSD (class B and C) the column `loop input` has the 
 
 ## The format of the test files
 
-A class B converter gets 32-bit integer WAV files. Their rounding is a floor of its own: 191.8 dB SINAD at 0 dB SACD, 194.9 dB at the peak level. A figure close to that is one of the file. `--input-format float64` (`quick`, `measure`, [`modcheck`](high-rates.md#the-command)) writes 64-bit float files instead, which read more than 250 dB by themselves ([test](../crates/audioproof/tests/floors.rs)):
+A class B converter gets 32-bit integer WAV files. Their rounding is a floor of its own: 191.8 dB SINAD at 0 dB SACD, 194.9 dB at the peak level. A figure close to that is one of the file. `--input-format float64` (`quick`, `measure`, [`modcheck`](high-rates.md#the-command)) writes 64-bit float files instead, which read more than 250 dB by themselves at 1 kHz and 236 dB at 15 kHz, where the calculated sine is the limit ([test](../crates/audioproof/tests/floors.rs)):
 
 <!-- docs-run: skip="needs a converter" -->
 ```sh

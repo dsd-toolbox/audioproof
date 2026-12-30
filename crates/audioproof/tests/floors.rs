@@ -119,23 +119,25 @@ fn the_floor_is_the_same_within_half_a_db() {
 }
 
 /// Known answer of the test files themselves, written and read back: a stage that changes nothing. A 32-bit file has the noise of its
-/// rounding, a step^2 / 12 up to half the rate. A 64-bit float file has none to speak of.
+/// rounding, a step^2 / 12 up to half the rate. A 64-bit float file gives back every bit, so what is left is the calculated sine: the
+/// rounding of its phase, which grows with the frequency.
 #[test]
 fn a_float_file_does_not_bound_the_figures() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("tone.wav");
     let (rate, n) = (88_200, 1 << 16);
     let fs = f64::from(rate);
-    for (hz, level) in [
-        (1000.0, ref_dbfs()),
-        (1000.0, peak_dbfs()),
-        (15_000.0, -12.0412),
+    for (hz, level, least) in [
+        (1000.0, ref_dbfs(), 250.0),
+        (1000.0, peak_dbfs(), 250.0),
+        (15_000.0, -12.0412, 230.0),
     ] {
         let f0 = coherent_freq(hz, fs, n);
         let x = sine(f0, level, fs, n, 0.0);
         let read = |format: Subtype| -> f64 {
             write_wav(&path, std::slice::from_ref(&x), rate, format).unwrap();
             let (y, _) = PcmStream::open(&path).unwrap().read_all().unwrap();
+            assert!(format != Subtype::Float64 || y[0] == x);
             let m = analyse::tone_metrics(&y[0], fs, f0, n, (20.0, 20_000.0), 9, None);
             m["sinad_db"].as_f64().unwrap()
         };
@@ -144,7 +146,7 @@ fn a_float_file_does_not_bound_the_figures() {
         let noise = 2f64.powi(-62) / 12.0 * (20_000.0 - 20.0) / (fs / 2.0);
         let want = level - 10.0 * (2.0 * noise).log10();
         assert!((whole - want).abs() < 0.3, "{whole} {want}");
-        assert!(float >= 250.0, "{float}");
+        assert!(float >= least, "{float}");
     }
 }
 
