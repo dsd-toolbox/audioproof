@@ -155,16 +155,18 @@ fn a_float_file_does_not_bound_the_figures() {
 fn modcheck_and_measure_give_float_files() {
     let dir = tempfile::tempdir().unwrap();
     let path = |name: &str| dir.path().join(name).to_str().unwrap().to_string();
-    let json = |file: String| -> Value {
-        serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap()
-    };
+    let json =
+        |file: String| -> Value { serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap() };
     let start = |args: &[&str]| {
         let o = std::process::Command::new(env!("CARGO_BIN_EXE_audioproof"))
             .args(args)
             .args(["--input-format", "float64"])
             .output()
             .unwrap();
-        println!("{}", String::from_utf8_lossy(&[o.stdout, o.stderr].concat()));
+        println!(
+            "{}",
+            String::from_utf8_lossy(&[o.stdout, o.stderr].concat())
+        );
         o.status.code()
     };
     let (stimuli, out) = (path("stimuli"), path("out"));

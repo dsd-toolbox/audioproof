@@ -256,7 +256,10 @@ fn an_input_format_without_pcm_files_is_refused() {
         (with(&command, &["--source", "dsd64"]), "for the PCM files"),
         (vec!["quick", "x", "--class", "A"], class_b),
         (vec!["measure", "--device", "x", "--class", "C"], class_b),
-        (vec!["measure", "--device", "x", "--source", "dsd64"], class_b),
+        (
+            vec!["measure", "--device", "x", "--source", "dsd64"],
+            class_b,
+        ),
     ] {
         let (code, err) = run(&with(&args, &float));
         assert_eq!(code, Some(1), "{args:?}: {err}");
