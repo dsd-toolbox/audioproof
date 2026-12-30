@@ -3,6 +3,7 @@
 #![cfg(unix)]
 
 use audioproof::control::NoControl;
+use audioproof::decode::StopBand;
 use audioproof::decoders::{null_file, write_signals, Decoder};
 use audioproof::device::{CliDevice, DeviceClass, ReferenceDevice};
 use audioproof::measure::measure_device;
@@ -135,24 +136,44 @@ fn a_dsd_converter_is_measured_like_a_modulator() {
     near("gain", &copy["gain_error_db"], &own["gain_error_db"], 0.001);
 }
 
-/// modcheck with a DSD64 source, on the copy: what the device reads is what the source reads.
+/// modcheck with a DSD source, on the copy: what the device reads is what the source reads, and the source is as quiet as the
+/// reference modulator is at its rate.
 #[test]
 fn modcheck_takes_a_dsd64_source() {
+    modcheck_takes_a_source("dsd64", 2_822_400, -144.0);
+}
+
+#[test]
+fn modcheck_takes_a_dsd128_source() {
+    modcheck_takes_a_source("dsd128", 5_644_800, -173.0);
+}
+
+#[test]
+fn modcheck_takes_a_dsd256_source() {
+    modcheck_takes_a_source("dsd256", 11_289_600, -175.0);
+}
+
+fn modcheck_takes_a_source(name: &str, rate: u32, thdn_db: f64) {
     let r = modcheck::run(
         &ModcheckOptions {
             command: Some("cp {input} {output}".into()),
-            source_dsd64: true,
-            rates: vec![2_822_400],
+            source_dsd: Some(rate),
+            rates: vec![rate],
             form: "gate".into(),
             in_rate: 88200,
             out_dir: None,
             gain_db: 0.0,
+            at_loop: false,
+            input_format: None,
             stimuli: None,
+            floor: true,
+            noise_modulation: false,
+            stop_band: StopBand::Db160,
         },
         &NoControl,
     )
     .unwrap();
-    assert_eq!(r["source"], "dsd64");
+    assert_eq!(r["source"], name);
     let rate = &r["rates"][0];
     assert!(
         rate["errors"].as_array().unwrap().is_empty(),
@@ -167,8 +188,16 @@ fn modcheck_takes_a_dsd64_source() {
         assert_eq!(Some(v), dev.get(k), "{k}");
     }
     assert!(src.len() > 10);
+    let own = src["thdn_0_db"].as_f64().unwrap();
+    println!("{name}: {own:.1} dB THD+N at 0 dB SACD");
+    assert!(own < thdn_db, "{own}");
     // the response is judged over the source's own, and the file is clean again after the burst
     assert_eq!(dev["ripple_db"].as_f64().unwrap(), 0.0);
     assert_eq!(dev["overload_recovered"], true);
     assert!(rate["tables"]["burst_saturated"] == true);
+    // the source is the floor of a copy
+    let rows = rate["verdict"].as_array().unwrap();
+    let row = rows.iter().find(|r| r["key"] == "thdn_0_db").unwrap();
+    assert_eq!(row["test_signal_db"], row["value"]);
+    assert_eq!(row["at_floor"], true);
 }

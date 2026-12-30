@@ -3,12 +3,13 @@
 //! not grow with the DSD rate or record length.
 
 use crate::control::Control;
-use crate::decode::decode_stream;
+use crate::decode::{decode_stream_with, StopBand};
 use crate::dsd::{DsdFile, Kind};
 use crate::encodefile::encode_to_file;
 use crate::error::{Error, Result};
+use crate::floor::Reference;
 use crate::memory::{self, Gate, Place};
-use crate::modulator::EncodeInfo;
+use crate::modulator::{EncodeInfo, Modulator};
 use crate::outformat::{self, AudioFormat};
 use crate::pcm::PcmStream;
 use crate::wav::{write_wav, Subtype};
@@ -131,6 +132,8 @@ pub struct DsdOut {
     /// Every decoding of the stream is multiplied by this: it undoes a level the converter takes away (`gain_db` of the device),
     /// at one place for all measurements.
     gain: f64,
+    /// That of the reference decoder, for every decoding of the stream.
+    stop_band: StopBand,
 }
 
 impl Drop for DsdOut {
@@ -162,6 +165,7 @@ impl DsdOut {
             log: vec![],
             borrowed: false,
             gain: 1.0,
+            stop_band: StopBand::Db160,
         }
     }
     /// A temporary mono file that stands for both channels of a stereo output.
@@ -180,6 +184,7 @@ impl DsdOut {
             log: vec![],
             borrowed: false,
             gain: 1.0,
+            stop_band: StopBand::Db160,
         }
     }
     /// The first channel of this stream and the one of `other` as a stereo stream; `side` is the place of the first, 0 or 1. The
@@ -195,6 +200,7 @@ impl DsdOut {
             log: vec![],
             borrowed: true,
             gain: self.gain,
+            stop_band: self.stop_band,
         })
     }
     /// The first channel of this stream, `channels` times side by side. The file stays when the value goes.
@@ -207,6 +213,7 @@ impl DsdOut {
             log: vec![],
             borrowed: true,
             gain: self.gain,
+            stop_band: self.stop_band,
         })
     }
     /// One channel of a stereo stream.
@@ -223,6 +230,11 @@ impl DsdOut {
     /// The same stream, decoded `db` louder.
     pub fn with_gain_db(mut self, db: f64) -> Self {
         self.gain = 10f64.powf(db / 20.0);
+        self
+    }
+    /// The same stream, decoded with this stop band.
+    pub fn with_stop_band(mut self, stop_band: StopBand) -> Self {
+        self.stop_band = stop_band;
         self
     }
     /// Decode this stream `db` louder than before.
@@ -290,7 +302,7 @@ impl DsdOut {
                 vec![0i8; e - s]
             })
         });
-        for mut p in decode_stream(pieces, n, self.rate, out_rate, passband)? {
+        for mut p in decode_stream_with(pieces, n, self.rate, out_rate, passband, self.stop_band)? {
             if self.gain != 1.0 {
                 p.iter_mut().for_each(|v| *v *= self.gain);
             }
@@ -403,6 +415,22 @@ pub trait Device: Sync {
     /// The device gets a second channel beside the one a test plays ([`crate::stereo::measure`]).
     fn fed_in_stereo(&self) -> bool {
         false
+    }
+    /// Class B and C: the stop band of the reference decoder that reads what the device writes. The device puts it into its
+    /// [`DsdOut`] itself ([`DsdOut::with_stop_band`]).
+    fn stop_band(&self) -> StopBand {
+        StopBand::Db160
+    }
+    /// Class A: the reference modulator that writes the DSD the device reads.
+    fn modulator(&self) -> Modulator {
+        Modulator::Usual
+    }
+    /// The reference chain the device is measured with, whose floors stand beside its figures.
+    fn reference(&self) -> Reference {
+        Reference {
+            modulator: self.modulator(),
+            stop_band: self.stop_band(),
+        }
     }
     /// May the device be given signals above the peak level (71.43 % modulation)? The stress test does not run where not.
     fn takes_full_scale(&self) -> bool {

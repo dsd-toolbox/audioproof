@@ -4,7 +4,7 @@
 
 For each figure of the report: the signal with a known answer that it is tested with, and how far the reading may be from that answer. Every change to audioproof runs these tests.
 
-The test signals and the answers of the first table are calculated in [the test file](../crates/audioproof/tests/known_answers.rs), with plain arithmetic. It takes no signal, level or random number from audioproof, only the analyser that is tested. The signals and the tests are by the authors of audioproof: this is not a check by somebody else.
+The test signals and the answers of the first table are calculated in [the test file](../crates/audioproof/tests/known_answers.rs), with plain arithmetic. It takes no signal, level or random number from audioproof, only the analyser that is tested. The noise against the level is the exception: its test is beside [its code](../crates/audioproof/src/noise_table.rs) and uses the signals of the program. The signals and the tests are by the authors of audioproof: this is not a check by somebody else.
 
 ## Class A, B and C
 
@@ -19,6 +19,7 @@ The test signals and the answers of the first table are calculated in [the test 
 | Wide-band THD and its bound | an 11 kHz tone with harmonics at 22 and 33 kHz | exact |
 | Dynamic range | a tone at -60 dB SACD, and one 3 dB lower, beside lines of known power | exact; A-weighted 0.01 dB |
 | Noise in bands, A-weighted noise | white noise of known power | 0.05 dB |
+| Noise against the level of a tone (`modcheck --noise-modulation`) | white noise from -130 to -120 dBFS, another level beside each tone, through the built-in modulator at DSD128 | 0.1 dB at each level; the change 0.15 dB |
 | Noise density at 1 and 20 kHz | the same | 0.4 and 0.2 dB, the chance part |
 | Ultrasonic band levels | lines at 30 and 57 kHz | exact |
 | Ultrasonic peak | the line at 57 kHz | the right third octave, 0.01 dB |
@@ -52,6 +53,53 @@ Other test files have the known answers for these:
 | Rate converters, two channels: swapped, mixed and copied channels, one a sample late (within 0.01 microseconds), 1 % of one channel in the other (-40 dB, within 0.05 dB at every tone) | the same |
 | Rate converters at full scale: an output that goes above it, clips, wraps round or keeps headroom; a true peak of +2.98 dBFS (within 0.02 dB); THD+N of a clipped sine, which is a formula (within 0.02 dB) | the same |
 | PCM stages (class E) | [`pcm_stage.rs`](../crates/audioproof/tests/pcm_stage.rs) |
+
+## From -170 to -200 dB
+
+A tone at 0 dB SACD with one small fault: a third harmonic, white noise in the audio band, or a line at 21 kHz, each at -170, -180, -190 and -200 dB. The tests are in [`known_deep.rs`](../crates/audioproof/tests/known_deep.rs).
+
+First as samples of many bits, without a modulator, so that only the decoder and the analyser are tested: all of them are read, at DSD64, DSD128 and DSD256, lines within 0.01 dB and noise within 0.1 dB. Without a fault the reading is below -300 dB.
+
+Then through the reference modulator, so that the decoder gets one bit. The lowest level that is read within 0.5 dB:
+
+| | DSD64 | DSD128 | DSD256 | DSD512 | DSD1024 |
+|---|---:|---:|---:|---:|---:|
+| Third harmonic, stop band 160 dB | -140 | -170 | -180 | -180 | -170 |
+| Third harmonic, 220 dB | -140 | -170 | **-200** | -180 | -170 |
+| Line at 21 kHz, 160 dB | -140 | -160 | -190 | -190 | -190 |
+| Line at 21 kHz, 220 dB | -140 | -160 | **-200** | **-200** | **-200** |
+| THD+N of noise, 160 dB | -130 | -160 | -160 | -170 | -170 |
+| THD+N of noise, 220 dB | -130 | -160 | **-180** | **-180** | **-180** |
+
+With [the modulator that looks ahead](options.md#the-modulator-that-feeds-a-decoder), at DSD64: the third harmonic down to -170 dB, the line at 21 kHz to -150 dB and the THD+N of noise to -160 dB, with either stop band. Its own THD+N is -171.4 dB with 160 dB and -171.7 dB with 220 dB.
+
+Tested in steps of 10 dB from -130 to -210 dB, on one x86-64 machine. Each entry is the worst of four runs of the modulator, whose inputs differ in the last digits. Every change to audioproof runs the 220 dB depths of DSD128, DSD256 and DSD512 again, and those of the modulator that looks ahead.
+
+So the calculation is good to -200 dB, and a one-bit stream is read that far down only for single lines. Up to DSD128 the reference modulator is the limit. From DSD256 on it is **the decoder**: its usual stop band is 160 dB, and the strong noise that every one-bit stream has above the audio band comes through at that level. [`--stop-band 220`](options.md#the-stop-band-of-the-decoder) takes that limit away. THD+N at 0 dB SACD of the reference modulator, the same bits, median of the four runs:
+
+| Stop band | DSD64 | DSD128 | DSD256 | DSD512 | DSD1024 |
+|---|---:|---:|---:|---:|---:|
+| 160 dB, the usual one | -146.8 | -175.8 | -177.9 | -186.5 | -181.6 |
+| 220 dB | -146.8 | -177.7 | -194.6 | -197.3 | -196.4 |
+
+What is left with 220 dB is the reference modulator. At DSD512 and DSD1024 its own third harmonic is what a harmonic below -180 or -170 dB is lost in. A better modulator at DSD256 or above does not show it with 160 dB: its figure is near the first row and is [marked](options.md#the-floor-beside-every-figure).
+
+### The floor of the decoder alone
+
+What the decoder itself adds to a one-bit stream, without the noise and the distortion of the modulator. A block of 0.19 s of the reference modulator's bits, a 1 kHz tone at 0 dB SACD, is repeated without end. Such a stream has single lines only, and a Fourier transform of the bits gives each of them exactly. The table has the sum of all differences between them and what the decoder writes, from 20 Hz to 20 kHz without 55 Hz on each side of the tone, in dB re the tone:
+
+| Stop band | DSD64 | DSD128 | DSD256 | DSD512 | DSD1024 |
+|---|---:|---:|---:|---:|---:|
+| 160 dB, the usual one | -185.5 | -180.4 | -178.1 | -186.9 | -182.0 |
+| 220 dB | -247.9 | -238.5 | -235.8 | -242.4 | -244.6 |
+
+Median of four runs of the modulator, which differ by at most 0.2 dB. The tests are in [`decoder_alone.rs`](../crates/audioproof/tests/decoder_alone.rs) and allow 0.5 dB in the first row; in the second they ask for less than -230 dB.
+
+- The two tables fit: the reading with 220 dB and the floor of the decoder with 160 dB, added as powers, give the reading with 160 dB within 0.3 dB at every rate.
+- At DSD64 the decoder is 39 dB below the reference modulator and changes nothing. At DSD128 it is 3 dB below it and costs 2 dB. From DSD256 on it is above it.
+- With 220 dB the decoder is at least 39 dB below the reference modulator at every rate, so what is read there is the modulator.
+- The noise above the audio band makes this floor, so it belongs to the modulator's bits too: a modulator with more noise there reads a higher one.
+- One DSD1024 stream, brought down to DSD64, DSD128 and DSD256 with many bits, has little of that noise. The usual decoder then adds -216.9, -213.4 and -192.4 dB: its calculation is not what limits it.
 
 ## Whole sweeps, images and stability
 

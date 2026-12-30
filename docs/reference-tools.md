@@ -2,8 +2,7 @@
 
 # Reference tools
 
-This page moved. The tools that audioproof can run beside a device are named, with their authors, in [Sources and credit](accuracy.md#sources-and-credit).
-The current comparison with SoX and ffmpeg is in [Comparison with SoX and ffmpeg](tool-comparison.md).
+This page moved. The tools that audioproof can run beside a device are named, with their authors, in [Sources and credit](accuracy.md#sources-and-credit); the current comparison with SoX and ffmpeg is in [Comparison with SoX and ffmpeg](tool-comparison.md).
 The FLAC reference files are in [audio-verify](audio-verify/README.md#how-the-check-was-checked).
 
 The page as it was at release 0.2.1:

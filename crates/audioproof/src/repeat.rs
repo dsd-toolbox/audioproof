@@ -9,9 +9,9 @@
 use crate::control::Control;
 use crate::device::{Device, DeviceClass};
 use crate::error::{Error, Result};
-use crate::floor::{chain_range, limit_for, reference_floor_at, MARGIN_DB};
+use crate::floor::{chain_range_with, limit_for, reference_floor_with, MARGIN_DB};
 use crate::gate;
-use crate::levels::{db_of, db_value, noise_of};
+use crate::levels::{db_of, db_value, noise_of, sacd_text};
 use crate::measure::{measure_once, profile_tests, DesignFloors, STEPS};
 use crate::memory::keep_fewest;
 use crate::signals as sg;
@@ -76,7 +76,7 @@ impl Realisation {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Better {
+pub(crate) enum Better {
     Higher,
     Lower,
     /// An error with a sign: noise does not limit it, so it has no floor.
@@ -84,7 +84,7 @@ enum Better {
 }
 
 #[derive(Clone, Copy, Debug)]
-enum Floor {
+pub(crate) enum Floor {
     /// A figure of the reference chain (class A and C) or the reference decoder (class B).
     Chain(&'static str),
     /// SINAD at the peak level: the design the modulator used there.
@@ -98,9 +98,20 @@ enum Floor {
 /// One row of the tables.
 pub struct Figure {
     label: &'static str,
-    path: &'static [&'static str],
-    better: Better,
-    floor: Floor,
+    pub(crate) path: &'static [&'static str],
+    pub(crate) better: Better,
+    pub(crate) floor: Floor,
+}
+
+impl Figure {
+    /// The less good end of a range `[lowest, highest]`.
+    pub(crate) fn worse_end(&self) -> usize {
+        if self.better == Better::Higher {
+            0
+        } else {
+            1
+        }
+    }
 }
 
 const fn fig(
@@ -218,7 +229,7 @@ pub(crate) fn figures(
     })
 }
 
-fn get(m: &Value, path: &[&str]) -> Option<f64> {
+pub(crate) fn get(m: &Value, path: &[&str]) -> Option<f64> {
     db_of(path.iter().try_fold(m, |v, k| v.get(k))?).filter(|v| *v < f64::INFINITY)
 }
 
@@ -238,7 +249,7 @@ pub fn interval(values: &[f64]) -> Option<(f64, f64)> {
 }
 
 /// True when any part of the values is within [`MARGIN_DB`] of the floor or beyond it.
-fn at_floor(better: Better, floor: f64, lo: f64, hi: f64) -> bool {
+pub(crate) fn at_floor(better: Better, floor: f64, lo: f64, hi: f64) -> bool {
     match better {
         Better::Higher => hi >= floor - MARGIN_DB,
         Better::Lower => lo <= floor + MARGIN_DB,
@@ -256,7 +267,7 @@ fn floor_of(
     ctl: &dyn Control,
 ) -> Result<Option<f64>> {
     let dsd_in = dev.klass().is_dsd_in();
-    let worse_end = if fig.better == Better::Higher { 0 } else { 1 };
+    let worse_end = fig.worse_end();
     let path = match fig.floor {
         Floor::None | Floor::Unknown => return Ok(None),
         Floor::Peak if dsd_in => {
@@ -267,7 +278,8 @@ fn floor_of(
         Floor::Peak => vec!["peak", "sinad_db"],
         Floor::Chain(key) => {
             if dsd_in {
-                if let Some(v) = chain_range(dev.dsd_rate())[key][worse_end].as_f64() {
+                let range = chain_range_with(dev.dsd_rate(), dev.reference());
+                if let Some(v) = range[key][worse_end].as_f64() {
                     return Ok(Some(v));
                 }
             }
@@ -277,7 +289,7 @@ fn floor_of(
     if reference.is_none() {
         *reference = Some(match metrics.get("reference_floor") {
             Some(v) if v.is_object() => v.clone(),
-            _ => reference_floor_at(dev.dsd_rate(), 88_200, ctl)?,
+            _ => reference_floor_with(dev.dsd_rate(), 88_200, dev.reference(), ctl)?,
         });
     }
     let klass = match dev.klass() {
@@ -467,28 +479,85 @@ fn print_cell(v: &Value) -> String {
     }
 }
 
-/// The table of one result (its `metrics`), or None when it was not measured over several realisations.
+/// The table of one result (its `metrics`): the figures, as intervals when it was measured over several realisations, with the
+/// floors beside them when they are there ([`crate::floors::add`]). None when it has neither.
 pub fn table(metrics: &Value) -> Option<String> {
-    let rep = metrics.get("repeatability")?;
-    let mut lines = vec![format!("{:<38}  {:>18}  note", "Figure (dB)", "value")];
-    for fig in FIGURES {
-        let f = &rep["figures"][fig.path.join(".")];
-        if f.is_null() {
-            continue;
+    let (rep, floors) = (metrics.get("repeatability"), metrics.get("floors"));
+    if rep.is_none() && floors.is_none() {
+        return None;
+    }
+    let number = |v: &Value| db_of(v).map_or("-".into(), |x| format!("{x:.2}"));
+    // only a converter with a modulator has a loop
+    let level = |fig: &Figure| {
+        floors.map_or(Value::Null, |f| {
+            f["figures"][fig.path.join(".")]["loop_input_db_sacd"].clone()
+        })
+    };
+    let levels = FIGURES.iter().any(|f| !level(f).is_null());
+    let line = |label: &str, value: &str, input: &str, floor: [&str; 2], note: &str| {
+        let mut beside = String::new();
+        if levels {
+            beside += &format!("  {input:>10}");
         }
-        let note = match f["at_floor"].as_bool() {
+        if floors.is_some() {
+            beside += &format!("  {:>15}  {:>9}", floor[0], floor[1]);
+        }
+        let row = format!("{label:<38}  {value:>18}{beside}  {note}");
+        row.trim_end().to_string()
+    };
+    let mut lines = vec![line(
+        "Figure (dB)",
+        "value",
+        "loop input",
+        ["reference chain", "test file"],
+        "note",
+    )];
+    for fig in FIGURES {
+        let of = |all: Option<&Value>| -> Value {
+            all.map_or(Value::Null, |a| a["figures"][fig.path.join(".")].clone())
+        };
+        let (interval, floor) = (of(rep), of(floors));
+        let value = match (interval.is_null(), floor.is_null()) {
+            (false, _) => print_cell(&interval),
+            (true, false) => number(&floor["value_db"]),
+            (true, true) => continue,
+        };
+        let at = if floor.is_null() { &interval } else { &floor };
+        let note = match at["at_floor"].as_bool() {
             Some(true) => "at the floor",
             Some(false) => "",
             None => "floor not known",
         };
-        let row = format!("{:<38}  {:>18}  {note}", fig.label, print_cell(f));
-        lines.push(row.trim_end().to_string());
+        let (reference, signal) = (
+            number(&floor["reference_db"]),
+            number(&floor["test_signal_db"]),
+        );
+        let input = level(fig).as_f64().map_or("-".into(), sacd_text);
+        lines.push(line(fig.label, &value, &input, [&reference, &signal], note));
     }
     lines.push(String::new());
-    lines.push(format!(
-        "Median of {} realisations +- the distance to the farthest one.",
-        rep["runs"]
-    ));
+    if let Some(r) = rep {
+        lines.push(format!(
+            "Median of {} realisations +- the distance to the farthest one.",
+            r["runs"]
+        ));
+    }
+    if levels {
+        lines.push("Loop input: the level in dB SACD at which the test signal reaches the modulator's loop.".into());
+    }
+    if let Some(db) = floors.and_then(|f| f["decoder_stop_band_db"].as_u64()) {
+        lines.push(crate::decode::decoder_line(db));
+    }
+    if let Some(name) = floors.and_then(|f| f["reference_modulator"].as_str()) {
+        lines.push(format!(
+            "Test signals: DSD from the reference modulator ({name})."
+        ));
+    }
+    if floors.is_some() {
+        lines.push(format!(
+            "At the floor: within {MARGIN_DB} dB of the reference chain or of the test file, or beyond. The converter may be better than the figure says."
+        ));
+    }
     Some(lines.join("\n"))
 }
 

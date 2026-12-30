@@ -3,7 +3,7 @@
 use crate::control::Control;
 use crate::dsd::{DsdWriter, Kind};
 use crate::error::{Error, Result};
-use crate::modulator::{encode_stream, BitSink, ChunkSource, EncodeInfo};
+use crate::modulator::{encode_stream_by, BitSink, ChunkSource, EncodeInfo, Modulator};
 use std::path::{Path, PathBuf};
 
 struct FileSink<'a> {
@@ -65,6 +65,26 @@ pub fn encode_to_file_with(
     path: &Path,
     ctl: &dyn Control,
 ) -> Result<EncodeInfo> {
+    let modulator = Modulator::Usual;
+    encode_to_file_by(
+        modulator, source, n, fs, dsd_rate, design, headroom, kind, path, ctl,
+    )
+}
+
+/// [`encode_to_file_with`] with this loop of the reference modulator.
+#[allow(clippy::too_many_arguments)]
+pub fn encode_to_file_by(
+    modulator: Modulator,
+    source: ChunkSource,
+    n: usize,
+    fs: u32,
+    dsd_rate: u32,
+    design: Option<(usize, f64)>,
+    headroom: f64,
+    kind: Kind,
+    path: &Path,
+    ctl: &dyn Control,
+) -> Result<EncodeInfo> {
     let total = n * (dsd_rate / fs) as usize;
     let mut sink = FileSink {
         path: path.to_path_buf(),
@@ -76,7 +96,9 @@ pub fn encode_to_file_with(
         done: 0,
         reported: 0.0,
     };
-    let info = encode_stream(source, n, fs, dsd_rate, design, headroom, &mut sink, ctl)?;
+    let info = encode_stream_by(
+        modulator, source, n, fs, dsd_rate, design, headroom, &mut sink, ctl,
+    )?;
     sink.w.take().unwrap().finish()?;
     Ok(info)
 }

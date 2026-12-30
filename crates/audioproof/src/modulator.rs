@@ -12,6 +12,7 @@
 
 use crate::control::{Control, NoControl};
 use crate::error::{Error, Result};
+use crate::look_ahead::{self, LookAhead};
 use dsd_signal::conv::oaconvolve;
 use dsd_signal::fft::{leggauss_nodes, poly_real};
 use dsd_signal::fir::firwin_lowpass;
@@ -25,6 +26,8 @@ use std::sync::OnceLock;
 pub const DSD_BASE: u32 = 44100 * 64;
 /// Overload limit on the quantiser input.
 pub const OVERLOAD_LIMIT: f64 = 2.0;
+/// The same for the loop that looks ahead: it comes back from more than the usual one does.
+const LOOK_AHEAD_LIMIT: f64 = 2.5;
 /// Input samples per piece of an interpolation stage.
 pub const PIECE: usize = 1 << 20;
 
@@ -46,23 +49,26 @@ fn legendre_zeros(order: usize, fs: f64, band: f64) -> Vec<Complex64> {
 /// `(b, a)` of one design.
 type Ntf = (Vec<f64>, Vec<f64>);
 
-/// The stored designs, the same file as the Python version's: exact numbers as
+/// The stored designs, the same file as the Python version's and one for the loop that looks ahead: exact numbers as
 /// C hexadecimal floats, keyed by (order, bits of the gain, rate).
 fn stored_ntfs() -> &'static HashMap<(usize, u64, u64), Ntf> {
     static SET: OnceLock<HashMap<(usize, u64, u64), Ntf>> = OnceLock::new();
     SET.get_or_init(|| {
-        let v: serde_json::Value =
-            serde_json::from_str(include_str!("../data/ntf.json")).expect("ntf.json");
+        let read = |text: &str| -> Vec<serde_json::Value> {
+            let v: serde_json::Value = serde_json::from_str(text).expect("a file of designs");
+            v["designs"].as_array().expect("designs").clone()
+        };
+        let usual = read(include_str!("../data/ntf.json"));
+        let look_ahead = read(include_str!("../data/ntf_look_ahead.json"));
         let poly = |e: &serde_json::Value, k: &str| -> Vec<f64> {
             let c = e[k].as_array().expect("coefficients");
             c.iter()
                 .map(|h| hex_f64(h.as_str().expect("hex")))
                 .collect()
         };
-        v["designs"]
-            .as_array()
-            .expect("designs")
+        usual
             .iter()
+            .chain(&look_ahead)
             .map(|e| {
                 let key = (
                     e["order"].as_u64().unwrap() as usize,
@@ -331,6 +337,116 @@ pub fn interpolate(x: &[f64], ratio: usize) -> Result<Vec<f64>> {
     Ok(interpolate_pieces(x, ratio, 160.0)?.flatten().collect())
 }
 
+/// Which loop of the reference modulator writes the bits.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Modulator {
+    /// [`dsm_run`], with which every published figure was read.
+    #[default]
+    Usual,
+    /// A loop that follows 16 bit streams at a time and keeps the one with the least error, for DSD64 only. It leaves about 25 dB
+    /// less noise and distortion in the audio band and takes many times as long.
+    LookAhead,
+}
+
+impl Modulator {
+    pub fn parse(s: &str) -> Result<Self> {
+        match s {
+            "usual" => Ok(Modulator::Usual),
+            "look-ahead" => Ok(Modulator::LookAhead),
+            _ => Err(Error::Invalid(format!(
+                "the reference modulator is usual or look-ahead, not {s:?}"
+            ))),
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Modulator::Usual => "usual",
+            Modulator::LookAhead => "look-ahead",
+        }
+    }
+    /// The designs of the stability guard at this DSD rate, best first.
+    fn designs(self, dsd_rate: u32) -> Result<Vec<(usize, f64)>> {
+        const O: usize = look_ahead::ORDER;
+        match self {
+            Modulator::Usual => Ok(ladder((dsd_rate / DSD_BASE).max(1))),
+            Modulator::LookAhead if dsd_rate == DSD_BASE => {
+                Ok(vec![(O, 1.7), (O, 1.6), (O, 1.5), (O, 1.4)])
+            }
+            Modulator::LookAhead => Err(Error::Invalid(format!(
+                "the reference modulator that looks ahead is for DSD64 ({DSD_BASE} Hz), not for {dsd_rate} Hz"
+            ))),
+        }
+    }
+    /// A design in words.
+    pub(crate) fn text(self, order: usize, hinf: f64) -> String {
+        let design = format!("order {order}, max gain {hinf}");
+        match self {
+            Modulator::Usual => design,
+            Modulator::LookAhead => {
+                format!("{design}, looking ahead with {} streams", look_ahead::WIDTH)
+            }
+        }
+    }
+}
+
+/// The loop at work: bits for the input at the DSD rate, a piece at a time.
+enum Loop<'a> {
+    Usual {
+        b: &'a [f64],
+        a: &'a [f64],
+        state: DsmState,
+        over: u64,
+        max_w: f64,
+    },
+    LookAhead(Box<LookAhead>),
+}
+
+impl<'a> Loop<'a> {
+    fn new(modulator: Modulator, b: &'a [f64], a: &'a [f64]) -> Self {
+        match modulator {
+            Modulator::Usual => Loop::Usual {
+                b,
+                a,
+                state: DsmState::new(a.len() - 1),
+                over: 0,
+                max_w: 0.0,
+            },
+            Modulator::LookAhead => {
+                Loop::LookAhead(Box::new(LookAhead::new(b, a, LOOK_AHEAD_LIMIT)))
+            }
+        }
+    }
+    /// The loop that looks ahead gives its bits some thousand samples later.
+    fn push(&mut self, u: &[f64], out: &mut Vec<i8>) {
+        match self {
+            Loop::Usual {
+                b,
+                a,
+                state,
+                over,
+                max_w,
+            } => {
+                let first = out.len();
+                out.resize(first + u.len(), 0);
+                *over += dsm_run(u, &mut out[first..], b, a, state, OVERLOAD_LIMIT, max_w);
+            }
+            Loop::LookAhead(l) => l.push(u, out),
+        }
+    }
+    fn finish(&mut self, out: &mut Vec<i8>) {
+        if let Loop::LookAhead(l) = self {
+            l.finish(out);
+        }
+    }
+    /// Samples with an overload so far, and the largest input of the quantiser.
+    fn overload(&self) -> (u64, f64) {
+        match self {
+            Loop::Usual { over, max_w, .. } => (*over, *max_w),
+            Loop::LookAhead(l) => (l.over, l.max_w),
+        }
+    }
+}
+
 /// The NTF ladders of the stability guard, best first, per rate multiple.
 pub fn ladder(mult: u32) -> Vec<(usize, f64)> {
     match mult {
@@ -412,27 +528,55 @@ pub fn encode_stream(
     sink: &mut dyn BitSink,
     ctl: &dyn Control,
 ) -> Result<EncodeInfo> {
+    let modulator = Modulator::Usual;
+    encode_stream_by(
+        modulator, source, n, fs, dsd_rate, design, headroom, sink, ctl,
+    )
+}
+
+/// [`encode_stream`] with this loop.
+#[allow(clippy::too_many_arguments)]
+pub fn encode_stream_by(
+    modulator: Modulator,
+    source: ChunkSource,
+    n: usize,
+    fs: u32,
+    dsd_rate: u32,
+    design: Option<(usize, f64)>,
+    headroom: f64,
+    sink: &mut dyn BitSink,
+    ctl: &dyn Control,
+) -> Result<EncodeInfo> {
     let ratio = (dsd_rate / fs) as usize;
     if ratio as u32 * fs != dsd_rate {
         return Err(Error::Invalid(
             "dsd_rate must be an integer multiple of fs".into(),
         ));
     }
-    let mult = (dsd_rate / DSD_BASE).max(1);
+    let own = modulator.designs(dsd_rate)?;
     let lad = match design {
+        Some(d) if modulator == Modulator::LookAhead && d.0 != look_ahead::ORDER => {
+            return Err(Error::Invalid(format!(
+                "the reference modulator that looks ahead has order {}, not {}",
+                look_ahead::ORDER,
+                d.0
+            )))
+        }
         Some(d) => vec![d],
-        None => ladder(mult),
+        None => own,
     };
     for (i, &(o, h)) in lad.iter().enumerate() {
         let last = i == lad.len() - 1;
         let (b, a) = design_ntf(o, h, dsd_rate as f64, 20000.0);
         sink.reset()?;
-        let (over, wmax, peak) = run_design(source(), n, ratio, &b, &a, headroom, last, sink, ctl)?;
+        let at_work = Loop::new(modulator, &b, &a);
+        let (over, wmax, peak) =
+            run_design(source(), n, ratio, at_work, headroom, last, sink, ctl)?;
         if over == 0 || last {
             return Ok(EncodeInfo {
                 order: o,
                 hinf: h,
-                ntf: format!("order {o}, max gain {h}"),
+                ntf: modulator.text(o, h),
                 overload_samples: over,
                 fallbacks: i,
                 max_w: (wmax * 1000.0).round() / 1000.0,
@@ -449,41 +593,47 @@ fn run_design<'a>(
     chunks: Box<dyn Iterator<Item = Vec<f64>> + 'a>,
     n: usize,
     ratio: usize,
-    b: &[f64],
-    a: &[f64],
+    mut at_work: Loop,
     headroom: f64,
     run_on: bool,
     sink: &mut dyn BitSink,
     ctl: &'a dyn Control,
 ) -> Result<(u64, f64, f64)> {
-    let mut st = DsmState::new(a.len() - 1);
-    let (mut over, mut wmax, mut peak) = (0u64, 0.0f64, 0.0f64);
+    let mut peak = 0.0f64;
     let mut it: Box<dyn Iterator<Item = Vec<f64>> + 'a> = chunks;
     let mut len = n;
     for (l, h) in stage_filters(&stages(ratio)?, 160.0) {
         it = Box::new(Upsampler::new(it, len, l, &h, ctl));
         len *= l;
     }
-    let mut blk = vec![];
+    let mut bits = vec![];
     for mut up in it {
         for v in up.iter_mut() {
             *v *= headroom;
         }
         peak = up.iter().fold(peak, |m, v| m.max(v.abs()));
-        blk.resize(up.len(), 0i8);
-        for (u, v) in up.chunks(1 << 16).zip(blk.chunks_mut(1 << 16)) {
+        for u in up.chunks(1 << 16) {
             if ctl.cancelled() {
                 return Err(Error::Cancelled);
             }
-            over += dsm_run(u, v, b, a, &mut st, OVERLOAD_LIMIT, &mut wmax);
+            at_work.push(u, &mut bits);
+            let (over, max_w) = at_work.overload();
+            if over > 0 && !run_on {
+                return Ok((over, max_w, peak)); // the next design starts the output again
+            }
         }
-        sink.push(&blk)?;
-        if over > 0 && !run_on {
-            break;
-        }
+        // whole bytes, as a file needs them
+        let whole = bits.len() / 8 * 8;
+        sink.push(&bits[..whole])?;
+        bits.drain(..whole);
+    }
+    at_work.finish(&mut bits);
+    if !bits.is_empty() {
+        sink.push(&bits)?;
     }
     if ctl.cancelled() {
         return Err(Error::Cancelled); // the interpolation ends early then, so the loop above may look finished
     }
-    Ok((over, wmax, peak))
+    let (over, max_w) = at_work.overload();
+    Ok((over, max_w, peak))
 }

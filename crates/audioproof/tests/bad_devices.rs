@@ -333,6 +333,7 @@ fn modcheck() {
             cmd,
             "--rates",
             "512",
+            "--no-floor",
             "--out",
             dir.to_str().unwrap(),
         ];
@@ -516,6 +517,7 @@ fn modcheck_with_the_gain_of_the_converter() {
         &converter("half", "{rate}"),
         "--rates",
         "512",
+        "--no-floor",
         "--gain-db",
         "6.0206",
         "--out",
@@ -523,6 +525,80 @@ fn modcheck_with_the_gain_of_the_converter() {
     ];
     let (code, err) = run(&words(&args));
     assert_eq!(code, Some(0), "{err}");
+}
+
+/// Known answer for the level at the loop. A converter that halves the level and gets signals 6.0206 dB louder gives its modulator what
+/// a converter without attenuation gives it, so it reads the same. With the gain at the output its loop works 6.02 dB lower, and the
+/// noise reads 6.02 dB higher.
+///
+/// The gain is a factor of exactly 2 and both read 64-bit float, so the two modulators get the same samples and have to write the same
+/// bits. With 6.0206 dB the samples differ in their last digits. The delay read from the impulse then differs too, and where it rounds to
+/// another sample, even digital silence is measured from there: 0.000002 dB, on some processors and not on others.
+#[test]
+fn modcheck_at_the_loop_reads_like_a_converter_without_attenuation() {
+    const TWICE: &str = "6.020599913279624";
+    let factor = audioproof::levels::db_to_amp(TWICE.parse().unwrap());
+    assert_eq!(factor, 2.0, "the gain of this test has to be exact");
+    let measured = |kind: &str, more: &[&str]| -> serde_json::Value {
+        let dir = tempfile::tempdir().unwrap();
+        let command = converter(kind, "{rate}");
+        let mut args = vec!["modcheck", "--command", &command];
+        args.extend(["--rates", "64", "--no-floor", "--out"]);
+        args.push(dir.path().to_str().unwrap());
+        args.extend(more);
+        // status 1: no rate that is judged
+        let (_, err) = run(&words(&args));
+        println!("{kind} {more:?}: {err}");
+        let text = std::fs::read_to_string(dir.path().join("modcheck.json")).unwrap();
+        let r: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(r["rates"][0]["errors"], serde_json::json!([]));
+        r
+    };
+    let whole = measured("good", &["--input-format", "float64"]);
+    let output = measured("half", &["--gain-db", TWICE]);
+    let input = measured("half", &["--gain-db", TWICE, "--at-loop"]);
+    let signals = whole["rates"][0]["hashes"].as_object().unwrap();
+    assert_eq!(signals.len(), 10);
+    let bits = |r: &serde_json::Value, tag: &str| -> String {
+        let hash = &r["rates"][0]["hashes"][tag]["output"];
+        hash.as_str().unwrap().to_string()
+    };
+    for tag in signals.keys() {
+        assert_eq!(bits(&whole, tag), bits(&input, tag), "{tag}");
+    }
+    let read = |r: &serde_json::Value, key: &str, what: &str| -> f64 {
+        let rows = r["rates"][0]["verdict"].as_array().unwrap();
+        let row = rows.iter().find(|row| row["key"] == key).unwrap();
+        row[what].as_f64().unwrap()
+    };
+    for (key, level) in [
+        ("thdn_0_db", 0.0),
+        ("thdn_m20_db", -20.0),
+        ("dr_20k_db", -60.0),
+        ("thdn_peak_db", 3.0984),
+        ("tiny_line_20k_dbfs", -100.0),
+    ] {
+        for (r, want) in [(&whole, level), (&input, level), (&output, level - 6.0206)] {
+            let at = read(r, key, "loop_input_db_sacd");
+            assert!((at - want).abs() < 0.01, "{key}: {at} {want}");
+        }
+    }
+    for key in [
+        "gain_db",
+        "thdn_0_db",
+        "thdn_m20_db",
+        "dr_20k_db",
+        "noise_20k_dbfs",
+    ] {
+        let (a, b) = (read(&whole, key, "value"), read(&input, key, "value"));
+        println!("{key}: {a} {b}, {}", read(&output, key, "value"));
+        assert_eq!(a, b, "{key}");
+    }
+    let lost = |key: &str| read(&output, key, "value") - read(&whole, key, "value");
+    // half of nothing is nothing: the same bits, read 6.02 dB higher, but maybe from the next sample on
+    assert_eq!(bits(&whole, "silence"), bits(&output, "silence"));
+    assert!((lost("noise_20k_dbfs") - 6.0206).abs() < 1e-4);
+    assert!(lost("thdn_0_db") > 3.0, "{}", lost("thdn_0_db"));
 }
 
 /// The new version of a converter against the built-in decoder's copy of the same file: `--gate` is for two that do the same.

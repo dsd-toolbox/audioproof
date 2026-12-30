@@ -44,18 +44,24 @@ A SINAD here is a figure of a file. It cannot be laid beside a reading from an a
 ## What holds the figures
 
 - **Tests.** Every change is tested against recorded results of the whole quick profile for class A, B and C, and against [signals whose answer is a formula](known-answers.md). The full profile of class A and B is compared every night and for every release; that of class C is not.
+- **Down to -200 dB.** The decoder and the analyser read a harmonic, noise and a 21 kHz line [from -170 to -200 dB](known-answers.md#from--170-to--200-db) at DSD64, DSD128 and DSD256 without a modulator: lines within 0.01 dB, noise within 0.1 dB. Through a modulator it depends on the rate and the stop band.
+- **The decoder alone.** Its [floor with a one-bit stream](known-answers.md#the-floor-of-the-decoder-alone) at DSD64 to DSD1024 is known within 0.5 dB, from a repeated block of bits whose lines a Fourier transform gives exactly.
 - **Other tools.** The current version is compared weekly with [SoX 14.4.2 and ffmpeg 8.1.4](tool-comparison.md) on the same files, with every difference shown.
 - **The measurement proves itself.** `resampler` and `pcm-stage` measure a known fault first and refuse to go on when it is not read back. `modcheck --reference` reads back two planted faults.
 - **Test signals.** [`audioproof stimuli`](options.md#the-published-test-signals) compares the test signals of the quick profile with a published list, made on Linux x86-64.
 
 Every check was made by the authors. No outside analyser or reviewer has confirmed a figure.
 
-Results of the Python releases 0.1.0 to 0.1.4 need a correction of their tone levels; see the [README](../README.md#how-it-works). The derivations and validation tables of the Python version are kept at tag `v0.2.1` ([accuracy.md at 0.2.1](https://github.com/dsd-toolbox/audioproof/blob/v0.2.1/docs/accuracy.md)).
 <!-- docs-lint: ignore own-repo-link -- the page as it was at a release, which only the tag has -->
+Results of the Python releases 0.1.0 to 0.1.4 need a correction of their tone levels; see the [README](../README.md#how-it-works). The derivations and validation tables of the Python version are kept at tag `v0.2.1` ([accuracy.md at 0.2.1](https://github.com/dsd-toolbox/audioproof/blob/v0.2.1/docs/accuracy.md)).
 
 ## The floor of the measurement
 
 A class A or C device is fed by the built-in modulator, and a class B device is read by the built-in decoder. What the two leave together is the floor: a converter cannot read better than it. Every result carries it as `metrics.reference_floor`.
+
+`quick`, `measure`, `run` and `modcheck` print the floors [beside every figure](options.md#the-floor-beside-every-figure). For a decoder at DSD64, [another modulator](options.md#the-modulator-that-feeds-a-decoder) puts the floor about 25 dB lower.
+
+### The last bits of the design
 
 The floor depends on the last bits of the modulator's coefficients. They are stored in the program, so every machine uses the same ones. To show how much they matter, every coefficient was changed 32 times for each rate, by up to two of the smallest steps that its number format allows. The range is in the program and in every result (`reference_floor.chain_range`):
 
@@ -71,7 +77,8 @@ The floor depends on the last bits of the modulator's coefficients. They are sto
 
 - A figure within 6 dB of the less good end of the range counts as at the floor. Do not rank converters by such a figure: the tool cannot tell the converter from its own chain there.
 - The rates above DSD256 have no measured range.
-- A modulator (class B) is read by the decoder alone, whose own figures are below -280 dB. The range does not apply to it.
+- The range is that of the usual modulator and the usual stop band of 160 dB.
+- A modulator (class B) is read by the decoder alone, and the range does not apply to it. Its limits are the test file and, from DSD256 on, the [stop band of the decoder](options.md#the-stop-band-of-the-decoder): 160 dB let through noise from above the audio band, which reads as [-178 dB at DSD256](known-answers.md#the-floor-of-the-decoder-alone).
 
 ## The chance part of a single run
 
@@ -151,7 +158,7 @@ The [stress test](options.md#the-stress-test) reads the noise while a signal pla
 
 ## What is not claimed
 
-1. **That one converter is better than another.** The reference chain is ours, and a device is measured with one modulator or one decoder. [`matrix`](options.md#the-matrix) repeats four figures with others; the full set of tests has one of each.
+1. **That one converter is better than another.** The reference chain is ours, and a device is measured with one modulator or one decoder; at DSD64 a class A device has a choice of [two loops](options.md#the-modulator-that-feeds-a-decoder). A decoder tuned to that modulator's spectrum, or one that reads differently on another modulator's noise, is not found by `quick` and `run`. [`matrix`](options.md#the-matrix) repeats four figures with others; the full set of tests has one of each.
 2. **Audibility.** The figures are levels. Nothing here says that a difference is or is not heard.
 3. **AES17 conformance.** A figure from audioproof is not an AES17 figure. [AES17 and audioproof](aes17.md) goes through AES17-2020 clause by clause: what is the same, what differs and why, and what is missing.
 4. **The same numbers on any machine.** A run is deterministic on one machine and one version. The PCM test signals must match the published list. The bits of the built-in modulator differ between x86-64 and aarch64: its Fourier transform rounds differently in the last digit there, and a modulator turns that into another bit stream. Compared on 2026-12-24 with `modcheck --reference` at DSD64 to DSD1024, 45 of 50 outputs differed and only silence was the same. All 155 rows of the verdict passed or failed alike; the largest difference was 1.6 dB, in the intermodulation at DSD64, a figure at the level of the noise.
@@ -216,7 +223,6 @@ The usual SoX has no DSD and does not count as SoX-DSD.
 - [Comparison with SoX and ffmpeg](tool-comparison.md)
 - [AES17 and audioproof](aes17.md)
 - [Command line options](options.md)
-- [User guide](user-guide.md)
 - [Changelog](../CHANGELOG.md)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
