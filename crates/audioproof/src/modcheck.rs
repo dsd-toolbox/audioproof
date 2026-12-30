@@ -2016,9 +2016,18 @@ mod tests {
             (at("thdn_0_db"), at("dr_20k_db"))
         };
         let (yes, no) = (json!(true), json!(false));
-        assert_eq!(marks(-168.9, 169.9, Some(&reference)), (no.clone(), no.clone()));
-        assert_eq!(marks(-169.1, 170.1, Some(&reference)), (yes.clone(), yes.clone()));
-        assert_eq!(marks(-180.0, 181.0, Some(&reference)), (yes.clone(), yes.clone()));
+        assert_eq!(
+            marks(-168.9, 169.9, Some(&reference)),
+            (no.clone(), no.clone())
+        );
+        assert_eq!(
+            marks(-169.1, 170.1, Some(&reference)),
+            (yes.clone(), yes.clone())
+        );
+        assert_eq!(
+            marks(-180.0, 181.0, Some(&reference)),
+            (yes.clone(), yes.clone())
+        );
         // only the file is known
         assert_eq!(marks(-180.0, 181.0, None), (no.clone(), no));
         assert_eq!(marks(-190.9, 191.9, None), (yes.clone(), yes));

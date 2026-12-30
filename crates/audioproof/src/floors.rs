@@ -188,7 +188,10 @@ mod tests {
                     let want = 10.0 * (db_to_amp(level).powi(2) / 2.0 / noise).log10();
                     let got = r[key].as_f64().unwrap();
                     println!("{bits} bits, {rate} Hz, {key}: {got:.2}, calculated {want:.2}");
-                    assert!((got - want).abs() < 0.3, "{bits} {rate} {key}: {got} {want}");
+                    assert!(
+                        (got - want).abs() < 0.3,
+                        "{bits} {rate} {key}: {got} {want}"
+                    );
                 }
             }
         }

@@ -12,8 +12,8 @@ use audioproof::dsd::Kind;
 use audioproof::error::{Error, Result};
 use audioproof::wav::Subtype;
 use audioproof::{
-    compare_devices, fileanalysis, floors, gate, identical, matrix, measure, modcheck, nulltest, pcm,
-    pcm_stage, plots, repeat, resampler, stereo, stimuli, verify, verify_encoder,
+    compare_devices, fileanalysis, floors, gate, identical, matrix, measure, modcheck, nulltest,
+    pcm, pcm_stage, plots, repeat, resampler, stereo, stimuli, verify, verify_encoder,
 };
 use clap::{Arg, ArgAction, Command};
 use serde_json::{json, Value};
