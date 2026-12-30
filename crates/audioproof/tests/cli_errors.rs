@@ -125,7 +125,6 @@ fn every_command_rejects_bad_values_with_status_2() {
             vec![
                 vec!["modcheck", "--in-rate", "abc"],
                 vec!["modcheck", "--command", "x", "--reference"],
-                vec!["modcheck", "--reference", "--no-floor"],
                 vec!["modcheck", "--bogus"],
                 vec!["modcheck", "--command", ""],
             ],
@@ -218,6 +217,11 @@ fn every_command_rejects_bad_values_with_status_2() {
             assert_usage(&args);
         }
     }
+}
+
+#[test]
+fn modcheck_refuses_no_floor_for_the_reference_run() {
+    assert_usage(&["modcheck", "--reference", "--no-floor"]);
 }
 
 #[test]
