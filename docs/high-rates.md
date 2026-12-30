@@ -209,7 +209,7 @@ A figure of a very good modulator can be that of the test and not its own. So tw
 - **Floor at a rate**: the built-in reference modulator at that rate, given the same samples, decoded and analysed in the same way. It is the floor of a design and not of the meter: a better modulator reads beyond it.
 - **Test file**: what the input reads by itself, without a modulator. A 32-bit file at 88.2 kHz holds the 0 dB SACD tone with 191.8 dB, whatever the modulator does. With `--source dsd64` it is the DSD64 source.
 
-A figure within 6 dB of one of them, or beyond it, has a `*`: the converter may be better than the figure says. Figures that noise does not limit, such as the level and the ripple, have no floor. `-` means that there is none: digital silence in a file has no noise. In `modcheck.json` every row has `reference_db`, `test_signal_db` and `at_floor`. The mark changes no verdict.
+A figure within 6 dB of one of them, or beyond it, has a `*`: the converter may be better than the figure says. Figures that noise does not limit, such as the level and the ripple, have no floor, and neither has the DC: the mean of a short record comes out by chance. `-` means that there is none: digital silence in a file has no noise. In `modcheck.json` every row has `reference_db`, `test_signal_db` and `at_floor`. The mark changes no verdict.
 
 The reference modulator runs once more for each rate, which takes the time in the [table](#lower-rates-beside-the-high-ones). `--no-floor` leaves that out. It reaches only rates that are a whole multiple of `--in-rate`: for `512x48` use `--in-rate 96000`, otherwise the table says that there is no floor.
 

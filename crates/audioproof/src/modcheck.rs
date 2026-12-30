@@ -1249,11 +1249,13 @@ pub struct ModcheckOptions {
     pub floor: bool,
 }
 
-/// The figures that have a floor: those that noise and distortion of the source add to.
+/// The figures that have a floor: those that noise and distortion of the source add to. The DC is the mean of one record, which
+/// the same modulator gives 16 dB apart when the record starts a few samples later: another run of it is no floor.
 fn has_floor(key: &str) -> bool {
-    LIMITS
-        .iter()
-        .any(|l| l.key == key && l.source_rule == Some("sum"))
+    key != "dc_zero_dbfs"
+        && LIMITS
+            .iter()
+            .any(|l| l.key == key && l.source_rule == Some("sum"))
 }
 
 /// A signal through the built-in modulator: one mono file, and the design it used.
@@ -2056,8 +2058,8 @@ mod tests {
             assert!((db(key) - want).abs() < 0.3, "{key}: {} {want}", db(key));
         }
         // every figure with a floor but those of digital silence, which has none, and the band above the file's own
-        for l in LIMITS.iter().filter(|l| l.source_rule == Some("sum")) {
-            let silent = ["noise_", "idle_", "dc_", "oob_"]
+        for l in LIMITS.iter().filter(|l| has_floor(l.key)) {
+            let silent = ["noise_", "idle_", "oob_"]
                 .iter()
                 .any(|p| l.key.starts_with(p));
             assert_eq!(f.contains_key(l.key), !silent, "{}", l.key);

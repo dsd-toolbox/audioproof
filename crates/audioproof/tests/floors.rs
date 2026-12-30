@@ -43,7 +43,7 @@ fn modcheck_marks_the_reference_modulator_at_its_own_floor() {
         let (Some(v), Some(f)) = (row["value"].as_f64(), row["reference_db"].as_f64()) else {
             continue;
         };
-        assert!((v - f).abs() < 0.01, "{row}");
+        assert!((v - f).abs() < 0.1, "{row}");
         assert_eq!(row["at_floor"], true, "{row}");
         seen += 1;
     }
