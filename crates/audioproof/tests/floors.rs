@@ -260,7 +260,8 @@ fn measure_reads_with_the_stop_band_asked_for() {
         let out = dir.path().join("r.json");
         let o = std::process::Command::new(env!("CARGO_BIN_EXE_audioproof"))
             .args(["measure", "--device", "reference", "--class", "B"])
-            .args(["--rate", "11289600", "--profile", "tiny", "--only", "levels"])
+            .args(["--rate", "11289600", "--profile", "tiny"])
+            .args(["--only", "levels"])
             .args(more)
             .arg("--out")
             .arg(&out)

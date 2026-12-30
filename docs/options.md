@@ -61,7 +61,7 @@ audioproof compare old new
 
 When only one of the two is at the floor, the change reads `or more`: the floor hides how good that one is, so the true difference is at least as large.
 
-The status is 0 when no figure is worse, 1 when one is, and 2 when none is worse but one could not be compared. Results that do not belong together are refused with status 1: another DSD rate, class, profile, input rate, output rate or analysis version, a failed test, or no intervals. `compare` finds small differences; `gate` is the check for a release, with fixed tolerances. `--json FILE` writes the rows.
+The status is 0 when no figure is worse, 1 when one is, and 2 when none is worse but one could not be compared. Results that do not belong together are refused with status 1: another DSD rate, class, profile, input rate, output rate, stop band of the decoder or analysis version, a failed test, or no intervals. `compare` finds small differences; `gate` is the check for a release, with fixed tolerances. `--json FILE` writes the rows.
 
 `measure`, `quick` and `run` end with status 1 when a test failed, when a test you named with `--only` could not be measured, and when nothing was measured at all. A test that does not exist for the device, such as alias images of a modulator, is named and does no harm. A converter has failed when it does not start, ends with an error, writes another DSD rate than it was asked for, another number of channels, or far too little or too much sound. After an hour it is stopped; `--timeout SECONDS` changes that.
 
@@ -74,7 +74,7 @@ The status is 0 when no figure is worse, 1 when one is, and 2 when none is worse
 
 For a converter that writes DSD (class B and C) the column `loop input` has the level in dB SACD at which the test signal reaches the modulator's loop: that of the signal and what the converter does to it. A converter that halves the level is at -6.02 where another one is at 0. To compare two modulators at the same level, use [`modcheck --at-loop`](high-rates.md#the-level-at-the-loop).
 
-`at the floor` means within 6 dB of one of the two or beyond it: the converter may be better than the figure says. For class B the reference chain is another modulator and not a limit, so a better one can read beyond it, up to the figure of the test file. That holds up to DSD128: from DSD256 on the [stop band of the decoder](known-answers.md#from--170-to--200-db) is the limit for every modulator. `floor not known` stands beside a figure whose floor nobody measured. `results.json` has all of it in `metrics.floors`. The marks of `compare` are those of `metrics.repeatability`, where a modulator is held against the decoder alone.
+`at the floor` means within 6 dB of one of the two or beyond it: the converter may be better than the figure says. For class B the reference chain is another modulator and not a limit, so a better one can read beyond it, up to the figure of the test file. That holds up to DSD128: from DSD256 on the [stop band of the decoder](known-answers.md#from--170-to--200-db) is the limit for every modulator, unless [`--stop-band 220`](#the-stop-band-of-the-decoder) is given. `floor not known` stands beside a figure whose floor nobody measured. `results.json` has all of it in `metrics.floors`. The marks of `compare` are those of `metrics.repeatability`, where a modulator is held against the decoder alone.
 
 `modcheck` has the same two floors [in its table](high-rates.md#the-floor-beside-every-figure), `compare-devices` a [row of its own](#many-converters-in-one-table).
 
@@ -91,6 +91,21 @@ audioproof quick mymodulator --class B --command "mymodulator {input} {output}" 
 - `quick` and `measure` take `pcm16`, `pcm24`, `pcm32`, `float32` and `float64`, as `input_format` does in a [suite file](#the-suite-file). `modcheck` takes `pcm32` and `float64`.
 - The noise figures of `quick` and `measure` are read with the dither of a 32-bit file in every format. So their floor stays where it is.
 - The result has the format in `run.input_format` when it is not `pcm32`, `modcheck.json` always in `input_format`. `gate` and `compare` refuse two results with different formats.
+
+## The stop band of the decoder
+
+audioproof reads what a class B or C converter writes with its own decoder. Its filters take the noise above the audio band down by 160 dB. From DSD256 on what is left of that noise is louder than what a good modulator has in the audio band. `--stop-band 220` (`quick`, `measure`, [`modcheck`](high-rates.md#the-command)) reads the same bits with 220 dB:
+
+<!-- docs-run: skip="needs a converter" -->
+```sh
+audioproof quick mymodulator --class B --command "mymodulator {input} {output}" --rate 11289600 --stop-band 220 --input-format float64
+```
+
+- It lowers the floor by 17 dB at DSD256, 11 dB at DSD512 and 15 dB at DSD1024, by 2 dB at DSD128 and not at all at DSD64: [the figures, and how far down a fault is read](known-answers.md#from--170-to--200-db).
+- The default is 160 dB, and all published figures are read with it. Do not put figures of both into one table.
+- The report names the decoder, and the result has it in `run.decoder_stop_band_db`. `gate` and `compare` refuse two results with different ones; one without the entry has 160 dB.
+- The floors beside the figures are read with the same decoder. The [recorded range](accuracy.md#the-last-bits-of-the-design) of the chain is that of 160 dB, so with 220 dB the chain is measured once instead, which takes longer.
+- A class A converter is a decoder itself, and the option is refused. A [suite file](#the-suite-file) and `compare-devices` always use 160 dB.
 
 ## Many converters in one table
 

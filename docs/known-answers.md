@@ -57,19 +57,29 @@ Other test files have the known answers for these:
 
 A tone at 0 dB SACD with one small fault: a third harmonic, white noise in the audio band, or a line at 21 kHz, each at -170, -180, -190 and -200 dB. The tests are in [`known_deep.rs`](../crates/audioproof/tests/known_deep.rs).
 
-| Where the fault is put in | Rate | What is read | Allowed error |
-|---|---|---|---|
-| Before the decoder, as samples of many bits: the decoder and the analyser alone | DSD64, DSD128, DSD256 | all of them, down to -200 dB; without a fault, below -300 dB | lines 0.01 dB, noise 0.1 dB |
-| Before the reference modulator, so that the decoder gets one bit | DSD256 | the harmonic at -170 dB, the line at -170 and -180 dB; noise of -170 and -180 dB, added to that of the chain | 0.5 dB |
+First as samples of many bits, without a modulator, so that only the decoder and the analyser are tested: all of them are read, at DSD64, DSD128 and DSD256, lines within 0.01 dB and noise within 0.1 dB. Without a fault the reading is below -300 dB.
 
-So the calculation is good to -200 dB, and a DSD stream is not read that far down. Up to DSD128 the reference modulator is the limit. From DSD256 on it is **the decoder**: its stop band is 160 dB, and the strong noise that every one-bit stream has above the audio band comes through at that level. The same bits read with a stop band of 220 dB, THD+N at 0 dB SACD:
+Then through the reference modulator, so that the decoder gets one bit. The lowest level that is read within 0.5 dB:
 
 | | DSD64 | DSD128 | DSD256 | DSD512 | DSD1024 |
 |---|---:|---:|---:|---:|---:|
-| the decoder of audioproof, 160 dB | -147.2 | -175.7 | -177.9 | -186.5 | -181.6 |
-| 220 dB, in the test only | -147.2 | -177.8 | -194.5 | -197.3 | -196.3 |
+| Third harmonic, stop band 160 dB | -140 | -170 | -180 | -180 | -170 |
+| Third harmonic, 220 dB | -140 | -170 | **-200** | -180 | -170 |
+| Line at 21 kHz, 160 dB | -140 | -160 | -190 | -190 | -190 |
+| Line at 21 kHz, 220 dB | -140 | -160 | **-200** | **-200** | **-200** |
+| THD+N of noise, 160 dB | -130 | -160 | -160 | -170 | -170 |
+| THD+N of noise, 220 dB | -130 | -160 | **-180** | **-180** | **-180** |
 
-A modulator at DSD256 or above that is better than the first row does not show it: its figure is near that row and is [marked](options.md#the-floor-beside-every-figure). Do not take a figure there as that of the modulator. This is one run for each rate on an x86-64 machine; the figures move by some tenths of a dB from run to run.
+Tested in steps of 10 dB from -130 to -210 dB, on one x86-64 machine. Each entry is the worst of four runs of the modulator, whose inputs differ in the last digits. Every change to audioproof runs the 220 dB depths of DSD128, DSD256 and DSD512 again.
+
+So the calculation is good to -200 dB, and a one-bit stream is read that far down only for single lines. Up to DSD128 the reference modulator is the limit. From DSD256 on it is **the decoder**: its usual stop band is 160 dB, and the strong noise that every one-bit stream has above the audio band comes through at that level. [`--stop-band 220`](options.md#the-stop-band-of-the-decoder) takes that limit away. THD+N at 0 dB SACD of the reference modulator, the same bits, median of the four runs:
+
+| Stop band | DSD64 | DSD128 | DSD256 | DSD512 | DSD1024 |
+|---|---:|---:|---:|---:|---:|
+| 160 dB, the usual one | -146.8 | -175.8 | -177.9 | -186.5 | -181.6 |
+| 220 dB | -146.8 | -177.7 | -194.6 | -197.3 | -196.4 |
+
+What is left with 220 dB is the reference modulator. At DSD512 and DSD1024 its own third harmonic is what a harmonic below -180 or -170 dB is lost in. A better modulator at DSD256 or above does not show it with 160 dB: its figure is near the first row and is [marked](options.md#the-floor-beside-every-figure).
 
 ## Whole sweeps, images and stability
 

@@ -186,6 +186,32 @@ fn worst_errors(rate: u32, db: f64, stop_bands: &[StopBand]) -> Vec<[f64; 3]> {
     (0..stop_bands.len()).map(worst).collect()
 }
 
+/// The depths of the table in `docs/known-answers.md` with a stop band of 220 dB: the harmonic, the line at 21 kHz and the noise,
+/// each read within 0.5 dB in four runs of the modulator.
+fn one_bit_is_read_down_to(rate: u32, depths: [f64; 3]) {
+    let names = ["third harmonic", "line at 21 kHz", "THD+N of noise"];
+    for (k, (name, db)) in names.into_iter().zip(depths).enumerate() {
+        let e = worst_errors(rate, db, &[StopBand::Db220])[0][k];
+        println!("{rate} Hz, {name} at {db} dB: {e:+.2} dB");
+        near(name, db + e, db, 0.5);
+    }
+}
+
+#[test]
+fn one_bit_at_dsd128_with_220_db() {
+    one_bit_is_read_down_to(5_644_800, [-170.0, -160.0, -160.0]);
+}
+
+#[test]
+fn one_bit_at_dsd256_with_220_db() {
+    one_bit_is_read_down_to(DSD256, [-200.0, -200.0, -180.0]);
+}
+
+#[test]
+fn one_bit_at_dsd512_with_220_db() {
+    one_bit_is_read_down_to(22_579_200, [-180.0, -200.0, -180.0]);
+}
+
 /// The table of `docs/known-answers.md`, one rate: how far down a one-bit stream is read.
 fn ladder(rate: u32) {
     for db in (13..=21).map(|k| -10.0 * f64::from(k)) {
