@@ -8,7 +8,11 @@
 //! here, not taken from the library. SoX and ffmpeg run as separate programs, each with its own filters and its own level meter.
 //! The WAV files stay in FOLDER when it is given. Status 1: a difference is larger than its limit. docs/tool-comparison.md explains the table.
 
+#[path = "../tests/ebu/mod.rs"]
+mod ebu;
+
 use audioproof::analyse as an;
+use audioproof::content;
 use audioproof::control::NoControl;
 use audioproof::device::{Device, ReferenceDevice, Work};
 use audioproof::pcm::PcmStream;
@@ -41,6 +45,12 @@ const LIMIT_NOISE: f64 = 0.05;
 const LIMIT_CHAIN: f64 = 0.1;
 /// One record as short as in a report, against the whole stretch.
 const LIMIT_RECORD: f64 = 0.6;
+/// Loudness: half of what EBU Tech 3341 allows.
+const LIMIT_LOUDNESS: f64 = 0.05;
+/// Loudness range: a tenth of what EBU Tech 3342 allows.
+const LIMIT_RANGE: f64 = 0.1;
+/// True peak: EBU Tech 3341 allows +0.2 and -0.4 dB.
+const LIMIT_PEAK: f64 = 0.1;
 
 #[derive(Clone, Copy)]
 enum Reading {
@@ -385,6 +395,78 @@ fn ffmpeg(program: &str, path: &Path, what: Reading) -> Res<f64> {
     }
 }
 
+/// Loudness and true peak in the units of `content::analyse`, by ffmpeg's `ebur128`: the last value it writes for the file.
+fn ebur128(program: &str, path: &Path, key: &str) -> Res<f64> {
+    let graph = "ebur128=metadata=1:peak=true:framelog=quiet,ametadata=mode=print";
+    let file = path.to_str().ok_or("a path that is not UTF-8")?;
+    let text = run(
+        program,
+        &[
+            "-nostdin",
+            "-hide_banner",
+            "-nostats",
+            "-i",
+            file,
+            "-af",
+            graph,
+            "-c:a",
+            "pcm_f64le",
+            "-f",
+            "null",
+            "-",
+        ],
+    )?;
+    let last = |label: &str| -> Res<f64> {
+        text.lines()
+            .rev()
+            .find_map(|l| l.split_once(label))
+            .and_then(|(_, v)| v.trim().parse().ok())
+            .ok_or_else(|| {
+                let end = text.len().saturating_sub(2000);
+                format!("no {label:?} in: {}", String::from_utf8_lossy(&text.as_bytes()[end..])).into()
+            })
+    };
+    match key {
+        "integrated_lufs" => last("lavfi.r128.I="),
+        "loudness_range_lu" => last("lavfi.r128.LRA="),
+        // an amplitude, for each channel; the files have the same signal in both
+        "true_peak_dbtp" => Ok(db(last("lavfi.r128.true_peaks_ch0=")?)),
+        _ => Err(format!("ffmpeg does not read {key}").into()),
+    }
+}
+
+/// The signals of the EBU, and white noise for the whole curve of the filter, by audioproof and ffmpeg: what is too far off.
+fn loudness(ffmpeg_program: &str, folder: &Path) -> Res<Vec<String>> {
+    const FS: u32 = 48_000;
+    let mut files: Vec<(&str, &str, f64, Vec<f64>)> = ebu::CASES
+        .iter()
+        .map(|c| (c.name, c.key, c.answer, c.samples(FS)))
+        .collect();
+    // the mean gain of the filter in ITU-R BS.1770 from 0 to 24 kHz is +3.829 dB, and two channels are 3.010 dB more than one
+    let rms = 0.05;
+    let answer = db(rms) + 3.829 + 3.010 - 0.691;
+    let noise = white(rms, 0x1234_5678_9ABC_DEF1);
+    files.push(("white noise, rms 0.05", "integrated_lufs", answer, noise));
+    let mut too_far = vec![];
+    println!("\n| File | Reading | Known answer | audioproof | ffmpeg |");
+    println!("|---|---|---:|---:|---:|");
+    for (name, key, answer, x) in files {
+        let path = folder.join("loudness.wav");
+        write_wav(&path, &[x.clone(), x], FS, Subtype::Float64)?;
+        let ours = number(&content::analyse(&path, &NoControl)?[key])?;
+        let theirs = ebur128(ffmpeg_program, &path, key)?;
+        let (what, limit) = match key {
+            "integrated_lufs" => ("loudness, LUFS", LIMIT_LOUDNESS),
+            "loudness_range_lu" => ("loudness range, LU", LIMIT_RANGE),
+            _ => ("true peak, dBTP", LIMIT_PEAK),
+        };
+        if !row(&[name, what], answer, &[ours, theirs], limit) {
+            too_far.push(format!("{name}, {what}"));
+        }
+    }
+    Ok(too_far)
+}
+
 fn first_line(program: &str, arg: &str) -> Res<String> {
     let out = Command::new(program).arg(arg).output()?;
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
@@ -470,13 +552,14 @@ fn compare(sox_program: &str, ffmpeg_program: &str, folder: &Path) -> Res<bool> 
             too_far.push(format!("{}, one record", c.name));
         }
     }
+    too_far.extend(loudness(ffmpeg_program, folder)?);
     println!();
     for t in &too_far {
         println!("FAIL: a difference above its limit: {t}");
     }
     if too_far.is_empty() {
         println!(
-            "Every difference is within its limit: {LIMIT_SINES} dB for sines, {LIMIT_NOISE} dB with white noise, {LIMIT_CHAIN} dB for the chain, {LIMIT_RECORD} dB for one record."
+            "Every difference is within its limit: {LIMIT_SINES} dB for sines, {LIMIT_NOISE} dB with white noise, {LIMIT_CHAIN} dB for the chain, {LIMIT_RECORD} dB for one record, {LIMIT_LOUDNESS} LU for loudness, {LIMIT_RANGE} LU for its range, {LIMIT_PEAK} dB for true peak."
         );
     }
     Ok(too_far.is_empty())
