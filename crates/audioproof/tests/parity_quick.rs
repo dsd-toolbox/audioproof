@@ -5,6 +5,7 @@
 mod common;
 use audioproof::control::NoControl;
 use audioproof::device::{Device, ReferenceDevice};
+use audioproof::levels::db_of;
 use audioproof::measure::measure_device;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -68,7 +69,27 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     (
         "ABC",
         "/analysis_version",
-        "4 since every figure refers to the level of the input; these converters are at that level, so no figure moved",
+        "4 since every figure refers to the level of the input: these converters are at that level, so no figure moved; 5 since the \
+         impulse response of class A is read without the noise of the stream",
+    ),
+    (
+        "A",
+        "/impulse/",
+        "read from single bits since version 5; the recorded ones are read through noise. tests/onebit.rs holds the new ones against \
+         filters whose response is known",
+    ),
+    ("A", "/filter_summary/", "as above"),
+    ("A", "/group_delay_us/", "as above"),
+    (
+        "C",
+        "/group_delay_us/",
+        "null since version 5: the recorded 57, 67 and -27 us are the noise of the stream, and are marked as not measurable",
+    ),
+    ("BC", "/filter_summary/measurable", "newer than the recorded runs"),
+    (
+        "ABC",
+        "/channels/",
+        "the check between the channels, newer than the recorded runs; src/stereo.rs holds it against known faults",
     ),
     ("ABC", "/level/", "the level itself, stated since then"),
     (
@@ -144,7 +165,7 @@ fn outside(class: &str, got: &Value, recorded: &Value, fresh: Option<&Value>) ->
             continue;
         };
         let w = w.as_array().unwrap();
-        match (g.as_f64(), range(w)) {
+        match (db_of(g), range(w)) {
             (Some(x), Some((lo, hi))) => {
                 let eight = recorded[k].as_array().and_then(|r| range(r));
                 let width = eight.map_or(0.0, |(a, b)| b - a).max(hi - lo);
@@ -249,6 +270,17 @@ fn a_figure_that_moved_is_named() {
     assert_eq!(names(Some(other)), ["/new", "/word"]);
 }
 
+/// Exact silence agrees with a Python figure that is only rounding noise, and with no other.
+#[test]
+fn silence_agrees_only_with_no_signal() {
+    let got = json!({"null_db": "-inf"});
+    let bad = |python: Value| outside("A", &got, &json!({ "/null_db": python }), None);
+    assert!(bad(json!([-368.7, -368.8])).is_empty());
+    assert_eq!(bad(json!([-368.7, -289.0])).len(), 1);
+    assert_eq!(bad(json!([-140.0, -140.1])).len(), 1);
+    assert_eq!(bad(json!([null])).len(), 1);
+}
+
 #[test]
 fn class_a() {
     compare("A", &ReferenceDevice::new_class_a(2822400, 44100));
@@ -275,7 +307,7 @@ const VERSION_3: [&str; 5] = [
 
 /// Figures of the full profile that Python 0.1.4 did not have, or that name the version: (part of the key, reason).
 const NEWER: &[(&str, &str)] = &[
-    ("/analysis_version", "2 in 0.1.4, 4 now"),
+    ("/analysis_version", "2 in 0.1.4, 5 now"),
     (
         "/level/",
         "the level of the converter, stated since version 4",

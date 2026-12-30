@@ -8,20 +8,26 @@
 use crate::analyse as an;
 use crate::control::{CancelOnly, Control};
 use crate::decoders::versions;
-use crate::device::{run_template, Device, DeviceClass, DsdOut, Work};
+use crate::device::{failed_soon, run_template, Device, DeviceClass, DsdOut, Work};
 use crate::dsd::{DsdFile, Kind};
 use crate::encodefile::encode_to_file_with;
 use crate::error::{Error, Result};
 use crate::levels::{db_to_amp, ref_dbfs};
 use crate::measure::{nfft_for, REF_FS, REF_NFFT};
+use crate::memory;
 use crate::pcm::PcmStream;
 use crate::signals as sg;
 use crate::wav::{write_wav, Subtype};
 use serde_json::{json, Value};
 use std::process::{Command, Stdio};
+use std::time::Instant;
 
-/// PCM rate of the test signals.
+/// PCM rate of the test signals, unless [`Input`] says something else.
 pub const IN_RATE: u32 = 88_200;
+/// The PCM rates a class B device can be fed with.
+pub const IN_RATES: [u32; 4] = [44_100, 88_200, 176_400, 352_800];
+/// Number of test signals.
+const SIGNALS: usize = 3;
 /// Length of each signal in seconds.
 const SECONDS: f64 = 2.0;
 /// What is left out at the end of a record, where the filters of the tools run out.
@@ -58,10 +64,127 @@ impl Default for Tools {
     }
 }
 
+/// What the devices are fed with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Input {
+    /// PCM rate for class B devices, one of [`IN_RATES`].
+    pub rate: u32,
+    /// 1, or 2 for the same signal in both channels. The first channel of the output is measured.
+    pub channels: u32,
+}
+
+impl Default for Input {
+    fn default() -> Self {
+        Input {
+            rate: IN_RATE,
+            channels: 1,
+        }
+    }
+}
+
+impl Input {
+    /// Can every one of the devices be measured with it?
+    fn check(self, devices: &[Box<dyn Device>]) -> Result<()> {
+        if !(1..=2).contains(&self.channels) {
+            return Err(Error::Invalid(format!(
+                "{} channels: a device is fed with one or two",
+                self.channels
+            )));
+        }
+        if !IN_RATES.contains(&self.rate) {
+            return Err(Error::Invalid(format!(
+                "{} Hz is no input rate of the matrix: it has {IN_RATES:?}",
+                self.rate
+            )));
+        }
+        let b = devices.iter().filter(|d| d.klass() == DeviceClass::B);
+        match b.map(|d| d.dsd_rate()).find(|r| r % self.rate != 0) {
+            Some(r) => Err(Error::Invalid(format!(
+                "the DSD rate {r} Hz is no multiple of the input rate {} Hz",
+                self.rate
+            ))),
+            None => Ok(()),
+        }
+    }
+    fn name(self, klass: DeviceClass) -> String {
+        let channels = if self.channels == 1 { "mono" } else { "stereo" };
+        match klass {
+            DeviceClass::B => format!("{channels} PCM at {} Hz", self.rate),
+            _ => format!("{channels} DSD"),
+        }
+    }
+    /// The options of the command line that ask for it.
+    fn options(self, klass: DeviceClass) -> String {
+        match klass {
+            DeviceClass::B => format!("--in-rate {} --channels {}", self.rate, self.channels),
+            _ => format!("--channels {}", self.channels),
+        }
+    }
+    /// What to try with a device of this class and DSD rate that fails with this input.
+    fn others(self, klass: DeviceClass, dsd_rate: u32) -> Vec<Input> {
+        let channels = 3 - self.channels;
+        let mut all = vec![Input { channels, ..self }];
+        if klass == DeviceClass::B {
+            let rate = if self.rate == 44_100 { IN_RATE } else { 44_100 };
+            if dsd_rate % rate == 0 {
+                all.extend([Input { rate, ..self }, Input { rate, channels }]);
+            }
+        }
+        all
+    }
+}
+
+/// The outputs of a device for the three signals; `convert` makes the one of signal `i` with an input. When the first signal
+/// fails, other inputs are tried, so that the error tells a converter that refuses its input from one that is broken.
+fn outputs<T>(
+    d: &dyn Device,
+    input: Input,
+    convert: &mut dyn FnMut(usize, Input) -> Result<T>,
+) -> Result<Vec<T>> {
+    let klass = d.klass();
+    let started = Instant::now();
+    let first = match convert(0, input) {
+        Ok(v) => v,
+        Err(Error::Cancelled) => return Err(Error::Cancelled),
+        Err(e) if memory::is_killed_error(&e) || !failed_soon(started.elapsed()) => return Err(e),
+        Err(e) => {
+            let fed = input.name(klass);
+            for other in input.others(klass, d.dsd_rate()) {
+                let started = Instant::now();
+                match convert(0, other) {
+                    Ok(_) => {
+                        return Err(Error::Invalid(format!(
+                            "the converter does not take {fed}, but it takes {}: measure it with {}. With {fed}: {e}",
+                            other.name(klass),
+                            other.options(klass)
+                        )))
+                    }
+                    Err(Error::Cancelled) => return Err(Error::Cancelled),
+                    Err(_) if !failed_soon(started.elapsed()) => break,
+                    Err(_) => {}
+                }
+            }
+            return Err(Error::Invalid(format!(
+                "the converter fails with {fed}, and no other input that was tried works: {e}"
+            )));
+        }
+    };
+    let mut all = vec![first];
+    for i in 1..SIGNALS {
+        all.push(convert(i, input)?);
+    }
+    Ok(all)
+}
+
 /// The three test signals at [`IN_RATE`] with the names their files carry: 1 kHz at 0 dB SACD, the same 60 dB lower, and
 /// 19 and 20 kHz together.
-pub fn signals() -> [(&'static str, Vec<f64>); 3] {
-    let fs = IN_RATE as f64;
+pub fn signals() -> [(&'static str, Vec<f64>); SIGNALS] {
+    signals_at(IN_RATE)
+}
+
+/// [`signals`] at another PCM rate, one of [`IN_RATES`].
+pub fn signals_at(rate: u32) -> [(&'static str, Vec<f64>); SIGNALS] {
+    let fs = rate as f64;
     let n = (SECONDS * fs) as usize;
     let tone = |level: f64| sg::sine(tone_hz(), level, fs, n, 0.0);
     let (f1, f2) = pair_hz();
@@ -274,15 +397,26 @@ fn cell<T>(r: Result<T>) -> Result<std::result::Result<T, String>> {
 }
 
 /// Measure every device in every combination. The answer has `rows`, `not_measured` (the rows whose tool is missing, and why),
-/// `left_out` (what the caller did not want) and `errors` (the number of rows without all their figures). `complete` is true only
-/// when every row that was asked for has its figures. Class C devices are refused.
+/// `left_out` (what the caller did not want), `input` (what the devices were fed with) and `errors` (the number of rows without all
+/// their figures). `complete` is true only when every row that was asked for has its figures. Class C devices are refused.
 pub fn run(devices: &[Box<dyn Device>], tools: &Tools, ctl: &dyn Control) -> Result<Value> {
+    run_with(devices, tools, Input::default(), ctl)
+}
+
+/// [`run`] with another PCM rate for the class B devices, or with two channels for all of them.
+pub fn run_with(
+    devices: &[Box<dyn Device>],
+    tools: &Tools,
+    input: Input,
+    ctl: &dyn Control,
+) -> Result<Value> {
     if let Some(d) = devices.iter().find(|d| d.klass() == DeviceClass::C) {
         return Err(Error::Invalid(format!(
             "{}: the matrix is for class A and B devices",
             d.name()
         )));
     }
+    input.check(devices)?;
     let has = |k: DeviceClass| devices.iter().any(|d| d.klass() == k);
     let (mut missing, mut left_out) = (vec![], vec![]);
     let mut sources = vec![BUILT_IN, PLAIN];
@@ -368,25 +502,27 @@ pub fn run(devices: &[Box<dyn Device>], tools: &Tools, ctl: &dyn Control) -> Res
             let r = match &made[at].1 {
                 Err(e) => Err(format!("test signal: {e}")),
                 Ok(dsd) => {
-                    let out = sig
-                        .iter()
-                        .zip(dsd)
-                        .map(|((tag, _), s)| {
-                            let (ys, fs) = d.dsd_to_pcm(s, tag, &mut work, &quiet)?;
-                            first_channel(ys, fs)
-                        })
-                        .collect::<Result<Vec<_>>>();
+                    let out = outputs(d.as_ref(), input, &mut |i, fed| {
+                        let s = dsd[i].repeated(fed.channels as usize)?;
+                        let (ys, fs) = d.dsd_to_pcm(&s, sig[i].0, &mut work, &quiet)?;
+                        first_channel(ys, fs)
+                    });
                     cell(out.and_then(|o| figures(&o)))?
                 }
             };
             add(d.as_ref(), source, r);
         }
     }
+    let pcm = signals_at(input.rate);
     for d in devices.iter().filter(|d| d.klass() == DeviceClass::B) {
-        let dsd = sig
-            .iter()
-            .map(|(tag, x)| d.pcm_to_dsd(std::slice::from_ref(x), IN_RATE, tag, &mut work, &quiet))
-            .collect::<Result<Vec<_>>>();
+        let dsd = outputs(d.as_ref(), input, &mut |i, fed| {
+            let (tag, x) = match fed.rate == input.rate {
+                true => pcm[i].clone(),
+                false => signals_at(fed.rate)[i].clone(),
+            };
+            let x = vec![x; fed.channels as usize];
+            d.pcm_to_dsd(&x, fed.rate, tag, &mut work, &quiet)
+        });
         let dsd = cell(dsd)?;
         for decoder in &decoders {
             let r = match &dsd {
@@ -412,7 +548,7 @@ pub fn run(devices: &[Box<dyn Device>], tools: &Tools, ctl: &dyn Control) -> Res
     let errors = rows.iter().filter(|r| !whole(r)).count();
     let complete = errors == 0 && missing.is_empty();
     Ok(
-        json!({"versions": versions(), "rows": rows, "not_measured": missing, "left_out": left_out, "errors": errors, "complete": complete}),
+        json!({"versions": versions(), "input": {"pcm_rate": input.rate, "channels": input.channels}, "rows": rows, "not_measured": missing, "left_out": left_out, "errors": errors, "complete": complete}),
     )
 }
 

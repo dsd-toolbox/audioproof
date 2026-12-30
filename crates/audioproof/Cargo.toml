@@ -17,7 +17,7 @@ path = "src/main.rs"
 required-features = ["cli"]
 
 [dependencies]
-dsd-signal = { version = "0.3.0", path = "../dsd-signal" }
+dsd-signal = { version = "0.4.0", path = "../dsd-signal" }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
 md-5 = "0.10"

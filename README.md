@@ -15,7 +15,7 @@ audioproof checks the audio quality of DSD and PCM converters in continuous inte
 
 | System | Program | Tested |
 |---|---|---|
-| Linux x86-64, glibc 2.34 or newer | on the [release page](https://github.com/dsd-toolbox/audioproof/releases) | for every change |
+| Linux x86-64, glibc 2.34 or newer | on the [release page](https://github.com/dsd-toolbox/audioproof/releases); from 0.4.0 also a [container image](docs/container.md) | for every change |
 | Linux on ARM (aarch64), glibc 2.34 or newer | on the release page | after each merge |
 | Windows x86-64 | on the release page; not signed | after each merge |
 | macOS | build it from source | every night |
@@ -29,7 +29,7 @@ On Linux x86-64, take the program from the release page and measure the built-in
 <!-- docs-run: expect="^wrote report/results.json" expect="audioproof {version}" -->
 ```sh
 # facts:install kind=download repo=dsd-toolbox/audioproof asset=x86_64-unknown-linux-gnu
-curl -LO https://github.com/dsd-toolbox/audioproof/releases/download/v0.2.1/audioproof-0.2.1-x86_64-unknown-linux-gnu.tar.gz
+curl -LO https://github.com/dsd-toolbox/audioproof/releases/download/v0.4.0/audioproof-0.4.0-x86_64-unknown-linux-gnu.tar.gz
 # /facts
 tar xzf audioproof-*-x86_64-unknown-linux-gnu.tar.gz
 install -Dm755 audioproof-*-x86_64-unknown-linux-gnu/audioproof ~/.local/bin/audioproof
@@ -63,9 +63,8 @@ To build from source you need a [Rust toolchain](https://rustup.rs), 1.85 or new
 git clone https://github.com/dsd-toolbox/audioproof
 cd audioproof
 cargo build --release --locked
+target/release/audioproof quick reference --class B
 ```
-
-The program is then `target/release/audioproof`.
 
 ## How it works
 
@@ -79,12 +78,15 @@ The tool makes its own test signals, feeds them to the converter and analyses wh
 | D | PCM to PCM at another rate | `resampler` |
 | E | PCM to PCM at the same rate | `pcm-stage` |
 
-- `gate` and `compare` say whether a new result is worse than an old one.
+- `compare-devices` puts [many converters into one table](docs/options.md#many-converters-in-one-table), with the floor of the method, speed and memory.
+- A [stress test](docs/options.md#the-stress-test) plays signals at full scale to class B and C converters and names one that sticks or does not come back.
+- `matrix` measures with SoX-DSD, ffmpeg and a plain modulator beside the device, and `stimuli` checks the test signals against a published list.
+- `gate` and `compare` (with `--repeat 8`) say whether a new result is worse than an old one.
 - `identical` checks that two files hold the same samples, for anything that must not change the audio.
 - `null` shows how far apart two decoders are on the same DSD file.
-- `audio-verify` checks that a FLAC decoder is bit-exact and survives damaged files.
+- `audio-verify` checks that a FLAC decoder is [bit-exact](docs/audio-verify/README.md) and survives damaged files, and with `--encoder` that a FLAC encoder is [lossless](docs/audio-verify/encoder.md).
 
-The figures are measurements of files. [Accuracy](docs/accuracy.md) says what each figure can and cannot show.
+The figures are measurements of files, checked against [signals whose answer is known](docs/known-answers.md) and compared with [SoX and ffmpeg](docs/tool-comparison.md). [Accuracy](docs/accuracy.md) says what each figure can and cannot show, and [AES17 and audioproof](docs/aes17.md) compares every measurement with AES17-2020.
 
 This project was called dsd-measure until December 2026. The releases up to 0.1.4 have that name and are an older Python version, which is no longer maintained. They wrote tone levels 3.01 dB too low; the [changelog](CHANGELOG.md) says which figures and how to correct them.
 
@@ -92,10 +94,12 @@ This project was called dsd-measure until December 2026. The releases up to 0.1.
 
 - [User guide](docs/user-guide.md): measure a converter, read the result, fail a CI job on a regression.
 - [Command line options](docs/options.md): every command, every option and the suite file.
-- [audio-verify](docs/audio-verify/README.md): the FLAC decoder check and its GitHub Action.
+- [audio-verify](docs/audio-verify/README.md): the FLAC decoder check and its GitHub Action, and the [encoder check](docs/audio-verify/encoder.md).
+- [Container image](docs/container.md): Linux x86-64 program in a container, from 0.4.0.
 - [Library](docs/library.md): the Rust crate.
 - [Accuracy](docs/accuracy.md): what the figures refer to, how exact they are, and their limits.
-- [Contributing](CONTRIBUTING.md), [security reports](SECURITY.md) and the [changelog](CHANGELOG.md).
+- [Known answers](docs/known-answers.md), [AES17 and audioproof](docs/aes17.md) and [comparison with SoX and ffmpeg](docs/tool-comparison.md).
+- [OpenSSF criteria](docs/openssf.md), [contributing](CONTRIBUTING.md), [security reports](SECURITY.md) and the [changelog](CHANGELOG.md).
 
 ## How to cite
 

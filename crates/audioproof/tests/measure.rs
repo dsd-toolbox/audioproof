@@ -51,6 +51,13 @@ fn class_b_measurement_matches_python() {
         level["measured_db"].as_f64().unwrap().abs() < 1e-4,
         "{level}"
     );
+    // the check between the channels, also newer; src/stereo.rs holds it against known faults
+    let channels = got["metrics"]
+        .as_object_mut()
+        .unwrap()
+        .remove("channels")
+        .unwrap();
+    assert_eq!(channels["faults"], serde_json::json!([]), "{channels}");
     got["metrics"]["analysis_version"] = want["v0"]["metrics"]["analysis_version"].clone();
     let vs: Vec<Value> = ["v0", "v1"]
         .iter()
@@ -60,6 +67,9 @@ fn class_b_measurement_matches_python() {
             m
         })
         .collect();
+    // newer, and not for the built-in modulator
+    let not_run = got["not_run"].as_object_mut().unwrap();
+    assert!(not_run.remove("stress").is_some());
     assert_eq!(got["not_run"], want["v0"]["not_run"]);
     // the noise realisation differs between runs: the figures must lie in the spread of two Python runs widened a good deal
     // dB figures: 6 dB at least (figures read from a few noise bins: IMD moved 1.2 dB, crosstalk 0.8 dB between two Python runs, and Rust sits 4 dB away on crosstalk); everything

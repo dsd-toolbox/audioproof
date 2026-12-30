@@ -312,7 +312,8 @@ pub fn null_file(
     )
 }
 
-/// The reference device that also writes what it is fed: `<signal>.dsf` for class A and C, `<signal>.wav` for class B.
+/// The reference device that also writes what it is fed: `<signal>.dsf` for class A and C, `<signal>.wav` for class B. It takes the
+/// signals of the stress test as well: what it makes of them does not matter here.
 struct Recorder {
     inner: ReferenceDevice,
     dir: PathBuf,
@@ -374,6 +375,18 @@ impl Device for Recorder {
         ctl: &dyn Control,
     ) -> Result<DsdOut> {
         self.keep(tag, "wav", |p| write_wav(p, x, fs, Subtype::Pcm32), ctl)?;
+        self.inner.pcm_to_dsd(x, fs, tag, work, ctl)
+    }
+    fn pcm_to_dsd_float(
+        &self,
+        _dsd_rate: u32,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        self.keep(tag, "wav", |p| write_wav(p, x, fs, Subtype::Float32), ctl)?;
         self.inner.pcm_to_dsd(x, fs, tag, work, ctl)
     }
     fn dsd_to_pcm(

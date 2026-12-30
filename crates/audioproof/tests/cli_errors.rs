@@ -184,6 +184,15 @@ fn every_command_rejects_bad_values_with_status_2() {
             ],
         ),
         (
+            "compare-devices",
+            vec![
+                vec!["compare-devices", OK, "--sort", "abc"],
+                vec!["compare-devices", MISSING],
+                vec!["compare-devices", OK, "--bogus"],
+                vec!["compare-devices", ""],
+            ],
+        ),
+        (
             "--repeat",
             vec![
                 vec!["quick", "reference", "--repeat", "0"],
@@ -211,6 +220,12 @@ fn every_command_rejects_bad_values_with_status_2() {
 }
 
 #[test]
+fn the_matrix_refuses_an_input_it_does_not_have() {
+    assert_usage(&["matrix", "--in-rate", "48000"]);
+    assert_usage(&["matrix", "--channels", "3"]);
+}
+
+#[test]
 fn unreadable_input_is_an_error_not_a_panic() {
     let dir = std::env::temp_dir().join(format!("dsdm-cli-errors-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -234,6 +249,7 @@ fn unreadable_input_is_an_error_not_a_panic() {
         vec!["modulate", e, o],
         vec!["null", j, e],
         vec!["run", j],
+        vec!["compare-devices", j],
         vec!["gate", j, e],
         vec!["compare", j, e],
     ];
@@ -248,12 +264,26 @@ fn unreadable_input_is_an_error_not_a_panic() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// The GitHub Action reads status 1 as a fault of the decoder, so a wrong time limit has to be status 2.
+#[test]
+fn a_time_limit_that_is_no_time_is_a_usage_error() {
+    for limit in ["abc", "", "-1", "0", "nan", "inf", "1e300"] {
+        let option = format!("--timeout={limit}");
+        let (code, err) = run(&["audio-verify", "--command", "x {input} {output}", &option]);
+        assert_eq!(code, Some(2), "{option}: {err}");
+        assert!(
+            err.starts_with("error:") && err.contains("--timeout"),
+            "{option}: {err}"
+        );
+    }
+}
+
 /// Run a suite of reference devices with these names, with the shortest test there is.
 fn run_suite(dir: &Path, names: &[&str]) -> (Option<i32>, String) {
     let suite = dir.join("suite.toml");
     let text: String = names
         .iter()
-        .map(|n| format!("[[device]]\nname = '{n}'\n"))
+        .map(|n| format!("[[device]]\nname = '{n}'\nadapter = 'reference'\n"))
         .collect();
     std::fs::write(&suite, text).unwrap();
     let (suite, out) = (suite.to_str().unwrap(), dir.join("out"));
@@ -395,6 +425,17 @@ fn nothing_in_a_suite_is_ignored() {
         ("class = 'B'\ninput_ext = 'dff'", "input_ext is for"),
         ("source = 'dsd64'", "source = \"dsd64\" is for class B"),
         ("input_ext = 'wav'", "input_ext is dsf or dff"),
+        ("in_rate = 44100", "in_rate is for a class B converter"),
+        ("input_format = 'pcm16'", "input_format is for a class B"),
+        (
+            "class = 'B'\ninput_format = 'pcm8'",
+            "input_format has to be pcm16, pcm24",
+        ),
+        ("container = '-v'", "is no name of a container image"),
+        (
+            "container = 'x'\nversion = 'conv -V'",
+            "version is for a command without a container",
+        ),
     ] {
         let (code, err) = try_suite(&format!("[[device]]\n{cli}{device}\n"));
         assert!(
@@ -408,17 +449,27 @@ fn nothing_in_a_suite_is_ignored() {
             "[suite]: there is no key \"profil\"",
         ),
         ("[suite]\nin_rate = 'x'", "in_rate has to be a rate"),
+        ("[suite]\nengine = 'lxc'", "unknown container engine"),
         ("jobs = 3", "suite file: there is no key \"jobs\""),
     ] {
-        let (code, err) = try_suite(&format!("{head}\n[[device]]\nname = 'x'\n"));
+        let (code, err) = try_suite(&format!(
+            "{head}\n[[device]]\nname = 'x'\nadapter = 'reference'\n"
+        ));
         assert!(
             code == Some(1) && err.contains(words),
             "{head}: {code:?} {err}"
         );
     }
     assert!(!out.exists(), "a refused suite writes nothing");
-    let (code, err) = try_suite("[suite]\nname = 'mine'\n[[device]]\nname = 'x'\n");
+    let (code, err) =
+        try_suite("[suite]\nname = 'mine'\n[[device]]\nname = 'x'\nadapter = 'reference'\n");
     assert!(code == Some(0) && err.contains("suite mine"), "{err}");
+    // a forgotten command is not the built-in device under another name
+    let (code, err) = try_suite("[[device]]\nname = 'x'\n");
+    assert!(
+        code == Some(1) && err.contains("a command is needed"),
+        "{err}"
+    );
 }
 
 /// A DSD rate that cannot be measured, anywhere in the suite, is found before the first device is measured.
@@ -431,7 +482,7 @@ fn a_rate_that_cannot_be_measured_stops_the_run_first() {
         "class = 'B'\nrates = [6144000]",
         "class = 'C'\ntarget_rate = 6144000",
     ] {
-        let text = format!("[suite]\nprofile = 'tiny'\n[[device]]\nname = 'first'\n[[device]]\nname = 'second'\n{second}\n");
+        let text = format!("[suite]\nprofile = 'tiny'\n[[device]]\nname = 'first'\nadapter = 'reference'\n[[device]]\nname = 'second'\nadapter = 'reference'\n{second}\n");
         std::fs::write(&file, text).unwrap();
         let (code, err) = run(&[
             "run",
@@ -455,7 +506,7 @@ fn a_version_command_that_fails_stops_the_run_first() {
     let dir = tempfile::tempdir().unwrap();
     let (file, out) = (dir.path().join("suite.toml"), dir.path().join("out"));
     let text = format!(
-        "[[device]]\nname = 'a'\n[[device]]\nname = 'b'\ncommand = 'conv {{input}} {{output}}'\nversion = '''\"{BIN}\" no-such-command'''\n"
+        "[[device]]\nname = 'a'\nadapter = 'reference'\n[[device]]\nname = 'b'\ncommand = 'conv {{input}} {{output}}'\nversion = '''\"{BIN}\" no-such-command'''\n"
     );
     std::fs::write(&file, text).unwrap();
     let args = [

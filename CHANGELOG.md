@@ -4,9 +4,85 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
+### Added
+
+- `resampler`: two channels with different signals, so that swapped, mixed or copied channels, a late channel and crosstalk are found, and signals at full scale, with peaks 3 dB above it between the samples, and 3 dB above it ([rate converters](docs/options.md#rate-converters)). Results get the keys `channels` and `full_scale`; a fault between the channels or an output that wraps round ends with status 1. The other figures do not change.
+- A table of [AES17 against audioproof](docs/aes17.md): every measurement of AES17-2020 with its clause, and what audioproof does the same, differently or not at all.
+- Library: the module `aes17`, with filters and test signals that AES17-2020 asks for: low-pass, notch, CCIR-RMS weighting and a dithered 997 Hz sine. No figure uses them yet, and no figure changes.
+- `compare-devices FILE.toml`: every converter of a suite file is measured with the same signals, and one table (Markdown, CSV and JSON) has them all, sorted, with the level, speed and memory of each and the floor of the method beside them ([many converters in one table](docs/options.md#many-converters-in-one-table)).
+- Suite file: `in_rate` and `input_format` for a class B converter that reads only some PCM files, such as 16 bits at 44.1 kHz. `gate` and `compare` refuse results with different input formats.
+- Suite file: `container` starts a converter in a container without network, with `podman` or `docker` ([how](docs/options.md#a-converter-in-a-container)).
+- Library: the modules `compare_devices` and `converter`, and `Subtype::name`.
+- `--channels 2` for `measure`, `quick` and `pcm-stage`, and `channels = 2` in a suite file: the converter gets stereo with another signal in each channel, both are measured, and the less good one is reported beside the difference ([two channels](docs/options.md#two-channels)). It takes about two and a half times as long, and up to four times with a slow converter.
+- A check between the channels, in the crosstalk test and in `pcm-stage`: order, gain, delay, polarity and length, and whether the noise is shared. The result is in `channels`.
+- A [stress test](docs/options.md#the-stress-test) for class B and C, `stress`, in `quick`, `measure` and `run`: six signals at full scale and 6 dB above it, the noise, level, offset and longest run of equal bits during each, and how long the converter needs to come back. The profile `full` plays all PCM rates from 44.1 to 384 kHz. The built-in modulator is not given it.
+- A page with the [known answer](docs/known-answers.md) that each figure is tested against, and the allowed error.
+- A [comparison with SoX and ffmpeg](docs/tool-comparison.md) on the same files, with every difference, and one command that repeats it: `sh scripts/compare-tools.sh`.
+- A page with the [OpenSSF criteria](docs/openssf.md) that the project meets, with the evidence, and those that are open.
+- One more test signal for class A, `channels`, and 14 for class B: `channels` and those of the stress test. `audioproof stimuli --check` with a list of 0.4.0 reports them as not in the list.
+- Known answers for [loudness, loudness range and true peak](docs/known-answers.md#loudness-and-peaks-of-a-file) with the signals of EBU Tech 3341 and 3342, and for [whole sweeps, image rejection and stability](docs/known-answers.md#whole-sweeps-images-and-stability). The comparison with ffmpeg has loudness and true peak too. No figure changes.
+- The [OpenSSF criteria](docs/openssf.md) of the Baseline, level 2: those that are met, and those that are not.
+- `audio-verify --encoder`: [is what a FLAC encoder writes really lossless?](docs/audio-verify/encoder.md) The encoder gets WAV files that are hard to encode, and each FLAC file is read by the built-in strict reader and by the official FLAC program, where that is installed.
+- The strict FLAC reader takes 32-bit audio, so `identical`, `flac-decode` and `audio-verify` do too.
+- Library: the module `verify_encoder`, `flac::inspect` and `flac::inspect_limited`.
+- Library: the module `stress`, `Device::takes_full_scale` and `Device::pcm_to_dsd_float`.
+- A software bill of materials (CycloneDX) for each release file, with an attestation ([the files](CONTRIBUTING.md#the-files)).
+- The Linux release files can be [built again bit for bit](CONTRIBUTING.md#build-a-release-file-again). The program no longer has the home folder of its builder in it.
+- `matrix --in-rate` and `--channels 2`, for a converter that does not take mono PCM at 88.2 kHz ([the matrix](docs/options.md#the-matrix)). Library: `matrix::run_with`, `matrix::Input` and `matrix::signals_at`.
+- Library: the module `stereo`, `pcm_stage::run_channels`, `Device::fed_in_stereo` and `Error::StereoOnly`.
+
+### Changed
+
+- **A class B or C converter that fails at full scale ends with status 1**: an output that stands still, carries a large constant offset or falls silent, or a converter that ends with an error. The sentence starts with `FAIL`, on the terminal and in `results.json`. No figure of the other tests changes, and `gate` and `compare` still take results of 0.4.0.
+- **A fault between the channels ends with status 1**: swapped or mixed channels, more than 0.01 dB or 0.02 microseconds between them, one inverted, or one that ends earlier. Before, only the crosstalk figures showed some of these, with status 0.
+- `matrix`: a converter that refuses its input is told from a broken one. The row says which input it does not take, which one it takes, and the options for that.
+- `--jobs` is the most tests at a time, and no longer always the number: on Linux, a converter waits when there is no memory for it beside the others, and the terminal says so ([how](docs/options.md#command-line-options)). No figure depends on it.
+- A converter that takes stereo only gets one sentence that names `--channels 2`, and no longer a failure for every test. No `results.json` is written then, and `run` removes the one of an earlier run.
+- The program is smaller, by 13 % on Linux x86-64: it is compiled as one unit, and the parts that do not calculate the signals are built for size. No figure changes, and the tests take as long as before.
+
+### Fixed
+
+- **Exact digital silence** read as a large finite number, such as -2997 dBFS. It is `"-inf"` in the results now, a text because JSON has no such number, and `-inf` in the tables ([silence](docs/options.md#exact-silence)). THD, THD+N and SINAD of a silent output are `null`, not a perfect figure. `gate` and `compare` take both.
+- `resampler`, `pcm-stage` and single-bit impulse floor (`onebit`): exact zero read as `-400`, `-300` or `-6000` dB instead of `"-inf"`.
+- **A converter that mutes quiet input** was rated better for its noise. Exact silence never wins a noise figure now: `gate` and `compare` have the verdict `silent` for it, `gate` fails unless the figure is accepted, and `compare-devices` puts it last.
+- A converter that was killed for lack of memory (signal 9 or status 137) is reported as out of memory. Before, the report had only the number.
+- A cgroup v2 memory limit without a readable `memory.stat` still counts, and a converter killed for lack of memory is no longer retried with other inputs in `matrix` or with stereo in `measure`.
+- `file`: at DSD256 and above, a loud tone in the audio band leaked into the noise of 20 to 50 kHz, which then read too high: by 10 to 25 dB at DSD256, and by about 60 dB at DSD512. The spectrum of files above DSD64 now has a window that does not leak, and lines 43 Hz apart, as DSD64 has. Files at DSD64 read as before.
+
+## 0.4.0 - 2026-12-25
+
+**Stored results have to be measured again.** The analysis version is 5. `gate` and `compare` refuse a result of an older version, with status 1: "analysis version differs". If your CI compares with a stored result:
+
+1. Take the version of your converter that the stored result belongs to.
+2. Measure it with 0.4.0, with the same command and options as before.
+3. Store the new `results.json` in place of the old one.
+
+Only ringing, filter corners and group delay changed. Every other figure is calculated as in 0.3.0, so your limits for THD+N, SINAD, noise and the rest stay as they are.
+
+### Added
+
+- A [container image](docs/container.md) of the Linux x86-64 program, `ghcr.io/dsd-toolbox/audioproof`, built by the release workflow from the release file, with build provenance, for each release from 0.4.0.
+- `impulse.ringing` in `results.json`, for class A: the ringing at -60, -80 and -100 dB, as far down as the output can be read.
+- `filter_summary.measurable`, as `impulse` and `group_delay_us` have it.
+- Library: the module `onebit`, the impulse response of a DSD decoder without the noise of the DSD stream.
+
+### Changed
+
+- **Ringing, filter corners and group delay of a DSD to PCM converter (class A) are read without the noise of the test signal**, from single bits turned round in a DSD stream ([method](docs/accuracy.md#the-filter-of-a-dsd-decoder)). Before, at output rates of 88.2 kHz and more, they were mostly noise. Now they can be read down to about -116 dB with a 24-bit output, also at 48, 96 and 192 kHz.
+- **Breaking: `pre_ringing_samples` and `post_ringing_samples` count output samples for class A.** They counted samples at 352.8 kHz.
+- **Breaking: no figure and no plot where nothing could be measured.** The figures in `impulse`, `group_delay_us` and `filter_summary` are then null, for class A, B and C. They held numbers beside `"measurable": false`, and `filter_summary` had no mark at all. A program that reads them has to expect null.
+- For class A, `impulse.peak_index` and `reference_chain_ntf.impulse` are gone from `results.json`: they described the old test signal.
+- The published test signals of class A: `impulse.dsf` is replaced by `onebit_plain.dsf` and `onebit_turned.dsf`. `audioproof stimuli --check` with a list of 0.3.0 reports that as a difference.
+- The impulse test of class A plays another signal, twice: up to 12 seconds of DSD64 for an output rate of the 44.1 kHz family and 27 seconds for the 48 kHz family; at DSD256 up to 24 and 109 seconds. Writing the streams takes memory that does not grow with their length, 241 MiB at DSD256.
+- A class A converter whose output does not follow single bits, or changes by itself from run to run, has no impulse figures: `not_run` says why. The exit status changes only if you ask for the test with `--only`.
+
+No command, option or exit status was removed or changed.
+
 ## 0.3.0 - 2026-12-24
 
 Measuring PCM: rate converters, stages that keep the rate, and files that have to be identical. No figure of 0.2.1 changes.
+
+**Known limit, also in 0.2.1:** ringing, group delay and filter corners of a DSD to PCM converter are often lost in the noise of the test signal. `results.json` then says `"measurable": false`, but still holds numbers: do not use them ([accuracy](docs/accuracy.md#filter-figures-that-noise-hides)).
 
 ### Added
 
@@ -14,10 +90,16 @@ Measuring PCM: rate converters, stages that keep the rate, and files that have t
 - `resampler`: measures a PCM to PCM rate converter (class D) for each pair of rates: pass band, stop band, images, aliases, impulse response and group delay, each with its measurement floor. Before each pair the measurement has to find the known faults of a linear interpolation.
 - `pcm-stage`: measures a PCM to PCM stage that keeps the sample rate (class E): level and linearity, harmonics, noise and its shape in third octaves, and frequency response, with the floor of each figure. `--target FILE` reports the largest deviation from a response you state. Before a command is measured, a stage with a known fault has to read as its formula.
 
+### Changed
+
+- The program for Linux is about 18 % smaller: it no longer holds the table of its function names.
+
 ### Fixed
 
+- **A `[[device]]` with neither `command` nor `adapter` is an error.** It was measured as the built-in converter, so a forgotten command gave that one's good figures under the converter's name. For the built-in one write `adapter = "reference"`.
 - A converter that hangs or crashes at the first tone is run once. Before, every test started it again and waited for the time limit.
 - `modcheck --reference` could not pass in the Rust version: the two rows on the difference between channels were never measured. The built-in modulator's one stream stands for both channels again. Its results now record the bits of two channels, so `modcheck --compare` calls a `--reference` result of 0.2.1 different from one of 0.3.0, although the bits are the same.
+- `audio-verify --timeout` with a value that is no time above 0, such as `-1` or `nan`, is a usage error with status 2. Before, `-1` and `nan` ended with status 1, which the GitHub Action reported as `fail` instead of `error`, and `0` failed the decoder on every file.
 
 ## 0.2.1 - 2026-12-24
 
@@ -29,7 +111,7 @@ There is a tag `v0.2.0`, but no release of it: a converter that turned the level
 
 - **0.1.0 to 0.1.4 (Python) wrote tone levels 3.01 dB too low** in `results.json` and `results.csv`. They used the wrong reference: a full-scale sine read -3.01 dBFS. Affected are `fundamental_dbfs`, the multitone `tone_*_dbfs` and `residual_*_dbfs`, the J-Test `carrier_dbfs` and the linearity `measured_dbfs`, and any signal-to-noise ratio you worked out from one of them and a noise figure (3.01 dB too small).
   - Not affected: THD, THD+N, SINAD, dynamic range, noise figures, level errors, the plots, and every figure on the report pages.
-  - To correct an old file, add 3.01 dB to the figures named above. `metrics.analysis_version` tells old from new: 2 or lower needs the correction, 3 does not. The Rust version writes the right levels.
+  - To correct an old file, add 3.01 dB to the figures named above. `metrics.analysis_version` tells old from new: 2 or lower needs the correction, 3 or higher does not. The Rust version writes the right levels.
 
 ### Changed
 
@@ -38,7 +120,7 @@ There is a tag `v0.2.0`, but no release of it: a converter that turned the level
 ### Removed
 
 - **The Python version is gone from the main branch.** The project is now the Rust library and command line tool in `crates/`. The Python source stays in the history: the tag v0.1.4 has the last release, commit `9bf11baa8789` the last state. It is no longer maintained, and there will be no 0.1.5.
-- With it went what the Rust version does not have yet: report pages and conclusions, FLAC, the `modcheck` options `--output-ext`, `--floor` and `--keep`, and the commands `limits`, `stimuli`, `check`, `compare`, `init`, `schema` and `cache`.
+- With it went what the Rust version does not have yet: report pages and conclusions, FLAC, the `modcheck` options `--output-ext`, `--floor` and `--keep`, and the commands `limits`, `check`, `init`, `schema` and `cache`.
 - Dropped as well: the browser interface (`dsd-measure ui`), the setup programs for Windows and macOS, the prebuilt wheels, the GitHub Action `gate` on the main branch, and the example reports. The releases 0.1.x still have the action; a workflow that pins it to their tag needs the new address (see above).
 
 ### Added

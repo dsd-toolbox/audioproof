@@ -28,7 +28,7 @@ const KINDS: [&str; 10] = [
 ];
 
 /// What the fault does to the PCM on its way: `None` when it writes nothing at all.
-fn spoil(kind: &str, mut x: Vec<Vec<f64>>, rate: u32) -> Option<Vec<Vec<f64>>> {
+fn spoil(kind: &str, mut x: Vec<Vec<f64>>, rate: u32, float: bool) -> Option<Vec<Vec<f64>>> {
     match kind {
         "silent" => x.iter_mut().for_each(|c| c.fill(0.0)),
         "half" => x.iter_mut().flatten().for_each(|v| *v *= 0.5),
@@ -46,7 +46,39 @@ fn spoil(kind: &str, mut x: Vec<Vec<f64>>, rate: u32) -> Option<Vec<Vec<f64>>> {
         "delayed" => x.iter_mut().for_each(|c| {
             c.splice(0..0, vec![0.0; rate as usize / 200]);
         }),
+        // no fault: a converter that reads whole numbers only
+        "nofloat" if float => std::process::exit(5),
+        // no fault: a converter that refuses one channel
+        "stereoonly" if x.len() == 1 => std::process::exit(4),
+        // no fault: a converter that reads the format of a CD only
+        "cdonly" if x.len() != 2 || rate != 44_100 => std::process::exit(4),
         "crashing" => std::process::exit(3),
+        // the status a shell or a container gives for a program the kernel killed
+        "killed" => std::process::exit(137),
+        // killed after logging its input, so tests can prove it is not started again with other inputs
+        "killed_counted" => {
+            use std::io::Write;
+            let log = std::env::var("BAD_CONVERTER_LOG").unwrap();
+            let mut f = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(log)
+                .unwrap();
+            writeln!(f, "{} channel(s)", x.len()).unwrap();
+            std::process::exit(137)
+        }
+        // hangs, and leaves a line in the file it is told about, so that its runs can be counted
+        "counted" => {
+            use std::io::Write;
+            let log = std::env::var("BAD_CONVERTER_LOG").unwrap();
+            let mut f = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(log)
+                .unwrap();
+            writeln!(f, "{} channel(s)", x.len()).unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(600))
+        }
         "hanging" => std::thread::sleep(std::time::Duration::from_secs(600)),
         _ => {}
     }
@@ -74,7 +106,9 @@ fn bad_converter() {
             .collect();
         (x, 88_200)
     };
-    let Some(mut x) = spoil(kind, x, fs) else {
+    // the format field of a WAV header: 3 is floating point
+    let float = std::fs::read(input).unwrap().get(20) == Some(&3);
+    let Some(mut x) = spoil(kind, x, fs, float) else {
         return;
     };
     if kind == "at48" {
@@ -103,8 +137,10 @@ fn bad_converter() {
         // It turns everything within 1 ms of a peak down: cutting the peaks alone left edges that kept the modulator overloaded
         // for some inputs, depending on their last digit.
         let near = fs as usize / 1000;
+        let mut first = None;
         for c in x.iter_mut() {
             let peaks: Vec<usize> = (0..c.len()).filter(|&i| c[i].abs() > 0.72).collect();
+            first = first.or(peaks.first().copied());
             let mut done = 0;
             for i in peaks {
                 let end = (i + near + 1).min(c.len());
@@ -118,6 +154,14 @@ fn bad_converter() {
         let d = ReferenceDevice::new(rate)
             .pcm_to_dsd(&x, fs, "o", &mut work, &NoControl)
             .unwrap();
+        if let (Some(first), "latching") = (first, kind.as_str()) {
+            // from the first loud sample on it stands still at full output
+            let from = first * (rate / fs) as usize;
+            let mut bits = d.bits(0, 0, d.samples()).unwrap();
+            bits[from..].fill(1);
+            audioproof::dsd::write_file(output, Kind::Dsf, &[bits], rate).unwrap();
+            return;
+        }
         d.write_to(output, Kind::Dsf, &NoControl).unwrap();
     }
 }
@@ -328,6 +372,54 @@ fn a_test_asked_for_by_name_has_to_run() {
     assert_eq!(code, Some(0), "{err}");
 }
 
+/// A modulator that latches at full scale: status 1, and the fault in the first line and at the top of the file. One that reads no
+/// floating point has no fault: the signals above full scale are named as not measured.
+#[test]
+fn the_stress_test_names_a_modulator_that_latches() {
+    let dir = tempfile::tempdir().unwrap();
+    let measure = |kind: &str| {
+        let out = dir.path().join(format!("{kind}.json"));
+        let args = [
+            "measure",
+            "--device",
+            &converter(kind, "{rate}"),
+            "--class",
+            "B",
+            "--profile",
+            "tiny",
+            "--json",
+            "--only",
+            "stress",
+            "--out",
+            out.to_str().unwrap(),
+        ];
+        let (code, err) = run(&words(&args));
+        let said: Vec<String> = err
+            .lines()
+            .filter(|l| !l.starts_with('{'))
+            .map(String::from)
+            .collect();
+        (code, said, std::fs::read_to_string(&out).unwrap())
+    };
+    let (code, said, file) = measure("latching");
+    assert_eq!(code, Some(1), "{said:?}");
+    assert!(
+        said[0].starts_with("FAIL ") && said[0].contains("stands still"),
+        "{said:?}"
+    );
+    assert!(said.iter().any(|l| l.contains("does not come back")));
+    assert!(file.starts_with("{\n  \"FAIL\": ["), "{}", &file[..80]);
+    let (code, said, _) = measure("good");
+    assert!(code == Some(0) && said.is_empty(), "{code:?} {said:?}");
+    let (code, said, file) = measure("nofloat");
+    assert!(code == Some(0) && said.is_empty(), "{code:?} {said:?}");
+    let r: serde_json::Value = serde_json::from_str(&file).unwrap();
+    let s = &r["metrics"]["stress"];
+    assert_eq!(s["rows"].as_array().unwrap().len(), 6);
+    let why = s["not_measured"][0]["why"].as_str().unwrap();
+    assert!(why.contains("floating-point"), "{why}");
+}
+
 /// The matrix describes a device as `measure` does: half the level is a figure in the table. The other tools are left out here.
 #[test]
 fn matrix() {
@@ -342,6 +434,61 @@ fn matrix() {
             ])
         });
     }
+}
+
+/// A converter that refuses the input of the matrix is told from a broken one, and the options that are named measure it.
+#[test]
+fn matrix_with_the_input_a_converter_takes() {
+    let dir = tempfile::tempdir().unwrap();
+    let json = dir.path().join("m.json");
+    let go = |option: &str, kind: &str, rate: &str, more: &[&str]| {
+        let o = Command::new(env!("CARGO_BIN_EXE_audioproof"))
+            .args(["matrix", option, &format!("x={}", converter(kind, rate))])
+            .args(["--without", "sox,ffmpeg", "--out"])
+            .arg(&json)
+            .args(more)
+            .output()
+            .unwrap();
+        let text = String::from_utf8(o.stdout).unwrap();
+        println!("{text}{}", String::from_utf8_lossy(&o.stderr));
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&json).unwrap()).unwrap();
+        (o.status.code(), text, v)
+    };
+    for (option, kind, rate, said, more) in [
+        (
+            "--modulator",
+            "cdonly",
+            "2822400",
+            "does not take mono PCM at 88200 Hz, but it takes stereo PCM at 44100 Hz: measure it with --in-rate 44100 --channels 2.",
+            &["--in-rate", "44100", "--channels", "2"][..],
+        ),
+        (
+            "--decoder",
+            "stereoonly",
+            "0",
+            "does not take mono DSD, but it takes stereo DSD: measure it with --channels 2.",
+            &["--channels", "2"][..],
+        ),
+    ] {
+        let (code, text, _) = go(option, kind, rate, &[]);
+        assert_eq!(code, Some(1), "{text}");
+        assert!(text.contains(said), "{text}");
+        let (code, text, v) = go(option, kind, rate, more);
+        assert_eq!(code, Some(0), "{text}");
+        assert_eq!(v["input"]["channels"], 2);
+        let rows = v["rows"].as_array().unwrap();
+        assert!(rows.iter().any(|r| r["device"] == "x"), "{v}");
+        for r in rows {
+            // the converters here do nothing to the level
+            assert!(r["gain_db"].as_f64().unwrap().abs() < 0.01, "{r}");
+            assert!(r["sinad_db"].as_f64().unwrap() > 90.0, "{r}");
+        }
+    }
+    let (code, text, _) = go("--modulator", "crashing", "2822400", &[]);
+    assert_eq!(code, Some(1));
+    let said = "fails with mono PCM at 88200 Hz, and no other input that was tried works";
+    assert!(text.contains(said), "{text}");
 }
 
 /// A PCM rate converter is described as well: half the level is its gain, and a delay is its delay.
@@ -503,4 +650,135 @@ fn pcm_stage() {
     table("pcm-stage", "0", &DESCRIBED, &|cmd, _| {
         words(&["pcm-stage", "--command", cmd, "--rates", "44100"])
     });
+}
+
+/// The status of a program that was killed is explained: it is how a lack of memory ends.
+#[test]
+fn a_killed_converter_is_said_to_be_out_of_memory() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("r.json");
+    for (jobs, hint) in [("1", false), ("2", true)] {
+        let args = ["measure", "--class", "A", "--profile", "tiny", "--only"];
+        let more = ["levels,noise", "--jobs", jobs, "--device"];
+        let cmd = converter("killed", "0");
+        let last = [&cmd, "--out", out.to_str().unwrap()];
+        let (code, err) = run(&words(&[&args[..], &more[..], &last[..]].concat()));
+        assert_eq!(code, Some(1), "{err}");
+        assert!(err.contains("out of memory"), "{err}");
+        assert_eq!(err.contains("--jobs 1"), hint, "{err}");
+        let r = std::fs::read_to_string(&out).unwrap();
+        assert!(r.contains("out of memory"), "{r}");
+    }
+}
+
+/// A converter that was killed for lack of memory is run once, not tried again with other inputs or stereo.
+#[test]
+fn a_killed_converter_is_not_retried_with_other_inputs() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("log");
+    let cmd = converter("killed_counted", "0");
+    let o = Command::new(env!("CARGO_BIN_EXE_audioproof"))
+        .env("BAD_CONVERTER_LOG", &log)
+        .args(["matrix", "--without", "sox,ffmpeg"])
+        .args(["--modulator", &format!("x={cmd}")])
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    let text = String::from_utf8_lossy(&o.stdout);
+    assert!(text.contains("out of memory"), "{text}");
+    assert!(
+        !text.contains("no other input that was tried works"),
+        "{text}"
+    );
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "1 channel(s)\n");
+    std::fs::remove_file(&log).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_audioproof"))
+        .env("BAD_CONVERTER_LOG", &log)
+        .args(["measure", "--class", "A", "--profile", "tiny"])
+        .args(["--only", "levels,noise", "--device", &cmd])
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("out of memory"), "{err}");
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "1 channel(s)\n");
+}
+
+/// A converter that hangs is stopped once, and not started again: not by the other tests, and not with two channels. Every further
+/// run would wait for the time limit.
+#[test]
+fn a_hanging_converter_is_run_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("log");
+    let cmd = converter("counted", "0");
+    let o = Command::new(env!("CARGO_BIN_EXE_audioproof"))
+        .env("BAD_CONVERTER_LOG", &log)
+        .args(["measure", "--class", "A", "--profile", "tiny"])
+        .args(["--only", "levels,noise", "--timeout", "4"])
+        .args(["--device", &cmd])
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("--timeout"), "{err}");
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "1 channel(s)\n");
+    std::fs::remove_file(&log).unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_audioproof"))
+        .env("BAD_CONVERTER_LOG", &log)
+        .args(["matrix", "--without", "sox,ffmpeg", "--timeout", "4"])
+        .args(["--modulator", &format!("x={}", converter("counted", "0"))])
+        .output()
+        .unwrap();
+    assert_eq!(o.status.code(), Some(1));
+    let text = String::from_utf8_lossy(&o.stdout);
+    assert!(text.contains("--timeout"), "{text}");
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "1 channel(s)\n");
+}
+
+/// A converter that takes stereo only: one sentence with one channel, all figures with two. In a suite the other devices are
+/// measured all the same.
+#[test]
+fn a_converter_for_stereo_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("r.json");
+    let cmd = converter("stereoonly", "0");
+    let go = |channels: &str| {
+        let a = [
+            "measure",
+            "--device",
+            &cmd,
+            "--class",
+            "A",
+            "--profile",
+            "tiny",
+            "--only",
+            "levels,noise,polarity",
+            "--channels",
+            channels,
+            "--out",
+            out.to_str().unwrap(),
+        ];
+        run(&words(&a))
+    };
+    let (code, err) = go("1");
+    assert_eq!(code, Some(1), "{err}");
+    assert_eq!(err.matches("--channels 2").count(), 1, "{err}");
+    assert!(!out.exists() && !err.contains("noise: failed"), "{err}");
+    let (code, err) = go("2");
+    assert_eq!(code, Some(0), "{err}");
+    assert!(err.contains("less good"), "{err}");
+    let suite = dir.path().join("s.toml");
+    let text = format!(
+        "[suite]\nprofile = 'tiny'\n[[device]]\nname = 'one'\ncommand = '''{cmd}'''\n[[device]]\nname = 'two'\nchannels = 2\ncommand = '''{cmd}'''\n"
+    );
+    std::fs::write(&suite, text).unwrap();
+    // the result of an earlier run does not stay as if it were of this one
+    let old = dir.path().join("one/results.json");
+    std::fs::create_dir(dir.path().join("one")).unwrap();
+    std::fs::write(&old, "{}").unwrap();
+    let a = ["run", suite.to_str().unwrap(), "--only", "levels", "--out"];
+    let (code, err) = run(&[words(&a), words(&[dir.path().to_str().unwrap()])].concat());
+    assert_eq!(code, Some(1), "{err}");
+    assert!(!old.exists(), "{err}");
+    assert!(dir.path().join("two/results.json").exists(), "{err}");
 }

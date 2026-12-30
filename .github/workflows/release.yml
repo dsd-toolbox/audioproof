@@ -1,9 +1,11 @@
 # The release files on a v* tag, into a draft release that is published after a look at it:
 # one program each for Linux on x86-64 and on ARM (glibc 2.34 or newer) and for Windows on x86-64 (not signed),
-# SHA-256 sums and build provenance. Every program passes the whole test suite on its own system first, built the way it ships.
+# a software bill of materials for each, SHA-256 sums and build provenance.
+# Every program passes the whole test suite on its own system first, built the way it ships.
 # macOS builds from source: a program for it needs the signing keys, and this repository has none.
 # Nothing goes to crates.io from here.
-# A manual run is a dry run: it tests and builds the same files and makes no release.
+# The container image with the Linux x86-64 program goes to ghcr.io, with build provenance. The release does not wait for it.
+# A manual run is a dry run: it tests and builds the same files and the image, makes no release and pushes nothing.
 name: release
 
 on:
@@ -40,8 +42,6 @@ jobs:
             container: registry.access.redhat.com/ubi9/ubi@sha256:b53a088876cc7b894a4facb45f9e9833bd13f33c017208932ad24d263314c7b9
           - os: windows-2025
             target: x86_64-pc-windows-msvc
-    env:
-      TARGET: ${{ matrix.target }}
     steps:
       - name: Red Hat's Rust
         if: runner.os == 'Linux'
@@ -58,46 +58,169 @@ jobs:
         if: runner.os == 'Windows'
         run: rustup toolchain install 1.100.0 --profile minimal && rustup default 1.100.0
       - name: Test
-        run: rustc --version && cargo test --release --workspace --locked --no-fail-fast
-      - name: Build
-        run: cargo build --release --locked -p audioproof
-      - name: Pack
+        run: sh scripts/release-file.sh test
+      - name: Build and pack
+        run: sh scripts/release-file.sh pack dist
+      - name: The oldest glibc
+        if: runner.os == 'Linux'
+        # RHEL 9, Debian 12 and Ubuntu 22.04 have glibc 2.34 or newer. (A static musl build needs no glibc, but took 1.7 times
+        # as long with four tests at a time.)
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
-          name=audioproof-$version-$TARGET
-          mkdir "$name" dist
-          cp README.md CHANGELOG.md LICENSE-MIT LICENSE-APACHE NOTICE "$name/"
-          case $TARGET in *windows*) python=python ;; *) python=python3 ;; esac
-          $python -I scripts/third_party_licenses.py > "$name/THIRD-PARTY-LICENSES"
-          case $TARGET in
-            *windows*)
-              cp "target/release/audioproof.exe" "$name/"
-              "$name/audioproof.exe" --version
-              7z a -tzip "dist/$name.zip" "$name" > /dev/null ;;
-            *)
-              cp "target/release/audioproof" "$name/"
-              # RHEL 9, Debian 12 and Ubuntu 22.04 have glibc 2.34 or newer. (A static musl build needs no glibc, but took 1.7 times
-              # as long with four tests at a time.)
-              newest=$(objdump -T "$name/audioproof" | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n 1)
-              echo "newest glibc symbol: $newest"
-              [ "$(printf '%s\n' GLIBC_2.34 "$newest" | sort -V | tail -n 1)" = GLIBC_2.34 ] || { echo "::error::needs $newest"; exit 1; }
-              "$name/audioproof" --version
-              tar -czf "dist/$name.tar.gz" "$name" ;;
-          esac
+          newest=$(objdump -T target/release/audioproof | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n 1)
+          echo "newest glibc symbol: $newest"
+          [ "$(printf '%s\n' GLIBC_2.34 "$newest" | sort -V | tail -n 1)" = GLIBC_2.34 ] || { echo "::error::needs $newest"; exit 1; }
+      - name: The same bytes when somebody else builds it
+        if: runner.os == 'Linux'
+        run: sh scripts/repeat-release-file.sh dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
 
-  release:
+  # The container image of containers/audioproof: the Linux x86-64 program of the release file, in a Red Hat micro image.
+  # Built without any right to write; `publish-image` pushes exactly this file. A manual run builds and tests it too.
+  image:
     needs: build
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: x86_64-unknown-linux-gnu
+          path: dist
+      - name: The bill of materials has the fields that actions/attest asks for
+        # the job `release` attests it, and a dry run does not get there
+        run: jq -e '.bomFormat == "CycloneDX" and .serialNumber and .specVersion' dist/*.cdx.json
+      - name: Unpack the release file
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          [ "$(find dist -name '*.tar.gz' | wc -l)" = 1 ] || { find dist -type f; echo "::error::one archive is expected"; exit 1; }
+          mkdir containers/audioproof/root
+          tar -xzf "dist/audioproof-$version-x86_64-unknown-linux-gnu.tar.gz" --strip-components=1 -C containers/audioproof/root
+      - name: Build
+        run: >-
+          docker build -t audioproof
+          --build-arg "VERSION=$VERSION" --build-arg "REVISION=$GITHUB_SHA"
+          -f containers/audioproof/Containerfile containers/audioproof
+      - name: Check
+        run: >-
+          sh containers/audioproof/check-image.sh docker audioproof "$VERSION"
+          containers/audioproof/root/audioproof fuzz/corpus/flac/mono-16bit-constant.flac
+      - name: Pack
+        run: docker save audioproof | gzip > audioproof-image.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image
+          path: audioproof-image.tar.gz
+          if-no-files-found: error
+
+  publish-image:
+    # after `image`, which comes after `build`: the tag has been checked against the version, and every program passed its tests
+    needs: [build, image]
+    if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      packages: write # the image on ghcr.io, with the token of this run
+      id-token: write # build provenance
+      attestations: write
+    env:
+      IMAGE: ghcr.io/dsd-toolbox/audioproof
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image
+      - name: Push
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          minor=${version%.*}
+          # `latest` and X.Y only when this is the newest final release (of all, and of its own X.Y line)
+          newest=$(git ls-remote --tags --refs "https://github.com/$GITHUB_REPOSITORY" 'refs/tags/v*' | sed 's|.*refs/tags/v||' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          newest_minor=$(git ls-remote --tags --refs "https://github.com/$GITHUB_REPOSITORY" "refs/tags/v$minor.*" | sed 's|.*refs/tags/v||' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+          tags=$version
+          [ "$newest_minor" = "$version" ] && tags="$tags $minor"
+          [ "$newest" = "$version" ] && tags="$tags latest"
+          echo "tags: $tags"
+          echo "more=${tags#"$version"}" >> "$GITHUB_OUTPUT"
+          docker load -i audioproof-image.tar.gz
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          # only the version tag first: X.Y and latest follow when the attestation is in the registry
+          docker tag audioproof "$IMAGE:$version"
+          docker push "$IMAGE:$version"
+          digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$IMAGE:$version" | sed -n "s|^$IMAGE@||p")
+          [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest for $IMAGE:$version: $digest"; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "\`$IMAGE:$version@$digest\` (tags: $tags)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: The other tags, and the end of the login
+        env:
+          MORE: ${{ steps.push.outputs.more }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          for tag in $MORE; do
+            docker tag audioproof "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done
+      - name: Logout
+        if: ${{ always() }}
+        run: docker logout ghcr.io
+
+  # What was run on this commit, counted from the job records, for the release page. It only reads, and it holds no release up.
+  tested:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Count what was tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOT_COVERED: >-
+            audio hardware; converters of other projects, because the tests use the built-in ones and stand-ins with known faults;
+            and macOS as a ready-made program, because there is none.
+        run: |
+          count=.github/scripts/tested-before-release.sh
+          plan=https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/ci.md
+          if [ ! -f "$count" ]; then
+            echo "::warning::$count is not there, so the release page will not say what was tested"
+          elif ! bash "$count" --plan "$plan" --not-covered "$NOT_COVERED" > tested.md; then
+            echo "::warning::$count failed, so the release page will not say what was tested"
+            rm -f tested.md
+          fi
+          if [ -s tested.md ]; then cat tested.md; else echo "no figures"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tested
+          path: tested.md
+          if-no-files-found: ignore
+
+  release:
+    needs: [build, tested]
+    # `tested` may fail: the programs do not depend on it
+    if: ${{ !cancelled() && needs.build.result == 'success' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write # the draft release
-      id-token: write # build provenance
+      id-token: write # build provenance, bills of materials
       attestations: write
     steps:
       # for the changelog and its script only
@@ -106,21 +229,51 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          pattern: "*-*-*" # the files of the three programs, named after their targets; not `tested`
           path: dist
           merge-multiple: true
-      - name: Three files, and their sums
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true # without it the page has no block, see below
+        with:
+          name: tested
+          path: tested
+      - name: Three archives, their bills of materials, and the sums
+        id: files
         run: |
           cd dist
-          [ "$(find . -type f | wc -l)" = 3 ] || { find . -type f; echo "::error::three files are expected"; exit 1; }
-          sha256sum -- *.tar.gz *.zip | tee SHA256SUMS
+          [ "$(find . -type f | wc -l)" = 6 ] || { find . -type f; echo "::error::six files are expected"; exit 1; }
+          for file in *.tar.gz *.zip; do
+            name=${file%.tar.gz}; name=${name%.zip}
+            [ -s "$name.cdx.json" ] || { echo "::error::$file has no bill of materials"; exit 1; }
+          done
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          sha256sum -- *.tar.gz *.zip *.cdx.json | tee SHA256SUMS
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/*
+      # each bill of materials, bound to its archive
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/audioproof-${{ steps.files.outputs.version }}-x86_64-unknown-linux-gnu.tar.gz
+          sbom-path: dist/audioproof-${{ steps.files.outputs.version }}-x86_64-unknown-linux-gnu.cdx.json
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/audioproof-${{ steps.files.outputs.version }}-aarch64-unknown-linux-gnu.tar.gz
+          sbom-path: dist/audioproof-${{ steps.files.outputs.version }}-aarch64-unknown-linux-gnu.cdx.json
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/audioproof-${{ steps.files.outputs.version }}-x86_64-pc-windows-msvc.zip
+          sbom-path: dist/audioproof-${{ steps.files.outputs.version }}-x86_64-pc-windows-msvc.cdx.json
       - name: Draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           base=https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME
           sh scripts/release-notes.sh --link-base "$base" "${GITHUB_REF_NAME#v}" > notes.md
+          if [ -s tested/tested.md ]; then
+            { echo; cat tested/tested.md; } >> notes.md
+          else
+            echo "::warning::the release page does not say what was tested, see the job \"tested\""
+          fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
             --title "audioproof ${GITHUB_REF_NAME#v}" --notes-file notes.md dist/*

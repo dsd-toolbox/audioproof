@@ -2,14 +2,14 @@
 
 # audio-verify: is a decoder bit-exact?
 
-`audioproof audio-verify` checks a FLAC decoder in CI: every sample has to be right, and a damaged file must not crash it.
+`audioproof audio-verify` checks a FLAC decoder in CI: every sample has to be right, and a damaged file must not crash it. For the other direction see [is an encoder lossless?](encoder.md)
 
 <!-- docs-run: skip="needs a FLAC decoder" -->
 ```sh
 audioproof audio-verify --command "mydecoder {input} {output}" -o audio-verify
 ```
 
-The command decodes one FLAC file into a WAV file with integer samples of the same size: 8-bit files as 8-bit WAV, 24-bit as 24-bit. 12 and 20-bit samples sit at the top of 2 and 3 bytes, with zero bits below. The command runs without a shell and with your rights, so use only commands you trust.
+The command decodes one FLAC file into a WAV file with integer samples of the same size: 8-bit files as 8-bit WAV, 24-bit as 24-bit, 32-bit as 32-bit. 12 and 20-bit samples sit at the top of 2 and 3 bytes, with zero bits below. The command runs without a shell and with your rights, so use only commands you trust.
 
 ## What it does
 
@@ -26,7 +26,7 @@ A decoder that accepts a damaged file which the reference refuses is counted, no
 
 A mismatch names the channel and the first sample that differs. Look at the sample size first: `ffmpeg -i {input} {output}`, for example, writes 16-bit WAV for 8-bit and 24-bit files, and that is a true mismatch.
 
-One file may hold 2^28 samples, all channels counted. It then takes about 1 GiB of memory, and a small damaged file can claim that much. A decoder that crashes often can make the system write a memory dump each time; switch the dumps off on a CI machine before the check. FLAC is the only codec.
+One file may hold 2^28 samples, all channels counted. It then takes about 1 GiB of memory, and a small damaged file can claim that much. A decoder that crashes often can make the system write a memory dump each time; switch the dumps off on a CI machine before the check. FLAC is the only codec. Opus and WavPack are not planned: they are built when a project asks for them.
 
 ## As a GitHub Action
 
@@ -46,7 +46,7 @@ jobs:
           command: target/release/mydecoder {input} {output}
 ```
 
-Replace `COMMIT` with the full hash of a commit of audioproof, best that of the newest [release](https://github.com/dsd-toolbox/audioproof/releases). The commit fixes the version of the action and of the check. The action builds audioproof from source, so the job needs Rust 1.85 or newer. It is tested on Linux x86-64 only.
+Replace `COMMIT` with the full hash of a commit of audioproof, best that of the newest [release](https://github.com/dsd-toolbox/audioproof/releases); 0.2.1 is the first one with the action. The commit fixes the version of the action and of the check. The action builds audioproof from source, so the job needs Rust 1.85 or newer. It is tested on Linux x86-64 only. It checks decoders; for an [encoder](encoder.md), run the program itself.
 
 | Input | Default | Meaning |
 |---|---|---|
@@ -81,10 +81,11 @@ Two decoders were run on 2026-12-24 with the default settings and, as `--corpus`
 | [The official FLAC program](https://github.com/xiph/flac) | 1.5.0 | pass, 1791 of 1791 cases | 0 |
 | [rusty_flac](https://crates.io/crates/rusty_flac), function `decode`, through the example program | 0.7.1 | pass, 1791 of 1791 cases | 27 |
 
-`containers/audio-verify` builds an image with the official FLAC programs and the testbench files, and stops when a download differs from its recorded SHA-256. The image is not published.
+`containers/audio-verify` builds an image with the official FLAC programs and the testbench files (64 common, 11 uncommon and 11 faulty, CC0 1.0), and stops when a download differs from its recorded SHA-256. Without a container engine, `sh containers/audio-verify/build-reference.sh FOLDER` puts the same programs and files into an empty folder. The image is not published.
 
 ## See also
 
+- [Encoders](encoder.md): is the file really lossless?
 - [Command line options](../options.md#audio-verify)
 - [User guide](../user-guide.md)
 - [Security policy](../../SECURITY.md)

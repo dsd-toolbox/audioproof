@@ -1,6 +1,10 @@
 //! `analyse_file` on a small DSD64 file against what the Python 0.1.4 reports for the same file.
 use audioproof::control::NoControl;
-use audioproof::fileanalysis::analyse_file;
+use audioproof::dsd::{write_file, DsdFile, Kind};
+use audioproof::fileanalysis::{analyse_file, band_levels, spectrum, StreamStats};
+use audioproof::modulator::encode;
+use dsd_signal::fft::rfft;
+use dsd_signal::window::{get_window, Window};
 use serde_json::Value;
 use std::path::Path;
 
@@ -91,4 +95,92 @@ fn matches_python() {
         worst <= 0.01 + 1e-9,
         "spectrum differs by {worst} dB above -120 dB"
     );
+}
+
+/// 20 to 50 kHz of `bits`, in dB re a 0 dB SACD sine: the mean of FFTs of `n` points, a quarter of that apart.
+fn band_by_fft(bits: &[i8], rate: u32, window: Window, n: usize) -> f64 {
+    let w = get_window(window, n, true);
+    let bin = |hz: f64| (hz * n as f64 / rate as f64).ceil() as usize;
+    let (mut sum, mut count) = (0.0, 0);
+    for start in (0..=bits.len() - n).step_by(n / 4) {
+        let seg = &bits[start..start + n];
+        let x: Vec<f64> = seg.iter().zip(&w).map(|(&b, w)| b as f64 * w).collect();
+        sum += rfft(&x, n)[bin(20000.0)..bin(50000.0)]
+            .iter()
+            .map(|c| c.re * c.re + c.im * c.im)
+            .sum::<f64>();
+        count += 1;
+    }
+    // mean square of the band in the +-1 stream, over that of a sine of amplitude 0.5
+    let ms = 2.0 * sum / count as f64 / (n as f64 * w.iter().map(|w| w * w).sum::<f64>());
+    10.0 * (ms / 0.125).log10()
+}
+
+/// GitHub issue 35: a tone in the audio band must not leak into the noise of 20 to 50 kHz, which is very low from
+/// DSD256 on. The reference is the bitstream under a Kaiser window whose side lobes are more than 200 dB down.
+fn compare_noise_of_20_to_50_khz(mult: u32, amp: f64) {
+    let (fs, rate) = (352_800u32, 2_822_400 * mult);
+    let n = (5usize << 21) * mult as usize; // 3.7 s, so that chance stays well below 0.2 dB
+    let skip = 1usize << 20; // the start of the tone is wide-band by itself
+    let len = (n + skip).div_ceil((rate / fs) as usize);
+    let x: Vec<f64> = (0..len)
+        .map(|k| amp * (2.0 * std::f64::consts::PI * 997.0 * k as f64 / fs as f64).sin())
+        .collect();
+    let (mut bits, _) = encode(&x, fs, rate, None, 1.0).unwrap();
+    bits.drain(..skip);
+    bits.truncate(n);
+    let path = std::env::temp_dir().join(format!(
+        "audioproof-leak-{}-{mult}-{amp}.dsf",
+        std::process::id()
+    ));
+    write_file(&path, Kind::Dsf, std::slice::from_ref(&bits), rate).unwrap();
+    let got = DsdFile::open(&path).and_then(|f| spectrum(&f, &NoControl, (0.0, 1.0)));
+    let _ = std::fs::remove_file(&path);
+    let (freqs, psd) = got.unwrap();
+    let got = num(&band_levels(&freqs, &psd)[1]["db"][0]);
+    let want = band_by_fft(&bits, rate, Window::Kaiser(30.0), (1 << 18) * mult as usize);
+    let leaky = band_by_fft(&bits, rate, Window::Hann, 1 << 16);
+    let what = format!("DSD{} amplitude {amp}", 64 * mult);
+    println!("{what}: {got:.2} dB, reference {want:.2} dB, short Hann window {leaky:.2} dB");
+    assert!((got - want).abs() <= 0.2, "{what}: {got} against {want}");
+}
+
+/// GitHub issue 38: a silent channel beside one that plays.
+#[test]
+fn exact_silence_is_minus_infinity() {
+    let fs = 44_100;
+    let mut stats = StreamStats::new(2, fs, 3.0, 0.2);
+    let tone: Vec<f64> = (0..7 * fs)
+        .map(|k| 0.5 * (2.0 * std::f64::consts::PI * 1000.0 * k as f64 / fs as f64).sin())
+        .collect();
+    stats.update(&[tone, vec![0.0; 7 * fs as usize]]);
+    let levels = stats.levels();
+    assert!((num(&levels[0]["peak_dbfs"]) + 6.02).abs() < 0.01);
+    for k in ["peak_dbfs", "rms_dbfs", "peak_db_sacd", "rms_db_sacd"] {
+        assert_eq!(levels[1][k], "-inf", "{k}");
+    }
+    assert!(levels[1]["crest_db"].is_null());
+    let dr = stats.dr().unwrap();
+    assert_eq!(dr["channels"][1]["rms_top_dbfs"], "-inf");
+    assert_eq!(dr["channels"][1]["dr_db"], 0.0);
+}
+
+#[test]
+fn noise_of_20_to_50_khz_in_silence_dsd256() {
+    compare_noise_of_20_to_50_khz(4, 0.0);
+}
+
+#[test]
+fn noise_of_20_to_50_khz_beside_a_tone_dsd128() {
+    compare_noise_of_20_to_50_khz(2, 0.25);
+}
+
+#[test]
+fn noise_of_20_to_50_khz_beside_a_tone_dsd256() {
+    compare_noise_of_20_to_50_khz(4, 0.25);
+}
+
+#[test]
+fn noise_of_20_to_50_khz_beside_a_tone_dsd512() {
+    compare_noise_of_20_to_50_khz(8, 0.25);
 }

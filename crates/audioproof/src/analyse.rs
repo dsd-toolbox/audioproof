@@ -7,7 +7,7 @@
 //! number). Tolerance against the Python: every figure within 1e-9 dB (the FFT differs in the last
 //! bits); counts, flags and bin positions equal.
 
-use crate::levels::ref_dbfs;
+use crate::levels::{amp_to_db, db_value, ref_dbfs};
 use dsd_signal::fft::{rfft, rfftfreq, unwrap};
 use serde_json::{json, Map, Value};
 use std::f64::consts::PI;
@@ -29,14 +29,6 @@ pub const DR_SPREAD_FLAG_DB: f64 = 1.0;
 pub const LINE_OVER_MEDIAN_DB: f64 = 15.0;
 pub const LINE_NEIGHBOURHOOD: usize = 100;
 
-fn jf(x: f64) -> Value {
-    if x.is_finite() {
-        json!(x)
-    } else {
-        Value::Null
-    }
-}
-
 /// 7-term Blackman-Harris window of `n` points.
 pub fn bh7(n: usize) -> Vec<f64> {
     (0..n)
@@ -51,7 +43,13 @@ pub fn bh7(n: usize) -> Vec<f64> {
         .collect()
 }
 
+/// A power in dB: minus infinity for exact zero, not a number for a ratio of nothing to nothing.
 pub fn db(p: f64) -> f64 {
+    10.0 * p.log10()
+}
+
+/// A power in dB for a curve that is drawn: a line needs a number, also where there is nothing.
+pub(crate) fn db_drawn(p: f64) -> f64 {
     10.0 * p.max(1e-300).log10()
 }
 
@@ -226,22 +224,22 @@ pub fn tone_metrics(
         }
     }
     let mut res = Map::new();
-    res.insert("fundamental_dbfs".into(), jf(db(fund) + SINE_REF_DB));
+    res.insert("fundamental_dbfs".into(), db_value(db(fund) + SINE_REF_DB));
     res.insert(
         "thd_db".into(),
         if harm.is_empty() {
             Value::Null
         } else {
-            jf(db(hp / fund))
+            db_value(db(hp / fund))
         },
     );
-    res.insert("thdn_db".into(), jf(db(noise_total / fund)));
-    res.insert("thdn_a_db".into(), jf(db(noise_w / fund_w)));
-    res.insert("sinad_db".into(), jf(-db(noise_total / fund)));
+    res.insert("thdn_db".into(), db_value(db(noise_total / fund)));
+    res.insert("thdn_a_db".into(), db_value(db(noise_w / fund_w)));
+    res.insert("sinad_db".into(), db_value(-db(noise_total / fund)));
     res.insert(
         "noise_dbfs".into(),
         if noise_total > hp {
-            jf(db(noise_total - hp) + SINE_REF_DB)
+            db_value(db(noise_total - hp) + SINE_REF_DB)
         } else {
             Value::Null
         },
@@ -250,7 +248,7 @@ pub fn tone_metrics(
         "largest_harmonic".into(),
         match top {
             None => Value::Null,
-            Some((h, v)) => json!({"order": h, "db": db(v / fund)}),
+            Some((h, v)) => json!({"order": h, "db": db_value(db(v / fund))}),
         },
     );
     if let Some(wide) = thd_wide_hz {
@@ -305,7 +303,7 @@ pub fn tone_metrics(
         res.insert(
             "thd_wide_db".into(),
             if wp > 0.0 {
-                jf(db(wp / fund))
+                db_value(db(wp / fund))
             } else {
                 Value::Null
             },
@@ -313,17 +311,17 @@ pub fn tone_metrics(
         res.insert(
             "thd_wide_bound_db".into(),
             if tot > 0.0 {
-                jf(db(tot / fund))
+                db_value(db(tot / fund))
             } else {
                 Value::Null
             },
         );
         res.insert("thd_wide_hz".into(), json!(wide.min(0.45 * fs)));
     }
-    res.insert("thd_percent".into(), jf(100.0 * (hp / fund).sqrt()));
+    res.insert("thd_percent".into(), json!(100.0 * (hp / fund).sqrt()));
     res.insert(
         "thdn_percent".into(),
-        jf(100.0 * (noise_total / fund).sqrt()),
+        json!(100.0 * (noise_total / fund).sqrt()),
     );
     Value::Object(res)
 }
@@ -348,7 +346,7 @@ pub fn dynamic_range(x: &[f64], fs: f64, f0: f64, nfft: usize, band: (f64, f64))
     // a converter that turns quiet music down turns its noise down with it: what the tone lost is lost range. A tone that came out
     // louder than it should earns nothing.
     let lost = (tone - want).min(0.0);
-    let mut res = json!({"dr_db": ref_rms + lost - db(n_un), "dr_a_db": ref_rms + lost - db(n_a), "noise_dbfs": db(n_un) + SINE_REF_DB, "noise_a_dbfs": db(n_a) + SINE_REF_DB});
+    let mut res = json!({"dr_db": ref_rms + lost - db(n_un), "dr_a_db": ref_rms + lost - db(n_a), "noise_dbfs": db_value(db(n_un) + SINE_REF_DB), "noise_a_dbfs": db_value(db(n_a) + SINE_REF_DB)});
     if tone.is_nan() || (tone - want).abs() > DR_TONE_WITHIN_DB {
         res["dr_db"] = Value::Null;
         res["dr_a_db"] = Value::Null;
@@ -453,7 +451,7 @@ pub fn noise_floor(
         } else {
             pyfmt_band(lo, hi)
         };
-        b.insert(name, jf(db(s) + SINE_REF_DB));
+        b.insert(name, db_value(db(s) + SINE_REF_DB));
     }
     let aw = aw_lin(nfft, fs);
     let pw = mul(&p, &aw);
@@ -469,8 +467,8 @@ pub fn noise_floor(
         .filter(|&i| f[i] > 19000.0 && f[i] < 21000.0)
         .map(|i| p[i])
         .collect();
-    let out = json!({"bands": b, "a_weighted_dbfs": db(aws) + SINE_REF_DB, "unweighted_dbfs": db(uws) + SINE_REF_DB,
-        "density_1k_dbfs_hz": jf(db(mean(&m1) / df) + SINE_REF_DB), "density_20k_dbfs_hz": jf(db(mean(&m2) / df) + SINE_REF_DB),
+    let out = json!({"bands": b, "a_weighted_dbfs": db_value(db(aws) + SINE_REF_DB), "unweighted_dbfs": db_value(db(uws) + SINE_REF_DB),
+        "density_1k_dbfs_hz": db_value(db(mean(&m1) / df) + SINE_REF_DB), "density_20k_dbfs_hz": db_value(db(mean(&m2) / df) + SINE_REF_DB),
         "bin_hz": df, "averages": welch_segments(x.len(), nfft, nseg, 0.5)});
     (out, f, p)
 }
@@ -505,11 +503,11 @@ pub fn ultrasonic_peak(
         if fc * third < hi {
             dens.insert(
                 format!("{}", fc as i64),
-                jf(dens_of(fc / third, fc * third)),
+                db_value(dens_of(fc / third, fc * third)),
             );
             narrow.insert(
                 format!("{}", fc as i64),
-                jf(dens_of(fc - 1000.0, fc + 1000.0)),
+                db_value(dens_of(fc - 1000.0, fc + 1000.0)),
             );
         }
     }
@@ -519,7 +517,7 @@ pub fn ultrasonic_peak(
         centres.push(c);
         c *= 2f64.powf(1.0 / 3.0);
     }
-    let (mut best, mut bd) = (None, -1e9);
+    let (mut best, mut bd) = (None, f64::NEG_INFINITY);
     for &c in &centres {
         let d = dens_of(c / third, c * third);
         if d > bd {
@@ -535,10 +533,10 @@ pub fn ultrasonic_peak(
                 .filter(|&i| f[i] >= lo && f[i] < up.min(fs / 2.0))
                 .map(|i| p[i])
                 .sum();
-            integ.insert(pyfmt_band(lo, up), jf(db(s) + SINE_REF_DB));
+            integ.insert(pyfmt_band(lo, up), db_value(db(s) + SINE_REF_DB));
         }
     }
-    json!({"peak_hz": best, "peak_density_dbfs_hz": bd, "peak_at_band_edge": edge, "density_dbfs_hz": dens, "density_narrow_dbfs_hz": narrow, "bin_hz": df,
+    json!({"peak_hz": best, "peak_density_dbfs_hz": db_value(bd), "peak_at_band_edge": edge, "density_dbfs_hz": dens, "density_narrow_dbfs_hz": narrow, "bin_hz": df,
            "averages": welch_segments(x.len(), nfft, nseg, 0.5), "integrated_dbfs": integ})
 }
 
@@ -558,7 +556,7 @@ pub fn imd_smpte(x: &[f64], fs: f64, nfft: usize, f1: f64, f2: f64, orders: usiz
             amp += lp.sqrt();
         }
     }
-    json!({"imd_db": db(sb / r), "imd_percent": 100.0 * (sb / r).sqrt(), "imd_db_amplitude_sum": db(amp * amp / r)})
+    json!({"imd_db": db_value(db(sb / r)), "imd_percent": 100.0 * (sb / r).sqrt(), "imd_db_amplitude_sum": db_value(db(amp * amp / r))})
 }
 
 /// CCIF IMD: difference products up to third order.
@@ -586,7 +584,7 @@ pub fn imd_ccif(x: &[f64], fs: f64, nfft: usize, f1: f64, f2: f64) -> Value {
         }
     }
     let s = p1.sqrt() + p2.sqrt();
-    json!({"imd_db": db(lv / r), "imd_percent": 100.0 * (lv / r).sqrt(), "imd_db_iec": db(lv / (s * s))})
+    json!({"imd_db": db_value(db(lv / r)), "imd_percent": 100.0 * (lv / r).sqrt(), "imd_db_iec": db_value(db(lv / (s * s)))})
 }
 
 /// Distortion-free range of a multitone: tone level minus the highest in-between residual bin.
@@ -638,8 +636,8 @@ pub fn multitone_metrics(
         let rmax = resid.iter().cloned().fold(f64::MIN, f64::max);
         let rmean = mean(&resid);
         res.insert(label.into(), json!({
-            "tone_min_dbfs": db(tmin) + SINE_REF_DB, "tone_mean_dbfs": db(mean(&tone_p)) + SINE_REF_DB, "residual_max_dbfs": db(rmax) + SINE_REF_DB, "residual_mean_dbfs": db(rmean) + SINE_REF_DB,
-            "distortion_free_range_db": db(tmin) - db(rmax), "per_tone_snr_db": tone_p.iter().map(|&v| db(v) - db(rmean)).collect::<Vec<_>>()}));
+            "tone_min_dbfs": db_value(db(tmin) + SINE_REF_DB), "tone_mean_dbfs": db_value(db(mean(&tone_p)) + SINE_REF_DB), "residual_max_dbfs": db_value(db(rmax) + SINE_REF_DB), "residual_mean_dbfs": db_value(db(rmean) + SINE_REF_DB),
+            "distortion_free_range_db": db_value(db(tmin) - db(rmax)), "per_tone_snr_db": tone_p.iter().map(|&v| db_value(db(v) - db(rmean))).collect::<Vec<_>>()}));
     }
     res.insert("headline".into(), res["averaged"].clone());
     Value::Object(res)
@@ -724,7 +722,7 @@ pub fn jtest_metrics(
         .filter(|&(o, v)| v > local_noise(o) * gain && v > get(&expect, o).unwrap() * gain)
         .collect();
     let count = side.iter().filter(|e| db(e.1) > -130.0).count();
-    let mut res = json!({"carrier_dbfs": db(carrier) + SINE_REF_DB, "noise_floor_db": db(floor / carrier), "bin_hz": fs / nfft as f64,
+    let mut res = json!({"carrier_dbfs": db_value(db(carrier) + SINE_REF_DB), "noise_floor_db": db_value(db(floor / carrier)), "bin_hz": fs / nfft as f64,
         "sidebands_detected": found.len(), "sidebands_above_minus130": count, "note": "file-level jitter test (arithmetic only)"});
     if found.is_empty() {
         res["largest_sideband_db"] = Value::Null;
@@ -736,7 +734,7 @@ pub fn jtest_metrics(
                 top = *e;
             }
         }
-        res["largest_sideband_db"] = json!(db(top.1 / carrier));
+        res["largest_sideband_db"] = db_value(db(top.1 / carrier));
         res["largest_sideband_order"] = json!(top.0);
     }
     res
@@ -770,7 +768,7 @@ pub fn linearity(
                 tone_bin(f0, n, fs),
                 LOBE,
             )) + SINE_REF_DB;
-            json!({"level_dbfs": lv, "measured_dbfs": meas, "error_db": meas - lv})
+            json!({"level_dbfs": lv, "measured_dbfs": db_value(meas), "error_db": db_value(meas - lv)})
         })
         .collect();
     Value::Array(out)
@@ -806,7 +804,7 @@ pub fn channel_match(a: &[f64], b: &[f64], fs: f64, f0: f64, nfft: usize) -> Val
 
 pub fn dc_offset(x: &[f64]) -> Value {
     let m = mean(x);
-    json!({"dc": m, "dc_dbfs": 20.0 * m.abs().max(1e-300).log10()})
+    json!({"dc": m, "dc_dbfs": db_value(amp_to_db(m.abs()))})
 }
 
 /// Where the largest magnitude is; 0 for an empty slice.
@@ -901,7 +899,7 @@ pub fn step_metrics(s: &[f64], fs: f64) -> Value {
         0
     };
     let settle = last.map_or(0.0, |l| (l as f64 - start as f64) / fs * 1000.0);
-    json!({"overshoot_percent": jf(over), "settle_1pct_ms": settle, "final": fin})
+    json!({"overshoot_percent": over, "settle_1pct_ms": settle, "final": fin})
 }
 
 /// Magnitude (dB) and unwrapped phase of an impulse response, frequency axis in Hz.
@@ -974,7 +972,10 @@ pub fn response_metrics(f: &[f64], mag_db: &[f64], ref_f: f64, passband: (f64, f
     Value::Object(out)
 }
 
-/// Largest non-harmonic component below Nyquist relative to the tone (dB) and its frequency.
+/// Highest non-harmonic line of the spectrum below Nyquist relative to the tone (dB) and its frequency.
+///
+/// One line of the spectrum is read, against the whole tone: a steady tone, which the window spreads over several lines, reads
+/// 4.20 dB below its level. `alias_tones` and `image_rejection` in the results do not use this and have the full level.
 pub fn alias_images(x: &[f64], fs: f64, f0: f64, nfft: usize) -> Value {
     let p = power_spectrum(x, nfft, Win::Bh7);
     let k0 = tone_bin(f0, nfft, fs);
@@ -999,7 +1000,7 @@ pub fn alias_images(x: &[f64], fs: f64, f0: f64, nfft: usize) -> Value {
         .map(|(v, &s)| if s { 0.0 } else { *v })
         .collect();
     let i = argmax_first(&q);
-    json!({"image_db": db(q[i] / r), "image_hz": freqs(nfft, fs)[i]})
+    json!({"image_db": db_value(db(q[i] / r)), "image_hz": freqs(nfft, fs)[i]})
 }
 
 fn argmax_first(q: &[f64]) -> usize {
@@ -1052,8 +1053,8 @@ pub fn spur_report(x: &[f64], fs: f64, f0: f64, nfft: usize, floor_db: f64) -> V
         0.0
     };
     let (bdb, bhz, _) = top(&|f| f > 20000.0);
-    json!({"audio_band": {"db": adb, "hz": ahz, "line": over >= LINE_OVER_MEDIAN_DB, "over_median_db": over},
-           "above_audio": {"db": bdb, "hz": bhz}, "count_above": npk})
+    json!({"audio_band": {"db": db_value(adb), "hz": ahz, "line": over >= LINE_OVER_MEDIAN_DB, "over_median_db": over},
+           "above_audio": {"db": db_value(bdb), "hz": bhz}, "count_above": npk})
 }
 
 /// Sliding-window density of +1 bits (fraction).

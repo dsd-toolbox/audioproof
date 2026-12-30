@@ -2,12 +2,13 @@
 
 # Command line options
 
-Every command and option of the `audioproof` program, version 0.3.0. A test compares this page with the help text of the program.
+Every command and option of the `audioproof` program, version 0.4.0 and `main` after it. A test compares this page with the help text of the program.
 
 | Command | What it does |
 |---|---|
 | `quick` | measures one converter: the built-in reference, a known tool, or any command with `{input}` and `{output}` |
 | `run` | runs a suite file (TOML) and writes `results.json` for each device |
+| `compare-devices` | measures every converter of a suite file with the same signals and makes [one table](#many-converters-in-one-table) of them |
 | `measure` | measures a class A, B or C device given by a command, with free choice of rates and tests |
 | `modcheck` | judges a modulator at DSD512 and DSD1024 against [fixed limits](#the-modulator-check); with `--source dsd64` a DSD to DSD converter |
 | `null` | compares two WAV or AIFF files after aligning them, or one DSD file through two or more [decoders](#the-null-test) |
@@ -19,7 +20,7 @@ Every command and option of the `audioproof` program, version 0.3.0. A test comp
 | `matrix` | measures with [other modulators and decoders](#the-matrix) than the built-in ones beside the device |
 | `gate` | compares two results and [fails](#the-gate) when the new one is worse than its repeatability allows |
 | `compare` | compares two results measured with [`--repeat`](#repeatability-intervals) and marks the figures that differ |
-| `audio-verify` | checks that a [FLAC decoder is bit-exact](audio-verify/README.md) and survives damaged files |
+| `audio-verify` | checks that a [FLAC decoder is bit-exact](audio-verify/README.md) and survives damaged files; with `--encoder`, that a [FLAC encoder is lossless](audio-verify/encoder.md) |
 | `flac-decode` | decodes a FLAC file with the strict reference reader into a WAV file |
 | `dr` | dynamic range, loudness, peaks and clipping of a file or a folder (WAV, AIFF, DSF, DSDIFF) |
 | `file` | level, dynamic range and spectrum of a DSF or DSDIFF file |
@@ -27,7 +28,11 @@ Every command and option of the `audioproof` program, version 0.3.0. A test comp
 | `stimulus` | writes a sine through the reference modulator |
 | `versions` | prints versions |
 
-`quick`, `run` and `measure` do several tests at a time: one for each processor core, at most four, or as many as `--jobs` says. The figures do not depend on it. Each one takes memory: the quick profile at DSD64 needs about 0.25 GB with one job and 0.75 GB with four.
+`quick`, `run` and `measure` do several tests at a time: one for each processor core, at most four, or as many as `--jobs` says. The figures do not depend on it. Each one takes memory: the quick profile at DSD64 needs about 0.25 GB with one job and 0.75 GB with four, and each converter that runs as a command needs its own.
+
+On Linux, fewer tests run side by side when memory is short, also with `--jobs`. The first, short run of a converter shows what it needs, and from then on one is started beside others only when there is room for it. The memory limit of a container or a service counts (control groups, version 2). In such a group, files that were read lately count as used, so more may be held back there than is needed. When fewer converted side by side than asked, the terminal says how many, and `results.json` has it under `jobs`; with `--repeat` or `--channels 2` it is the number of the run that had the fewest. This is an estimate: a converter that suddenly needs much more can still run out of memory.
+
+A converter that is killed (signal 9, or status 137 from a shell or a container) is reported as out of memory. When the system has not counted such a kill, the message says "most likely".
 
 A wrong option or value ends with status 2 and a message that starts with `error:`. A file that cannot be read ends with status 1.
 
@@ -50,6 +55,7 @@ Rates are in Hz: a DSD rate such as 2822400 (DSD64) or 11289600 (DSD256), a PCM 
 | `--target-rate HZ` | class C: the DSD rate the converter writes (default 11289600) |
 | `--source pcm\|dsd64` | class B: `dsd64` feeds DSD64 made by the reference modulator instead of PCM |
 | `--in-rate HZ` | PCM rate of the test signals (default 88200) |
+| `--channels N` | `2`: feed the converter stereo, with another signal in each channel, measure both and report the less good one ([two channels](#two-channels)) |
 | `--profile quick\|full\|gate\|tiny` | how much is measured (default `quick`). `full` has longer signals and finer steps. `gate` runs four tests: the reference floor, levels, noise and alias tones. `tiny` is for the tests of the program |
 | `-j`, `--jobs N` | tests at a time (default: one for each processor core, at most 4) |
 | `--repeat N` | [repeatability intervals](#repeatability-intervals) over N runs, 8 or more |
@@ -71,6 +77,21 @@ Rates are in Hz: a DSD rate such as 2822400 (DSD64) or 11289600 (DSD256), a PCM 
 | `--timeout SECONDS` | longest time a converter may take for one file (default 3600) |
 | `--json` | progress as JSON lines |
 
+### compare-devices
+
+`audioproof compare-devices SUITE`, where SUITE is a [suite file](#the-suite-file). See [many converters in one table](#many-converters-in-one-table).
+
+| Option | Meaning |
+|---|---|
+| `--sort sinad\|thd\|dr\|noise\|imd\|images\|speed\|memory` | the column to sort by, best first (default `sinad`) |
+| `--format markdown\|csv\|json` | what is printed (default `markdown`) |
+| `--profile quick\|full\|gate\|tiny` | instead of the profile in the file |
+| `-j`, `--jobs N` | tests at a time |
+| `--repeat N` | [repeatability intervals](#repeatability-intervals) over N runs, 8 or more |
+| `-o`, `--out FOLDER` | write `comparison.md`, `comparison.csv` and `comparison.json` into this folder as well |
+| `--timeout SECONDS` | longest time a converter may take for one file (default 3600) |
+| `--json` | progress as JSON lines |
+
 ### measure
 
 `audioproof measure --device DEVICE` measures one device and writes one JSON file.
@@ -82,6 +103,7 @@ Rates are in Hz: a DSD rate such as 2822400 (DSD64) or 11289600 (DSD256), a PCM 
 | `--rate HZ`, `--out-rate HZ`, `--target-rate HZ`, `--source pcm\|dsd64`, `--in-rate HZ` | as for [`quick`](#quick) |
 | `--profile quick\|full\|gate\|tiny` | as for `quick` |
 | `--only TEST ...` | run only these tests |
+| `--channels N` | `2`: feed the converter stereo, with another signal in each channel, measure both and report the less good one ([two channels](#two-channels)) |
 | `--rates HZ,HZ` | more DSD rates for the rate table |
 | `--plots FOLDER` | write the SVG plots there |
 | `-j`, `--jobs N`, `--repeat N`, `--timeout SECONDS`, `--json` | as for `quick` |
@@ -159,6 +181,7 @@ See [PCM stages](#pcm-stages).
 | `--command COMMAND` | the stage, with `{input}` and `{output}` |
 | `--reference` | measure the built-in stage that changes nothing |
 | `--rates HZ ...` | sample rates from 32000 to 768000 (default `44100 96000`) |
+| `--channels N` | `2`: feed the stage stereo and measure both channels ([two channels](#two-channels)) |
 | `--target FILE` | a response to compare with |
 | `-o`, `--out FILE` | write every figure and curve to this JSON file |
 | `--timeout SECONDS` | longest time the stage may take for one file (default 3600) |
@@ -195,6 +218,8 @@ See [the matrix](#the-matrix).
 | `--decoder DECODER` | a class A device: `ffmpeg`, `dsd2pcm`, `sox-dsd` or `NAME=COMMAND`; may be given more than once |
 | `--modulator NAME=COMMAND` | a class B device; may be given more than once |
 | `--rate HZ` | DSD rate (default 2822400) |
+| `--in-rate HZ` | PCM rate the class B devices are fed with: `44100`, `88200` (default), `176400` or `352800` |
+| `--channels N` | `2`: feed every device stereo, with the same signal in both channels, and measure the left one |
 | `--sox PROGRAM`, `--ffmpeg PROGRAM` | where SoX-DSD and ffmpeg are (default: on the search path) |
 | `--without sox\|ffmpeg` | leave the rows of this tool out |
 | `-o`, `--out FILE` | write the figures as JSON |
@@ -225,9 +250,12 @@ See [audio-verify](audio-verify/README.md).
 
 | Option | Meaning |
 |---|---|
-| `--command COMMAND` | the decoder, with `{input}` and `{output}` |
+| `--command COMMAND` | the decoder or encoder, with `{input}` and `{output}` |
+| `--encoder` | the command is an encoder: `{input}` is a WAV file, `{output}` the FLAC file ([encoders](audio-verify/encoder.md)) |
+| `--flac COMMAND` | with `--encoder`: the official FLAC program, 1.4.0 or newer, the second reader (default: `flac`, if it is there) |
+| `--level N` | with `--encoder`: setting 0 to 8 of the official program for size and time, compared on `--corpus` (default 5) |
 | `--codec flac` | the codec; FLAC is the only one |
-| `--corpus FOLDER` | more `.flac` files, all of them valid |
+| `--corpus FOLDER` | more `.flac` files (`.wav` with `--encoder`), all of them valid |
 | `--fuzz N` | number of files with random damage (default 200) |
 | `--seed N` | seed of the random damage (default 1) |
 | `--corrupt-per-file N` | flipped bits for each file (default 24) |
@@ -236,7 +264,7 @@ See [audio-verify](audio-verify/README.md).
 
 ### flac-decode
 
-`audioproof flac-decode INPUT.flac OUTPUT.wav`. It reads files with 4 to 24 bits for each sample; any other file ends with `unsupported stream` and status 1. No options of its own.
+`audioproof flac-decode INPUT.flac OUTPUT.wav`. It reads files with 4 to 32 bits for each sample; any other file ends with `unsupported stream` and status 1. No options of its own.
 
 | Option | Meaning |
 |---|---|
@@ -310,6 +338,7 @@ audioproof compare old new
 | `not told apart` | the intervals overlap or touch |
 | `at the floor` | both figures are within 6 dB of the floor of the reference chain or beyond it, and if the intervals are apart, the less good one with every run |
 | `floor not known` | the intervals do not overlap, but no floor was measured for this figure |
+| `silent` | the noise is exact silence in the new result only: the converter gave no noise to read, which is not a lower noise |
 | `too uneven` | the intervals overlap only because they are wider than 20 dB together, for example when a converter was mute in one run |
 | `not in both` | one result does not have the figure |
 
@@ -318,6 +347,116 @@ When only one of the two is at the floor, the change reads `or more`: the floor 
 The status is 0 when no figure is worse, 1 when one is, and 2 when none is worse but one could not be compared. Results that do not belong together are refused with status 1: another DSD rate, class, profile, input rate, output rate or analysis version, a failed test, or no intervals. `compare` finds small differences; `gate` is the check for a release, with fixed tolerances. `--json FILE` writes the rows.
 
 `measure`, `quick` and `run` end with status 1 when a test failed, when a test you named with `--only` could not be measured, and when nothing was measured at all. A test that does not exist for the device, such as alias images of a modulator, is named and does no harm. A converter has failed when it does not start, ends with an error, writes another DSD rate than it was asked for, another number of channels, or far too little or too much sound. After an hour it is stopped; `--timeout SECONDS` changes that.
+
+## Many converters in one table
+
+<!-- docs-run: skip="needs converters" -->
+```sh
+audioproof compare-devices converters.toml --sort noise -o comparison
+```
+
+The file is a [suite file](#the-suite-file), the same one `run` takes. Every `[[device]]` is a row, and one more for each DSD rate in its `rates`:
+
+<!-- docs-run: skip="an example, not a command" -->
+```toml
+[[device]]
+name = "one"
+class = "B"
+command = "one {input} {output} --rate {rate}"
+rates = [5644800]
+
+[[device]]
+name = "two, reads 16-bit 44.1 kHz only"
+class = "B"
+command = "two -i {input} -o {output}"
+in_rate = 44100
+input_format = "pcm16"
+container = "localhost/two:1.4"
+```
+
+The table is printed as Markdown, or as `--format csv` or `json`. With `-o FOLDER`, or `out` in the file, all three are written there as `comparison.md`, `.csv` and `.json`. `--sort` takes `sinad` (default), `thd`, `dr`, `noise`, `imd`, `images`, `speed` or `memory`, and the best comes first. A converter whose noise is [exact silence](#exact-silence) comes last when sorted by noise. Rows of another class or DSD rate cannot be compared, so they are sorted by themselves.
+
+- **The floor of the method** stands below the converters: the built-in converter of the same class and rate, measured in the same way with the same kind of file. A figure within 6 dB of it or beyond it has a `*`: the converter may be better than the figure.
+- **Levels are made equal.** Every figure is referred to the level of the input, so a converter that is 6 dB quieter does not look better or worse for it. The column Level says what each one does to the level ([why](accuracy.md#what-the-figures-refer-to)).
+- **What a converter reads.** `in_rate` and `input_format` set the PCM file of a class B converter. 16 and 24 bits get TPDF dither, another one for every signal, and their floor is the built-in modulator fed with the same file. A converter that takes stereo only gets [stereo](#two-channels) without being asked, and its less good channel is in the table.
+- **Images** are the aliases of a class A converter that writes less than 352.8 kHz, and the images of the input rate for class B.
+- **Speed and memory** come from a run of their own, one converter at a time after its tests: 20 seconds of a tone, three times. The speed is that of the median, as a multiple of real time. The memory is the highest use of the program and those it starts, read every 2 ms on Linux; a peak just before the end can be missed, and other systems show `-`. The built-in converters have neither.
+
+`--repeat 8` gives every figure as an [interval](#repeatability-intervals). Status 0 means that every row has its figures; for a row that does not, the reason is below the table, and the status is 1.
+
+## A converter in a container
+
+`container = "IMAGE"` starts the command of a device in a container, for `compare-devices` and `run`. The first word of `command` is the program in the image; an entry point of the image is not used.
+
+- It has no network, no capabilities and a read-only file system except `/tmp`. The only folder it sees holds its input file and takes its output file.
+- The image has to be on the machine: nothing is fetched. The result names the image and its hash, so `version` is refused.
+- `podman` starts it, or `docker` with `engine = "docker"` in `[suite]`. Docker has to run as a system service, not without root rights.
+- The time in the table includes the start of the container. A container that does not finish in time is stopped and removed.
+
+## Two channels
+
+A converter works on each channel by itself, so one channel is measured, which takes less than half the time. Two things need stereo.
+
+**A check between the channels is always made** where the converter gets two: in the crosstalk test of `quick`, `measure` and `run` (not in the profile `gate`, which has no crosstalk test), and by `pcm-stage` at each rate. One short file has an impulse and two tones in both channels, and a third tone that is another one in each. These are faults, and end with status 1:
+
+| Fault | Limit |
+|---|---|
+| the channels are swapped, mixed, or one is missing | an input more than 20 dB below the other one counts as not there |
+| one channel comes later | 0.02 microseconds; one sample at 384 kHz is 2.6 |
+| one channel is louder | 0.01 dB |
+| one channel is inverted, or its sound ends earlier | 2 ms for the end |
+
+Noise that is the same in both channels is named and is no fault: the converter seems to use one dither twice. It shows only when the dither is louder than the noise of the test signal. A modulator that shares its dither is not found this way, because its loop makes other noise from it in each channel. All of it is in `metrics.channels`, and for `pcm-stage` in `channels` of each rate. There, `same_output_for_same_input` says for class A, B and C whether two equal channels stay equal to the last bit: then there is no dither, or the same one in both. A `pcm-stage` command that takes one channel only is measured all the same, and `channels` says that nothing was checked.
+
+**`--channels 2` measures both channels** (`quick`, `measure`, `pcm-stage`; `channels = 2` for a device in a suite file):
+
+<!-- docs-run: skip="needs a converter" -->
+```sh
+audioproof quick mydecoder --command "mydecoder {input} {output}" --channels 2
+```
+
+The converter always gets stereo, with another signal in each channel. This is for a converter that takes stereo only, and for faults that show only while the other channel plays. A table has both channels, the difference, and which one is less good.
+
+- For class A, B and C all tests run twice, with the test signal on the left and then on the right. The other channel plays 1237 and 7411 Hz, together 6 dB below 0 dB SACD. In `results.json` the figures that `gate` and `compare` use are those of the less good channel, one by one. Every other figure and the plots belong to the left channel; `right` holds all figures of the right one, and `metrics.channel_comparison` the table.
+- For `pcm-stage` both channels are measured in one file, each with the tones in another order. Each rate has the figures of the left channel, `right` those of the right one, and `channel_comparison` the table.
+- `gate` and `compare` refuse a result of one channel beside one of two.
+
+**What it costs.** The converter has four times as much sound to convert, so a slow one needs up to four times as long. With the built-in converters, which are fast, the quick profile at DSD64 took 57 s instead of 24 s (class A) and 55 s instead of 23 s (class B), and 0.7 GB of memory instead of 0.5 GB, with two tests at a time on two processor cores (2026-12-26). `pcm-stage` converts twice as much.
+
+A converter that takes stereo only and is measured without the option gets one sentence that says so, status 1, and no result. `run` then removes the `results.json` of an earlier run of that device.
+
+## The stress test
+
+`quick`, `measure` and `run` play signals at full scale to a class B or C converter, and look whether it comes back after them. A converter can be sound up to the peak level, look good in every other figure, and still stick at constant full output after one loud sample.
+
+<!-- docs-run: skip="needs a converter" -->
+```sh
+audioproof measure --device "mymodulator {input} {output}" --class B --profile full --only stress
+```
+
+Each record is 0.7 s of a quiet 1 kHz tone, one second of the loud signal, and one second of the quiet tone again (2.7 s in total). The loud signals are a 1 kHz square wave, random signs (each sample is plus or minus full scale), white noise, a clipped 1 kHz sine, 20 kHz, and 19 and 20 kHz together.
+
+| Converter | Levels | PCM rates |
+|---|---|---|
+| Class B | full scale, and 6 dB above it in a 32-bit float WAV file | profile `quick`: `--in-rate`; profile `full`: also 44.1, 48, 88.2, 96, 176.4, 192, 352.8 and 384 kHz |
+| Class C | full scale: DSD holds no more | none, it gets DSD |
+
+**What it costs.** For a class B converter at one rate (`quick`), the test adds 12 records of 2.7 s and a 1.6 s check that floating-point input works: 34 s of audio in total (the level and delay runs are shared with the other tests). With `full` and all 8 rates accepted, it adds up to 272 s of stress records and float checks plus 11.2 s to read the level at the 7 extra rates (about 4.7 minutes of audio). For class C, it adds 6 records of 2.7 s (16.2 s of audio), plus encoding the 2.7 s quiet reference DSD once. The wall time depends on the speed of the converter.
+
+**These are faults.** The first line on the terminal starts with `FAIL`, `results.json` starts with the same sentences under the key `FAIL`, and the status is 1. Without a fault there is no such key.
+
+| Fault | Limit |
+|---|---|
+| the output stands still at constant full output, which can harm loudspeakers | equal bits for more than 2 ms |
+| the output carries a constant offset, which can harm loudspeakers | more than 5 % of full scale |
+| the output falls silent | the loud signal more than 40 dB too low, or the quiet tone more than 20 dB lower than before |
+| the converter fails | it ends with an error, although it converts a tone at that rate |
+
+**"Does not come back" is a result of its own.** It is named on the terminal, and alone it does not change the status. The converter is back when the noise is at most 3 dB above its level from before and the quiet tone within 1 dB of its own. `recovery_ms` says how long that took, in steps of 20 ms, and is null when it did not happen within the second.
+
+`metrics.stress.rows` has the figures of each signal: noise during it, change of its level, constant offset, longest run of equal bits, and the same after it. `not_measured` names what was left out: a rate the converter does not read, or the level above full scale when it reads no floating point or its `input_format` is 16 or 24 bits. Neither is a fault. How the noise is read without a reference, and what that cannot show, is in [Accuracy](accuracy.md#noise-during-a-loud-signal).
+
+The built-in modulator is not given this test. It is a reference for signals up to the peak level and has no overload protection. For the same reason a class B converter with `source = "dsd64"` has no such test: measure it as class C. The profile `gate` leaves it out, and `gate` compares none of its figures.
 
 ## The null test
 
@@ -360,7 +499,7 @@ Use a signal that does not repeat. A steady tone that lost whole periods looks t
 
 ## The published test signals
 
-The program carries the SHA-256 of every file the quick profile feeds a class A and a class B device at DSD64 ([the list](../crates/audioproof/data/stimuli.sha256): 42 WAV and 41 DSF files).
+The program carries the SHA-256 of every file the quick profile feeds a class A and a class B device at DSD64 ([the list](../crates/audioproof/data/stimuli.sha256): 56 WAV and 43 DSF files).
 
 <!-- docs-run: skip="needs a built audioproof" -->
 ```sh
@@ -369,9 +508,9 @@ audioproof signals A --class A
 audioproof signals B --class B
 ```
 
-The first command makes the files, compares them with the list and deletes them. The other two write them into the folders `A` and `B`, about 70 MB each; `sha256sum -c` reads the list from the folder above.
+The first command makes the files, compares them with the list and deletes them. The other two write them into the folders `A` and `B`, about 70 and 80 MB (class A: the files of the impulse test, `onebit_*`, are those for a converter with a 44.1 kHz output); `sha256sum -c` reads the list from the folder above.
 
-- **PCM files** have to be the same. 40 of them are byte for byte those of the Python version 0.1.4; the two others are the tones that show the level of the converter.
+- **PCM files** have to be the same. 40 of them are byte for byte those of the Python version 0.1.4; the others are the tones that show the level of the converter, the check between the channels, and the 13 files of the [stress test](#the-stress-test).
 - **DSD files** are the bits of the reference modulator, which is chaotic: one part in 10^14 at its input writes another stream with the same statistics. Another processor or system may write other bits. A difference is reported, and fails only with `--strict-dsd`.
 
 `--check FILE` compares with another list, and `--write FILE` writes the list of this machine. Status 1 means a difference that counts. The list was made on Linux x86-64; nothing is claimed for a system that was not checked.
@@ -391,6 +530,15 @@ audioproof matrix --decoder "old=mydecoder {input} {output}" --modulator "new=my
 | Class B (`--modulator`) | its DSD read back by the built-in decoder, SoX-DSD, and ffmpeg |
 
 The built-in decoder and modulator are always in the table, as the figure to compare with. A tool that is not installed is named under the table, and the run is incomplete: status 1, as for a row that fails. If you do not want the rows of a tool, say so with `--without sox` or `--without ffmpeg`; `complete` in the JSON file says whether every row that was asked for has its figures. `--sox` and `--ffmpeg` name the programs when they are not on the search path; the usual SoX has no DSD and counts as not installed. `--decoder` takes a decoder as the [null test](#the-null-test) does, without `dsd:` and `pcm44100:`. `--rate` sets the DSD rate.
+
+A class B device gets 32-bit WAV files with one channel at 88200 Hz, and a class A device DSD with one channel. For a converter that does not take that, `--in-rate` sets the PCM rate (44100, 88200, 176400 or 352800 Hz) and `--channels 2` feeds stereo:
+
+<!-- docs-run: skip="needs a converter" -->
+```sh
+audioproof matrix --modulator "cd=mymodulator {input} {output}" --in-rate 44100 --channels 2
+```
+
+Both options hold for every device in the table, the built-in ones too; `--in-rate` does nothing for class A. With two channels the same signal is in both and the left one is measured: [`--channels 2` of `quick`](#two-channels) measures both. When a converter fails with the first signal, the matrix tries the other number of channels, and for class B also another rate. If one works, the row says that the converter does not take the input, and names the options to use. If none works, the row says that too. `input` in the JSON file has the rate and the channels.
 
 Each row has the gain, SINAD, THD and dynamic range of a 1 kHz tone, and the intermodulation of 19 and 20 kHz, from two seconds of each signal. Compare within the table: it is a shorter measurement than `quick`. One run with ffmpeg 8.1.4 and SoX-DSD on Linux x86-64, 2026-12-24, DSD64:
 
@@ -416,7 +564,7 @@ What a PCM to PCM converter (class D) does to the signal, for each pair of rates
 audioproof resampler --command "sox {input} -b 32 {output} rate -v {rate}" --pairs 44100:48000 96000:44100 -o result.json
 ```
 
-The command gets a 32-bit WAV file with one channel and writes a WAV file at `{rate}`. Without `--pairs` it is measured from 44100 to 48000 and 96000 Hz and back. `--reference` measures the built-in converter instead of a command.
+The command gets a 32-bit WAV file (floating point for the signal 3 dB above full scale) and writes a WAV file at `{rate}`: one channel for the figures and the full-scale signals, two for the check between channels. Without `--pairs` it is measured from 44100 to 48000 and 96000 Hz and back. `--reference` measures the built-in converter instead of a command.
 
 | Figure | Meaning |
 |---|---|
@@ -427,8 +575,14 @@ The command gets a 32-bit WAV file with one channel and writes a WAV file at `{r
 | impulse | how long the response rings before and after its peak, down to -60 dB. The JSON file has the samples |
 | group delay | at 1 kHz, and how much it varies up to the band edge. A converter that does not remove the delay of its filter shows it here |
 | gain | the level at 1 kHz, and whether the polarity is inverted |
+| channels | another signal in each of two channels: swapped, mixed or copied channels, or a difference of more than 0.01 dB or 0.02 microseconds, in polarity or in length. Also the crosstalk, both ways, from 20 Hz to the band edge in steps of an octave at -20 dBFS, with dither alone in the other channel (signals after AES17-2020 clause 6.5.2). A converter that does not write two channels is **not tested**, and so are rates below 32000 Hz |
+| full scale | a 997 Hz sine at full scale: whether the output is intact, clips or wraps round |
+| inter-sample | a tone at a quarter of the input rate, 45 degrees, peaking 3 dB above full scale between its samples (the signal of case 19 of [EBU Tech 3341](https://tech.ebu.ch/docs/tech/tech3341.pdf)): whether the output keeps headroom, goes above full scale (floating point), clips, changes otherwise with the level, or wraps round. Not tested where that tone is above the pass band of the pair |
+| 3 dB above | a 997 Hz sine 3 dB above full scale, in a floating-point file (signal after AES17-2020 clause 6.6.8): the same, and in the JSON file whether THD+N is above -14 dB, which the standard names as a sign of roll-over. A converter that cannot read floating point is not tested |
 
-**Nothing is judged.** There is no pass or fail, because no published limit for these figures is used here.
+**The levels are not judged**: no published limit for these figures is used here. **Two things fail the command** (status 1), because they are never wanted: a fault between the channels, and an output that wraps round at full scale or above it. Clipping is reported and does not fail. In the JSON file the figures are in `channels` and `full_scale` of each pair, and a fault is in `errors` with `"measured": true`.
+
+The full-scale signals are converted twice, the second time 6 dB lower: twice that output is what the loud one has to be. This holds for a converter that works the same at every level.
 
 **Every figure has a floor or an error.** The floor of a level is the noise in the same output, so it includes the word length the converter writes. An integer output that is nearly silent hides whatever is below half a step, and that is then the floor. A level less than 16 dB above its floor is printed as `below`: it is an upper limit, not a measured image. The floor of the impulse response is the peak of the silence before it, or half a step.
 
@@ -441,7 +595,7 @@ What it cannot show:
 - Harmonics are not listed, but everything that is not a tone, image or alias is summed for the 1 kHz tone (`noise_and_distortion_db`).
 - The rates have to be from 8000 to 768000 Hz with a common divisor of at least 25 Hz.
 
-Status 1 means that a pair could not be measured, for example because the output has another rate, is silent or is too short. The signal of a pair is held in memory.
+Status 1 means that a pair has one of the two faults above or could not be measured, for example because the output has another rate, is silent or is too short. The signal of a pair is held in memory.
 
 ## PCM stages
 
@@ -452,7 +606,7 @@ What a PCM to PCM stage that keeps the sample rate (class E) does to the signal,
 audioproof pcm-stage --command "sox {input} -b 16 {output}" --rates 44100 96000 --target curve.txt -o result.json
 ```
 
-The command gets a 32-bit WAV file with one channel and writes a WAV file at the same rate, also with one channel. Without `--rates` it is measured at 44100 and 96000 Hz; a rate has to be from 32000 to 768000 Hz. `--reference` measures a built-in stage that changes nothing, which shows what the measurement itself leaves at each rate.
+The command gets a 32-bit WAV file with one channel and writes a WAV file at the same rate, also with one channel; with [`--channels 2`](#two-channels) both have two. Without `--rates` it is measured at 44100 and 96000 Hz; a rate has to be from 32000 to 768000 Hz. `--reference` measures a built-in stage that changes nothing, which shows what the measurement itself leaves at each rate.
 
 | Figure | Meaning |
 |---|---|
@@ -472,7 +626,7 @@ Levels are in dBFS of the peak, as a sine at full scale is 0 dB; a noise level i
 
 **Target.** `--target FILE` holds lines `HZ,DB`: a frequency and a response relative to 1 kHz. A `#` starts a comment. The frequencies have to rise, and the target is a straight line over log frequency between its points. The result is the largest deviation of the measured response from it, and where. A measured frequency outside the points of the target is not compared. The target is your own statement, so the deviation is reported and not judged. A file that cannot be read is a usage error with status 2; one that holds nothing usable is status 1.
 
-**Nothing is judged.** There is no pass or fail, because no published limit for these figures is used. Status 0 means that everything asked for was measured. Status 1 means that a rate could not be measured, and the reason is in `errors` and on the standard error. A silent output, the wrong rate or channel count, an output that is more than half a second shorter or longer than the input, a value that is not a number, and a stage that crashes, hangs or writes nothing are such errors and never a figure. The signal of a rate is held in memory: 0.23 GB at 96 kHz and 1.6 GB at 768 kHz.
+**Nothing is judged.** There is no pass or fail, because no published limit for these figures is used. The exception is a [fault between the channels](#two-channels). Status 0 means that everything asked for was measured. Status 1 means that a rate could not be measured or that there is such a fault, and the reason is in `errors` and on the standard error. A silent output, the wrong rate or channel count, an output that is more than half a second shorter or longer than the input, a value that is not a number, and a stage that crashes, hangs or writes nothing are such errors and never a figure. The signal of a rate is held in memory: 0.23 GB at 96 kHz and 1.6 GB at 768 kHz, and about twice that with two channels.
 
 **Every figure has a floor.** `floor_db` is the noise in the same bin, or the rounding of the output file when that is larger. A level less than 12 dB above its floor, and a noise level less than 3 dB above the rounding of the output file, has `at_floor` set: it is an upper limit and not a measured line. The table prints it with a less-than sign. The 32-bit input file has its own rounding at -186 dBFS, and every floor includes it.
 
@@ -490,9 +644,22 @@ What it cannot show:
 
 `audioproof gate OLD NEW` compares two results and ends with status 1 when a figure of the new one is worse than its repeatability allows.
 
+**Silence is not a low noise.** When a noise figure is [exact silence](#exact-silence) in the new result only, its verdict is `silent` and the gate fails. If your converter is meant to do that, name the figures: `--accept noise.a_weighted_dbfs --accept noise.unweighted_dbfs`.
+
 **Nothing measured is never a pass.** The gate fails when a figure is missing in the old result, the new one or both. There are two exceptions: a figure that cannot exist for the device (only a class A device has alias images, and only below 352.8 kHz), and a figure you name with `--accept`, for example `--accept alias_tones.worst_image_db`. A test that failed, such as a converter that did not start or a silent output, is no result to compare: the gate refuses it.
 
-Both results have to come from the same conditions: analysis version, device class, DSD rate, output rate, profile, tests, rate and source of the test signals. They are in `results.json` under `run` and `metrics`. `--scale 2` doubles what every figure may move.
+Both results have to come from the same conditions: analysis version, device class, DSD rate, output rate, profile, tests, number of channels, rate and source of the test signals. They are in `results.json` under `run` and `metrics`. `--scale 2` doubles what every figure may move.
+
+## Exact silence
+
+A signal of exact zeros has a level of minus infinity. JSON has no number for that, so the results hold the text `"-inf"` in place of the number. The tables print `-inf`. A 24-bit decoder that adds no dither often gives it for the noise.
+
+- The value `null` is something else: the figure was not measured, or it cannot exist. THD and SINAD of a silent output are `null`.
+- `gate` and `compare` count `-inf` as the lowest level there is. When both results have it, they are the same. When one has it, the change is `-` (`null` in JSON).
+- **Silence never wins a noise figure**, because a converter that mutes its output there has no noise to read. When only the new result is silent, the verdict of `gate` and `compare` is `silent`, not `better`: `gate` fails unless you accept the figure, and `compare` ends with status 2 when nothing is worse. When only the old result is silent, the new one is `worse`. `compare-devices` puts silence last. A stored noise below -1000 dBFS, as older versions wrote it, counts as silence.
+- With `--repeat`, a figure that is silent in some runs only has no interval, and `compare` calls it too uneven.
+- The curves under `plots`, and the `spectrum` of `file`, keep a number, far below every axis, because a line needs one.
+- The [null test](#the-null-test) is the exception: its lowest level is -400 dB.
 
 ## The modulator check
 
@@ -581,11 +748,15 @@ class = "A"
 | `out_rate` | built-in class A | PCM rate it writes, 352800 by default |
 | `target_rate` | class C | DSD rate it writes, 11289600 by default |
 | `gain_db` | a command | gain in dB that makes up for a level the converter takes away on purpose. It is checked: what is left is reported as `gain_error_db`. [No figure depends on it](accuracy.md#what-the-figures-refer-to) |
+| `channels` | every device | `2` feeds it stereo and [measures both channels](#two-channels) |
 | `source` | class B command | `dsd64` instead of `pcm` |
 | `input_ext` | class A command | `dff` instead of `dsf` |
 | `version` | a command | a command that prints the converter's version; its first line goes into the result |
+| `in_rate` | class B command, or built-in class B | PCM rate it is fed, instead of that of `[suite]` |
+| `input_format` | class B command, or built-in class B | `pcm16`, `pcm24`, `pcm32` (default), `float32` or `float64`; 16 and 24 bits are dithered |
+| `container` | a command | the image [it runs in](#a-converter-in-a-container), without network |
 
-`[suite]` takes `name`, `profile`, `out`, `in_rate` (PCM rate of the test signals, 88200 by default) and `repeat`. Any other key, a value of the wrong kind, a key that does nothing for the device, or a device with neither `command` nor `adapter` is refused before anything is measured.
+`[suite]` takes `name`, `profile`, `out`, `in_rate` (PCM rate of the test signals, 88200 by default), `repeat` and `engine` (`podman`, the default, or `docker`). Any other key, a value of the wrong kind, a key that does nothing for the device, or a device with neither `command` nor `adapter` is refused before anything is measured.
 
 A converter that takes DSD and writes DSD can be measured as class B with `source = "dsd64"`: `{input}` is then a DSD64 file made by the reference modulator, so its figures include that first stage. To measure it alone, use class C.
 

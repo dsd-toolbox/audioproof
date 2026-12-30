@@ -11,12 +11,12 @@ What audioproof measures, what each figure refers to, how exact it is, and what 
 | A | DSD to PCM | the built-in reference modulator makes the DSD input; the PCM output is analysed |
 | B | PCM to DSD | PCM signals go in; the built-in reference decoder turns the DSD output into PCM for the analysis |
 | C | DSD to DSD | both of the above, plus a null against the reference conversion |
-| D | PCM to PCM at another rate | tones and an impulse; see [rate converters](options.md#rate-converters) |
+| D | PCM to PCM at another rate | tones, two channels, full scale and an impulse; see [rate converters](options.md#rate-converters) |
 | E | PCM to PCM at the same rate | tones, an impulse and silence; see [PCM stages](options.md#pcm-stages) |
 
-For class A, B and C the tests are: tone levels with THD, THD+N and SINAD at several levels, THD+N against frequency, frequency response, impulse and step response, noise in and above the audio band, dynamic range, intermodulation (SMPTE, CCIF and a sweep), a 32-tone multitone, a J-Test signal, a 15 kHz tone, polarity, crosstalk, alias tones (class A), image rejection, stability and overload recovery (class B), and a rate table for more DSD rates. All signals are made by the program; only the [null test](options.md#the-null-test) reads a file you give it.
+For class A, B and C the tests are: tone levels with THD, THD+N and SINAD at several levels, THD+N against frequency, frequency response, impulse and step response, noise in and above the audio band, dynamic range, intermodulation (SMPTE, CCIF and a sweep), a 32-tone multitone, a J-Test signal, a 15 kHz tone, polarity, crosstalk, alias tones (class A), image rejection, stability, overload recovery and the [stress test](options.md#the-stress-test) (class B and C), and a rate table for more DSD rates. All signals are made by the program; only the [null test](options.md#the-null-test) reads a file you give it.
 
-Every test feeds and analyses one channel, except crosstalk, which uses a stereo pair. The analysis band is 20 Hz to 20 kHz unless a figure names another. Tones lie on a bin of the analysis, with a 7-term Blackman-Harris window of 262144 points at 352.8 kHz.
+Every test feeds and analyses one channel, except crosstalk, which uses a stereo pair, and runs with [`--channels 2`](options.md#two-channels). The analysis band is 20 Hz to 20 kHz unless a figure names another. Tones lie on a bin of the analysis, with a 7-term Blackman-Harris window of 262144 points at 352.8 kHz.
 
 ## What the figures refer to
 
@@ -27,7 +27,8 @@ Every test feeds and analyses one channel, except crosstalk, which uses a stereo
 - The level is in every result as `metrics.level`: `measured_db` is what the converter does, `declared_db` what `gain_db` in the suite file says, `deviation_db` the difference. A declaration changes no figure.
 - The word length still counts. The noise of a 24-bit output lies at a fixed distance below its full scale, and a converter that writes 12 dB lower brings it 12 dB closer to the music. The result records the format of the output as `metrics.output_format`.
 - A converter whose level depends on the signal, such as a limiter that already works at 0 dB SACD, is referred to its level at that tone.
-- A converter that mutes its output on silence reads as if it had no noise. The dynamic range does see it, because it is read beside a tone at -60 dB SACD.
+- A converter that mutes its output on silence reads as if it had no noise. When its output there is [exact silence](options.md#exact-silence) (`"-inf"`), `gate`, `compare` and `compare-devices` do not count that as a lower noise; a mute that leaves a little noise is not told from a quiet converter. The dynamic range does see it, because it is read beside a tone at -60 dB SACD.
+- Stability is read from the bits the converter writes. One that turns the level down before its modulator never drives it to the peak level, so `metrics.level` must be read beside it.
 - A converter more than 40 dB quieter than its input, or without a clear tone in its output, is not measured.
 
 **Definitions that change a number:**
@@ -42,13 +43,15 @@ A SINAD here is a figure of a file. It cannot be laid beside a reading from an a
 
 ## What holds the figures
 
-- **Tests.** Every change is tested against recorded results of the whole quick profile for class A, B and C, and against signals whose answer is a formula. The full profile of class A and B is compared every night and for every release; that of class C is not.
+- **Tests.** Every change is tested against recorded results of the whole quick profile for class A, B and C, and against [signals whose answer is a formula](known-answers.md). The full profile of class A and B is compared every night and for every release; that of class C is not.
+- **Other tools.** The current version is compared weekly with [SoX 14.4.2 and ffmpeg 8.1.4](tool-comparison.md) on the same files, with every difference shown.
 - **The measurement proves itself.** `resampler` and `pcm-stage` measure a known fault first and refuse to go on when it is not read back. `modcheck --reference` reads back two planted faults.
 - **Test signals.** [`audioproof stimuli`](options.md#the-published-test-signals) compares the test signals of the quick profile with a published list, made on Linux x86-64.
 
 Every check was made by the authors. No outside analyser or reviewer has confirmed a figure.
 
-Results of the Python releases 0.1.0 to 0.1.4 need a correction of their tone levels; see the [README](../README.md#how-it-works).
+Results of the Python releases 0.1.0 to 0.1.4 need a correction of their tone levels; see the [README](../README.md#how-it-works). The derivations and validation tables of the Python version are kept at tag `v0.2.1` ([accuracy.md at 0.2.1](https://github.com/dsd-toolbox/audioproof/blob/v0.2.1/docs/accuracy.md)).
+<!-- docs-lint: ignore own-repo-link -- the page as it was at a release, which only the tag has -->
 
 ## The floor of the measurement
 
@@ -77,8 +80,45 @@ A modulator is chaotic: a change in the last bits of its input gives another bit
 - **A THD near -145 dB from one run has a chance part of more than 2 dB.** SINAD and dynamic range move by a few tenths. Measured on 2026-12-23 with dsd2pcm 0.2.0 at 88.2 and 176.4 kHz, fed 24 signals that differ by 1 part in 10^12 in level. Other converters and figures have their own spread.
 - **Compare two builds on the same signal.** One run of the program feeds every device the same bits. Two versions of the program, or two processors, may not.
 - Class B devices are fed PCM, so the built-in modulator adds no chance part to them.
-- **The wide-band THD can jump.** To compare devices, use `thd_wide_vs_frequency_bound`, which does not.
-- **Results of the Python version 0.1.2 can read slightly better** (0.1 dB in the dynamic range of dsd2pcm 0.2.0), and the reason is not fully traced. Measure the old build again with the new version.
+- **The wide-band THD can jump.** `thd_wide_vs_frequency` counts a harmonic above the audio band only when it stands 10 dB above the noise beside it. To compare devices, use `thd_wide_vs_frequency_bound`, which counts every harmonic together with the noise in its place and does not jump.
+- **Results of the Python version 0.1.2 can read slightly better, and the reason is not fully traced.** Measure the old build again with the new version; do not compare a new result with an old page.
+  - For dsd2pcm 0.2.0, first filter, the stored DR(A) is 0.1 dB above the highest of the 24 values. Its THD and SINAD lie inside.
+  - For the converter of sacdfs 0.9.0, measured on 2026-12-24 with 12 test signals in five settings, the stored SINAD is 0.06 to 0.17 dB above the median. Two of the five values lie inside the range of the 12, three are 0.02 to 0.04 dB above it. Both stored image levels lie inside, 0.6 and 2.4 dB below the median.
+
+### The filter of a DSD decoder
+
+Impulse response, ringing, filter corners and group delay of a class A device. A DSD stream is far too noisy to read a filter through, so the noise has to go first:
+
+1. A DSD stream with a quiet tone is decoded.
+2. In the same stream, single bits far apart are turned round, and it is decoded again.
+3. One output is taken from the other. Everything is gone but the answer to those bits.
+
+The bits lie at every possible distance from the output samples, so the response is read in steps of the DSD rate, whatever the output rate is. Every point is read at least four times. The scatter of these readings is the error of the figure, and it includes the word length and any dither.
+
+| Output, against a filter with a known response | Lowest level that can be read, below the peak |
+|---|---:|
+| 24 bits | -116 dB |
+| 24 bits with random dither | -111 dB |
+| 16 bits with random dither | -63 dB |
+
+The error the measurement states is within 5 % of the real one in these three cases. Ringing, corners and group delay of a known filter come out right from a 24-bit output ([tests](../crates/audioproof/tests/onebit.rs)).
+
+**Compared with a second program** that somebody else wrote for the same idea, both at 88.2 kHz with 24 bits:
+
+| Converter | Figure | Second program | audioproof |
+|---|---|---:|---:|
+| sacdfs 0.9.0 | ringing at -60, -80, -100 dB, in output samples | 26.2, 35.1, 42.1 | 26.16, 35.09, 42.13 |
+| | corners at -0.1, -3, -60 dB, in Hz | 40843, 42648, 46494 | 40843, 42649, 46496 |
+| ffmpeg 9.0.2 | ringing at -60, -80, -100 dB, in output samples | 12.9, 15.2, 16.3 | 12.97, 15.22, 16.34 |
+| | corners at -0.1, -3, -60 dB, in Hz | 37242, 41355, 49611 | 37242, 41355, 49613 |
+
+Group delay is given against the peak of the response, and the peak lies on the grid of the DSD rate. When the true middle is between two points, all values are off by the same amount, up to half a step: 0.18 microseconds at DSD64. Only the difference between two frequencies says something about the converter.
+
+**Up to version 0.3.0** these figures were read through the noise. The ringing of that converter read 390 samples on average, with a standard deviation of 988 over 12 test signals.
+
+A converter is refused, with the reason, when its output does not follow single bits or changes by itself from run to run.
+
+## Intervals in a result
 
 Two ways to deal with it:
 
@@ -87,30 +127,49 @@ Two ways to deal with it:
 
 ## Filter figures that noise hides
 
-The filter type, ringing, cut-off and group delay of a DSD to PCM converter are read from one impulse. A PCM output at 88.2 kHz or more also carries the ultrasonic noise of the DSD stream. When that noise is above -60 dB of the impulse, the result says `"measurable": false` under `metrics.impulse` and `metrics.group_delay_us`, with the reason. The numbers beside that mark, the corners in `metrics.filter_summary` and the plots of impulse, filter and group delay are then noise of the test signal, not the device. **Do not quote or compare them.** At 88.2 kHz the ringing of one converter read 390 samples on average over 12 test signals, with a standard deviation of 988; without the noise it is 26.
+From version 0.4.0, class A ringing, filter corners and group delay are read from [single bits turned round in the stream](#the-filter-of-a-dsd-decoder), without the ultrasonic noise. For class B and C, the impulse record still carries the ultrasonic noise of the DSD stream.
 
-In a run on 2026-12-24 the built-in decoder at 352.8 kHz had this noise at -28 dB, and its filter figures were marked this way. The stopband figure of the alias tones does not depend on the impulse.
+Whenever the output is too noisy to read down to -60 dB (for all classes), there are no figures and no plots for impulse, filter and group delay: `metrics.impulse`, `metrics.group_delay_us` and `metrics.filter_summary` hold `null` values beside `"measurable": false` with the reason. No numbers stand beside `"measurable": false` any more. The stopband figure of the alias tones does not depend on the impulse.
 
-For a modulator these figures describe the built-in decoder. They are in the result as `metrics.reference_decoder_only`.
+Up to version 0.3.0, class A used the noisy impulse too, and `results.json` kept numbers beside `"measurable": false`. At 88.2 kHz the ringing of one converter read 390 samples on average over 12 test signals, with a standard deviation of 988; without the noise it is 26. In a run on 2026-12-24 the built-in decoder at 352.8 kHz had this noise at -28 dB.
+
+For a modulator (class B) these figures describe the built-in decoder. They are in the result as `metrics.reference_decoder_only`.
+
+## Noise during a loud signal
+
+The [stress test](options.md#the-stress-test) reads the noise while a signal plays at full scale, without a reference. Its signals repeat every 50 ms, so all their energy lies at multiples of 20 Hz. What the output has between these lines, 20 Hz to 20 kHz, does not come from the signal: it is noise. This has limits:
+
+- **Limiting is not seen as noise.** A limiter that does the same in every repeat adds distortion that repeats too, and that falls on the lines. It shows in `level_change_db` only, the level on the lines against the input.
+- **A modulator can fall into step with the signal.** Its noise then repeats as well and falls on the lines. A very low noise figure during a loud signal can mean that, and is no sign of quality.
+- **What changes slowly looks like noise.** A gain that still moves puts energy beside the lines.
+- **The noise at the lines is not read.** It is taken to be like the noise beside them.
+- **Recovery is followed for one second,** from 20 ms after the end of the loud signal, because the filters ring there. A converter that needs longer reads "does not come back".
+- **Recovery noise is read from 300 Hz to 20 kHz.** An oscillation below 300 Hz that does not produce a run of equal bits longer than 2 ms or shift the 1 kHz tone is attenuated by the filter and may not be seen.
+- **Constant offset after the burst is checked over the last 0.4 s only,** and the recovery bandpass filter removes constant offsets. A temporary offset that settles before the last 0.4 s is not flagged as a constant offset.
+- **The delay of the converter is measured at one PCM rate.** If it differs at another, the recovery time there is wrong by the difference.
+- **Class C gets its loud signals from a simple modulator** that survives them. It repeats the same bits every 50 ms, so its own noise falls on the lines. The level is compared with what these bits hold.
 
 ## What is not claimed
 
 1. **That one converter is better than another.** The reference chain is ours, and a device is measured with one modulator or one decoder. [`matrix`](options.md#the-matrix) repeats four figures with others; the full set of tests has one of each.
 2. **Audibility.** The figures are levels. Nothing here says that a difference is or is not heard.
-3. **AES17 conformance.** Only the 20 kHz band edge and the dBFS reference follow AES17-2020. The tone is 1 kHz and not 997 Hz, the weighting is A and not CCIR-RMS, the THD+N notch is narrower, the dynamic range is read at -60 dB SACD (-66 dBFS), and THD+N at 0 dB SACD.
+3. **AES17 conformance.** A figure from audioproof is not an AES17 figure. [AES17 and audioproof](aes17.md) goes through AES17-2020 clause by clause: what is the same, what differs and why, and what is missing.
 4. **The same numbers on any machine.** A run is deterministic on one machine and one version. The PCM test signals must match the published list. The bits of the built-in modulator differ between x86-64 and aarch64: its Fourier transform rounds differently in the last digit there, and a modulator turns that into another bit stream. Compared on 2026-12-24 with `modcheck --reference` at DSD64 to DSD1024, 45 of 50 outputs differed and only silence was the same. All 155 rows of the verdict passed or failed alike; the largest difference was 1.6 dB, in the intermodulation at DSD64, a figure at the level of the noise.
 5. **That a difference smaller than the repeatability is an improvement or a regression.**
 6. **Anything about hardware, native DSD playback or music.** The signals are synthetic and the measurement is of files.
-7. **Conclusions on idle tones, limit cycles, stability or filter type** for class A, B and C. They are measured and listed, and not judged. Only `modcheck` judges, against its own limits.
+7. **Conclusions on idle tones, limit cycles, stability or filter type** for class A, B and C (except the [faults of the stress test](options.md#the-stress-test)). They are measured and listed, and not judged. Only `modcheck` judges, against its own limits.
 
 Limits of the method:
 
 - **One level and one tone.** The headline is 1 kHz at 0 dB SACD. A converter that distorts only at other tones or levels can read well there.
 - **Ultrasonic content** is not part of SINAD. A decoder that passes all the shaped noise reads well in band.
-- **48 kHz family.** The impulse, filter, group delay and multitone figures of a class A device need an output rate of 44.1, 88.2, 176.4 or 352.8 kHz. At other rates they are in `not_run` with the reason.
+- **The second channel.** One channel is measured unless you ask for [`--channels 2`](options.md#two-channels). Without it only the crosstalk test looks at both: order, gain, delay, polarity and length.
+- **48 kHz family.** From version 0.4.0, class A has impulse, filter and group delay figures at the 48 kHz rates too. Only the multitone (and class C impulse, filter and group delay) still needs an output rate of 44.1, 88.2, 176.4 or 352.8 kHz; elsewhere those are in `not_run` with the reason.
 - **Stopband.** The alias tones exist only for an output rate below 352.8 kHz. The figure is the worst image "or deeper": it contains the noise of the device.
-- **Delay.** A time-domain test first finds the delay of the device from one impulse, in whole samples.
-- **Null test passbands** are estimates from the spectra of the two outputs. A difference of less than 20 dB, or narrower than two twelfth-octave bands, is not seen.
+- **Delay.** A time-domain test first finds the delay of the device from one impulse, in whole samples. A class A device that is more than about 30 ms late and cuts its output to the length of the input gets no impulse figures: the answer to the last bit is missing, and `not_run` says so.
+- **Output format.** An integer output adds rounding noise whatever the decoder does (24-bit at 44.1 kHz allows 140.7 dB plain and 135.9 dB with TPDF dither). `metrics.output_format` records the word length, kind and rate. A FLAC output is converted to 32-bit float through ffmpeg before analysis: exact for 24-bit and below, lossy for 32-bit integer FLAC.
+- **Known limits.** Non-coherent tones leave window sidelobes around -160 dB (48 kHz family outputs are off the coherent grid). Energy within 13.5 Hz of the tone is not counted. A THD more than about 15 dB below THD+N is noise in the harmonic bins. Stored 32-bit float tones read -162.5 dB THD+N (24-bit TPDF-dithered: -144.9 dB), which is why test files are 32-bit.
+- **Null test passbands** are estimates from the spectra of the two outputs. A difference of less than 20 dB, or narrower than two twelfth-octave bands, is not seen. It looks only from 2 kHz up.
 
 ## Where the limits come from
 
@@ -153,6 +212,9 @@ The usual SoX has no DSD and does not count as SoX-DSD.
 
 ## See also
 
+- [Known answers](known-answers.md)
+- [Comparison with SoX and ffmpeg](tool-comparison.md)
+- [AES17 and audioproof](aes17.md)
 - [Command line options](options.md)
 - [User guide](user-guide.md)
 - [Changelog](../CHANGELOG.md)

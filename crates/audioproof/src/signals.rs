@@ -37,10 +37,21 @@ pub fn silence(n: usize) -> Vec<f64> {
 
 /// `db_to_amp(level) * sin(2 pi f t + phase)`, `t = k / fs`.
 pub fn sine(f: f64, level_dbfs: f64, fs: f64, n: usize, phase: f64) -> Vec<f64> {
+    sine_piece(f, level_dbfs, fs, 0..n, phase)
+}
+
+/// The samples `range` of [`sine`], the same to the last bit, for a tone that is made in pieces.
+pub(crate) fn sine_piece(
+    f: f64,
+    level_dbfs: f64,
+    fs: f64,
+    range: std::ops::Range<usize>,
+    phase: f64,
+) -> Vec<f64> {
     let a = db_to_amp(level_dbfs);
     let c = 2.0 * PI * f;
-    arange(n)
-        .map(|k| a * (c * (k / fs) + phase).sin())
+    range
+        .map(|k| a * (c * (k as f64 / fs) + phase).sin())
         .collect()
 }
 

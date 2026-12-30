@@ -5,10 +5,13 @@
 //! checked against vectors recorded from the Python original (the scripts are in the history, at commit `9bf11baa8789`); each module states its tolerance.
 #![forbid(unsafe_code)]
 
+pub mod aes17;
 pub mod aiff;
 pub mod analyse;
+pub mod compare_devices;
 pub mod content;
 pub mod control;
+pub mod converter;
 pub mod decode;
 pub mod decoders;
 pub mod device;
@@ -23,9 +26,11 @@ pub mod identical;
 pub mod levels;
 pub mod matrix;
 pub mod measure;
+mod memory;
 pub mod modcheck;
 pub mod modulator;
 pub mod nulltest;
+pub mod onebit;
 pub mod outformat;
 pub mod pcm;
 pub mod pcm_stage;
@@ -35,8 +40,11 @@ pub mod repeat;
 pub mod resampler;
 pub mod rng;
 pub mod signals;
+pub mod stereo;
 pub mod stimuli;
+pub mod stress;
 pub mod verify;
+pub mod verify_encoder;
 pub mod wav;
 
 pub use error::{Error, Result};
