@@ -2,6 +2,7 @@
 #![cfg(feature = "cli")]
 use audioproof::control::NoControl;
 use audioproof::converter::{Converter, Program};
+use audioproof::decode::StopBand;
 use audioproof::device::CliDevice;
 use audioproof::floor::{encode_decode_h, median, slice, NFFT, REF_FS};
 use audioproof::levels::{peak_dbfs, ref_dbfs};
@@ -35,6 +36,7 @@ fn modcheck_marks_the_reference_modulator_at_its_own_floor() {
             input_format: None,
             stimuli: None,
             floor: true,
+            stop_band: StopBand::Db160,
         },
         &NoControl,
     )

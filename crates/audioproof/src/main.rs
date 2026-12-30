@@ -3,6 +3,7 @@
 use audioproof::content;
 use audioproof::control::{CancelOnly, Control, Flag, NoControl};
 use audioproof::converter::{Container, Converter, Engine, Program};
+use audioproof::decode::StopBand;
 use audioproof::decoders::{self, Decoder};
 use audioproof::device::{
     preset_command, CliDevice, CliDeviceA, CliDeviceC, Device, DeviceClass, ReferenceDevice,
@@ -173,6 +174,7 @@ fn cli_base() -> Command {
                 .arg(only_arg())
                 .arg(channels_arg())
                 .arg(input_format_arg())
+                .arg(stop_band_arg())
                 .arg(Arg::new("rates").long("rates").help("Comma-separated extra DSD rates for the rate table"))
                 .arg(Arg::new("plots").long("plots").help("Directory to write SVG plots into"))
                 .arg(jobs_arg())
@@ -193,6 +195,7 @@ fn cli_base() -> Command {
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
                 .arg(channels_arg())
                 .arg(input_format_arg())
+                .arg(stop_band_arg())
                 .arg(jobs_arg())
                 .arg(repeat_arg())
                 .arg(Arg::new("out").short('o').long("out").default_value("report")),
@@ -286,11 +289,12 @@ fn cli_base() -> Command {
                 .arg(Arg::new("gain-db").long("gain-db").value_parser(clap::value_parser!(f64)).allow_hyphen_values(true).default_value("0").help("Level the converter takes away on purpose, to be added again: 6.0206 for one that writes half the level"))
                 .arg(Arg::new("at-loop").long("at-loop").action(ArgAction::SetTrue).conflicts_with("reference").help("Raise the test signals by --gain-db instead of the output, so that 0 dB SACD is the level at the modulator's loop; the input files are 64-bit float then"))
                 .arg(Arg::new("input-format").long("input-format").value_name("FORMAT").value_parser(["pcm32", "float64"]).conflicts_with("reference").help("The samples of the WAV files the command reads [default: pcm32, with --at-loop float64]. A 32-bit file ends at 192 dB, float64 beyond 250 dB"))
+                .arg(stop_band_arg())
                 .arg(Arg::new("form").long("form").value_parser(["gate", "full"]).default_value("gate"))
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
                 .arg(Arg::new("stimuli").long("stimuli").value_name("DIR").conflicts_with("reference").help("Keep the input files in this folder, and use the ones already there"))
                 .arg(Arg::new("no-floor").long("no-floor").action(ArgAction::SetTrue).conflicts_with("reference").help("Leave out the floors beside the figures, which take one more run of the built-in modulator for each rate"))
-                .arg(Arg::new("compare").long("compare").num_args(2).value_names(["A.json", "B.json"]).conflicts_with_all(["command", "reference", "no-floor", "at-loop", "input-format", "stimuli", "source", "rates", "form", "in-rate", "out"]).help("Compare the output bits recorded in two results. Status 0: all the same. 1: one differs. 2: not all could be compared"))
+                .arg(Arg::new("compare").long("compare").num_args(2).value_names(["A.json", "B.json"]).conflicts_with_all(["command", "reference", "no-floor", "at-loop", "input-format", "stop-band", "stimuli", "source", "rates", "form", "in-rate", "out"]).help("Compare the output bits recorded in two results. Status 0: all the same. 1: one differs. 2: not all could be compared"))
                 .arg(Arg::new("out").short('o').long("out").default_value("modcheck")),
         )
         .subcommand(
@@ -444,10 +448,28 @@ fn input_format(m: &clap::ArgMatches, klass: DeviceClass) -> Result<Subtype> {
     Subtype::parse(name)
 }
 
-/// Record the format of the PCM input where it is not the usual one: `gate` and `compare` refuse results that differ in it.
-fn record_format(res: &mut Value, format: Subtype) {
-    if format != Subtype::Pcm32 {
-        res["run"]["input_format"] = json!(format.name());
+/// `--stop-band DB` of `measure`, `quick` and `modcheck`: the decoder that reads what a class B or C converter writes.
+fn stop_band_arg() -> Arg {
+    Arg::new("stop-band")
+        .long("stop-band")
+        .value_name("DB")
+        .value_parser(["160", "220"])
+        .default_value("160")
+        .help("Stop band of the reference decoder that reads the DSD a converter writes. From DSD256 on 160 dB are the floor of the figures; 220 dB take longer. Compare only figures with the same one")
+}
+
+fn stop_band(m: &clap::ArgMatches) -> Result<StopBand> {
+    StopBand::parse(m.get_one::<String>("stop-band").unwrap())
+}
+
+/// Record the format of the PCM input where it is not the usual one, and the decoder that read the DSD of a converter: `gate` and
+/// `compare` refuse results that differ in them.
+fn record_conditions(res: &mut Value, dev: &Converter) {
+    if dev.format() != Subtype::Pcm32 {
+        res["run"]["input_format"] = json!(dev.format().name());
+    }
+    if dev.klass() != DeviceClass::A {
+        res["run"]["decoder_stop_band_db"] = json!(dev.stop_band().db());
     }
 }
 
@@ -641,6 +663,12 @@ fn check_device_options(m: &clap::ArgMatches, built_in: bool, klass: DeviceClass
     }
     if given(m, "target-rate") && klass != DeviceClass::C {
         return wrong("target-rate", "is for class C");
+    }
+    if given(m, "stop-band") && klass == DeviceClass::A {
+        return wrong(
+            "stop-band",
+            "is for a converter that writes DSD (class B and C)",
+        );
     }
     if m.try_contains_id("rates").unwrap_or(false) && klass == DeviceClass::C {
         return wrong("rates", "is for class A and B");
@@ -1351,7 +1379,7 @@ fn cmd_run(
         if let Some(v) = version {
             res["device_version"] = json!(v);
         }
-        record_format(&mut res, d.format);
+        record_conditions(&mut res, dev);
         if let Some(c) = dev.container() {
             res["container"] = json!({"image": c.image(), "id": c.id()});
         }
@@ -1605,7 +1633,9 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 source_dsd(s.get_one::<String>("source").map(String::as_str), klass)?,
                 Kind::Dsf,
             );
-            let dev = Converter::new(program).with_format(input_format(s, klass)?);
+            let dev = Converter::new(program)
+                .with_format(input_format(s, klass)?)
+                .with_stop_band(stop_band(s)?);
             check_device_options(s, spec == "reference", klass)?;
             let ctl = progress_flag();
             let mut v = stereo::measure(
@@ -1618,7 +1648,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 channels(s),
                 &ctl,
             )?;
-            record_format(&mut v, dev.format());
+            record_conditions(&mut v, &dev);
             floors::add(&mut v, &dev, in_rate, &ctl)?;
             end_progress();
             print_faults(spec, &v);
@@ -1662,7 +1692,9 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 source_dsd(s.get_one::<String>("source").map(String::as_str), klass)?,
                 Kind::Dsf,
             );
-            let dev = Converter::new(program).with_format(input_format(s, klass)?);
+            let dev = Converter::new(program)
+                .with_format(input_format(s, klass)?)
+                .with_stop_band(stop_band(s)?);
             check_device_options(s, conv == "reference" && cmd.is_none(), klass)?;
             let ctl = progress_flag();
             let runs = repeats(s).unwrap_or(1);
@@ -1676,7 +1708,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 channels(s),
                 &ctl,
             )?;
-            record_format(&mut v, dev.format());
+            record_conditions(&mut v, &dev);
             floors::add(&mut v, &dev, in_rate, &ctl)?;
             end_progress();
             print_faults(conv, &v);
@@ -2007,6 +2039,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 out_dir: Some(PathBuf::from(s.get_one::<String>("out").unwrap())),
                 stimuli: s.get_one::<String>("stimuli").map(PathBuf::from),
                 floor: !s.get_flag("no-floor"),
+                stop_band: stop_band(s)?,
             };
             let ctl = progress_flag();
             let res = modcheck::run(&opts, &ctl)?;

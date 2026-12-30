@@ -5,7 +5,7 @@
 
 use crate::analyse as an;
 use crate::control::Control;
-use crate::decode::decode_stream_f64;
+use crate::decode::{decode_stream_f64_with, StopBand};
 use crate::device::{DsdOut, Work};
 use crate::dsd::{DsdFile, Kind};
 use crate::encodefile::encode_to_file_with;
@@ -115,6 +115,25 @@ pub fn encode_decode_h(
     passband: f64,
     ctl: &dyn Control,
 ) -> Result<(Vec<f64>, EncodeInfo)> {
+    let stop_band = StopBand::Db160;
+    encode_decode_with(
+        x, fs, dsd_rate, design, headroom, out_rate, passband, stop_band, ctl,
+    )
+}
+
+/// [`encode_decode_h`] with this stop band of the decoder.
+#[allow(clippy::too_many_arguments)]
+pub fn encode_decode_with(
+    x: &[f64],
+    fs: u32,
+    dsd_rate: u32,
+    design: Option<(usize, f64)>,
+    headroom: f64,
+    out_rate: u32,
+    passband: f64,
+    stop_band: StopBand,
+    ctl: &dyn Control,
+) -> Result<(Vec<f64>, EncodeInfo)> {
     let mut work = Work::new(None)?;
     let path = work.path("floor.dsf");
     let n = x.len();
@@ -132,7 +151,7 @@ pub fn encode_decode_h(
         &path,
         ctl,
     )?;
-    let out = DsdOut::from_one(DsdFile::open(&path)?);
+    let out = DsdOut::from_one(DsdFile::open(&path)?).with_stop_band(stop_band);
     let y = out.decode(0, out_rate, passband, ctl)?;
     drop(out);
     Ok((y, info))
@@ -151,13 +170,12 @@ fn decode_ideal(
     n: usize,
     dsd_rate: u32,
     out_rate: u32,
+    stop_band: StopBand,
     f: impl Fn(usize) -> f64,
 ) -> Result<Vec<f64>> {
-    Ok(
-        decode_stream_f64(gen_pieces(n, f), n, dsd_rate, out_rate, 20000.0)?
-            .flatten()
-            .collect(),
-    )
+    let pieces = gen_pieces(n, f);
+    let y = decode_stream_f64_with(pieces, n, dsd_rate, out_rate, 20000.0, stop_band)?;
+    Ok(y.flatten().collect())
 }
 
 fn ideal_sine(f0: f64, level: f64, dsd_rate: u32) -> impl Fn(usize) -> f64 {
@@ -240,8 +258,11 @@ pub fn silence_dither(in_rate: u32, secs: f64) -> Vec<f64> {
         .collect()
 }
 
-fn cache() -> &'static Mutex<HashMap<(u32, u32), Value>> {
-    static C: std::sync::OnceLock<Mutex<HashMap<(u32, u32), Value>>> = std::sync::OnceLock::new();
+/// The floors by DSD rate, input rate and stop band.
+type Cache = std::sync::OnceLock<Mutex<HashMap<(u32, u32, StopBand), Value>>>;
+
+fn cache() -> &'static Mutex<HashMap<(u32, u32, StopBand), Value>> {
+    static C: Cache = Cache::new();
     C.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -271,6 +292,19 @@ pub fn design_floor_n(
     runs: usize,
     ctl: &dyn Control,
 ) -> Result<Value> {
+    design_floor_with(dsd_rate, order, hinf, in_rate, runs, StopBand::Db160, ctl)
+}
+
+/// [`design_floor_n`] with this stop band of the decoder.
+pub fn design_floor_with(
+    dsd_rate: u32,
+    order: usize,
+    hinf: f64,
+    in_rate: u32,
+    runs: usize,
+    stop_band: StopBand,
+    ctl: &dyn Control,
+) -> Result<Value> {
     let runs = runs.max(1);
     let mut thdns = Vec::with_capacity(runs);
     let mut thds = Vec::with_capacity(runs);
@@ -278,7 +312,8 @@ pub fn design_floor_n(
     let mut lobes = Vec::with_capacity(runs);
     let mut stable = true;
     for k in 0..runs {
-        let g = design_floor_h(dsd_rate, order, hinf, in_rate, 1.0 + k as f64 * 1e-12, ctl)?;
+        let headroom = 1.0 + k as f64 * 1e-12;
+        let g = design_floor_one(dsd_rate, order, hinf, in_rate, headroom, stop_band, ctl)?;
         thdns.push(g["thdn_db"].as_f64().unwrap());
         thds.push(g["thd_db"].as_f64().unwrap());
         sinads.push(g["sinad_db"].as_f64().unwrap());
@@ -327,6 +362,19 @@ pub fn design_floor_h(
     headroom: f64,
     ctl: &dyn Control,
 ) -> Result<Value> {
+    let stop_band = StopBand::Db160;
+    design_floor_one(dsd_rate, order, hinf, in_rate, headroom, stop_band, ctl)
+}
+
+fn design_floor_one(
+    dsd_rate: u32,
+    order: usize,
+    hinf: f64,
+    in_rate: u32,
+    headroom: f64,
+    stop_band: StopBand,
+    ctl: &dyn Control,
+) -> Result<Value> {
     let f0 = sg::coherent_freq(1000.0, REF_FS as f64, NFFT);
     let x = sg::sine(
         f0,
@@ -335,7 +383,7 @@ pub fn design_floor_h(
         (2.2 * in_rate as f64) as usize,
         0.0,
     );
-    let (y, info) = encode_decode_h(
+    let (y, info) = encode_decode_with(
         &x,
         in_rate,
         dsd_rate,
@@ -343,10 +391,11 @@ pub fn design_floor_h(
         headroom,
         REF_FS,
         20000.0,
+        stop_band,
         ctl,
     )?;
     let row = tone_row(&y, f0);
-    let (yn, _) = encode_decode_h(
+    let (yn, _) = encode_decode_with(
         &silence_dither(in_rate, 4.2),
         in_rate,
         dsd_rate,
@@ -354,6 +403,7 @@ pub fn design_floor_h(
         headroom,
         REF_FS,
         20000.0,
+        stop_band,
         ctl,
     )?;
     let yn = slice(&yn, (0.5 * REF_FS as f64) as isize, -3000);
@@ -374,11 +424,17 @@ pub fn design_floor_h(
 }
 
 /// SINAD of the reference chain at the peak level, with the design the stability guard ends at.
-pub(crate) fn peak_sinad(dsd_rate: u32, ctl: &dyn Control) -> Result<Option<f64>> {
+pub(crate) fn peak_sinad(
+    dsd_rate: u32,
+    stop_band: StopBand,
+    ctl: &dyn Control,
+) -> Result<Option<f64>> {
     let fs = 88_200;
     let f0 = sg::coherent_freq(1000.0, REF_FS as f64, NFFT);
     let x = sg::sine(f0, peak_dbfs(), fs as f64, (2.2 * fs as f64) as usize, 0.0);
-    let (y, _) = encode_decode(&x, fs, dsd_rate, None, REF_FS, 20000.0, ctl)?;
+    let (y, _) = encode_decode_with(
+        &x, fs, dsd_rate, None, 1.0, REF_FS, 20000.0, stop_band, ctl,
+    )?;
     Ok(tone_row(&y, f0)["sinad_db"].as_f64())
 }
 
@@ -387,18 +443,36 @@ pub fn reference_floor(dsd_rate: u32, ctl: &dyn Control) -> Result<Value> {
 }
 
 pub fn reference_floor_at(dsd_rate: u32, in_rate: u32, ctl: &dyn Control) -> Result<Value> {
-    if let Some(v) = cache().lock().unwrap().get(&(dsd_rate, in_rate)) {
+    reference_floor_with(dsd_rate, in_rate, StopBand::Db160, ctl)
+}
+
+/// [`reference_floor_at`] with this stop band of the decoder.
+pub fn reference_floor_with(
+    dsd_rate: u32,
+    in_rate: u32,
+    stop_band: StopBand,
+    ctl: &dyn Control,
+) -> Result<Value> {
+    let key = (dsd_rate, in_rate, stop_band);
+    if let Some(v) = cache().lock().unwrap().get(&key) {
         return Ok(v.clone());
     }
-    let v = compute_floor(dsd_rate, in_rate, ctl)?;
-    cache()
-        .lock()
-        .unwrap()
-        .insert((dsd_rate, in_rate), v.clone());
+    let v = compute_floor(dsd_rate, in_rate, stop_band, ctl)?;
+    cache().lock().unwrap().insert(key, v.clone());
     Ok(v)
 }
 
-fn compute_floor(dsd_rate: u32, in_rate: u32, ctl: &dyn Control) -> Result<Value> {
+fn compute_floor(
+    dsd_rate: u32,
+    in_rate: u32,
+    stop_band: StopBand,
+    ctl: &dyn Control,
+) -> Result<Value> {
+    let through = |x: &[f64], out_rate: u32, passband: f64| {
+        encode_decode_with(
+            x, in_rate, dsd_rate, None, 1.0, out_rate, passband, stop_band, ctl,
+        )
+    };
     let rf = REF_FS as f64;
     let f0 = sg::coherent_freq(1000.0, rf, NFFT);
     let secs = 2.2;
@@ -408,27 +482,13 @@ fn compute_floor(dsd_rate: u32, in_rate: u32, ctl: &dyn Control) -> Result<Value
     out.insert("target_db".into(), json!(TARGET_DB));
     out.insert("margin_db".into(), json!(MARGIN_DB));
     // modulator + decoder
-    let (y, info) = encode_decode(
-        &sg::sine(f0, ref_dbfs(), in_rate as f64, n_in, 0.0),
-        in_rate,
-        dsd_rate,
-        None,
-        REF_FS,
-        20000.0,
-        ctl,
-    )?;
+    let x = sg::sine(f0, ref_dbfs(), in_rate as f64, n_in, 0.0);
+    let (y, info) = through(&x, REF_FS, 20000.0)?;
     let mut ch = tone_row(&y, f0);
     out.insert("ntf".into(), json!(info.ntf));
     out.insert("ntf_fallbacks".into(), json!(info.fallbacks));
-    let (y60, _) = encode_decode(
-        &sg::sine(f0, ref_dbfs() - 60.0, in_rate as f64, n_in, 0.0),
-        in_rate,
-        dsd_rate,
-        None,
-        REF_FS,
-        20000.0,
-        ctl,
-    )?;
+    let x = sg::sine(f0, ref_dbfs() - 60.0, in_rate as f64, n_in, 0.0);
+    let (y60, _) = through(&x, REF_FS, 20000.0)?;
     let dr = an::dynamic_range(
         slice(&y60, -(NFFT as isize) - 3000, -3000),
         rf,
@@ -436,15 +496,7 @@ fn compute_floor(dsd_rate: u32, in_rate: u32, ctl: &dyn Control) -> Result<Value
         NFFT,
         (20.0, 20000.0),
     );
-    let (yn, _) = encode_decode(
-        &silence_dither(in_rate, 4.2),
-        in_rate,
-        dsd_rate,
-        None,
-        REF_FS,
-        20000.0,
-        ctl,
-    )?;
+    let (yn, _) = through(&silence_dither(in_rate, 4.2), REF_FS, 20000.0)?;
     let yn = slice(&yn, (0.5 * rf) as isize, -3000).to_vec();
     let (nz, _, _) = an::noise_floor(
         &yn,
@@ -475,12 +527,10 @@ fn compute_floor(dsd_rate: u32, in_rate: u32, ctl: &dyn Control) -> Result<Value
     mf.insert("lobe_noise_db".into(), json!(pyround(lobe_noise, 1)));
     let chain = |n: usize, g: &dyn Fn(usize) -> f64| -> Result<Vec<f64>> {
         let x: Vec<f64> = (0..n).map(g).collect();
-        Ok(encode_decode(&x, in_rate, dsd_rate, None, REF_FS, 20000.0, ctl)?.0)
+        Ok(through(&x, REF_FS, 20000.0)?.0)
     };
     mf.extend(imd_floors(&chain, in_rate, 2.4)?);
-    let chain44 = |x: &[f64]| -> Result<Vec<f64>> {
-        Ok(encode_decode(x, in_rate, dsd_rate, None, 44100, 21500.0, ctl)?.0)
-    };
+    let chain44 = |x: &[f64]| -> Result<Vec<f64>> { Ok(through(x, 44100, 21500.0)?.0) };
     mf.insert(
         "multitone_dfr_db".into(),
         json!(multitone_floor(&chain44, in_rate, 3)?),
@@ -489,18 +539,16 @@ fn compute_floor(dsd_rate: u32, in_rate: u32, ctl: &dyn Control) -> Result<Value
     out.insert("chain".into(), Value::Object(ch.clone()));
     // decoder alone: an ideal sine at the DSD rate, no modulator
     let nd = (1.6 * dsd_rate as f64) as usize;
-    let alone_y = decode_ideal(nd, dsd_rate, REF_FS, ideal_sine(f0, ref_dbfs(), dsd_rate))?;
+    let sine = ideal_sine(f0, ref_dbfs(), dsd_rate);
+    let alone_y = decode_ideal(nd, dsd_rate, REF_FS, stop_band, sine)?;
     let mut alone = tone_row(&alone_y, f0);
     drop(alone_y);
-    let pk = decode_ideal(nd, dsd_rate, REF_FS, ideal_sine(f0, peak_dbfs(), dsd_rate))?;
+    let sine = ideal_sine(f0, peak_dbfs(), dsd_rate);
+    let pk = decode_ideal(nd, dsd_rate, REF_FS, stop_band, sine)?;
     alone.insert("peak".into(), Value::Object(tone_row(&pk, f0)));
     drop(pk);
-    let y60i = decode_ideal(
-        nd,
-        dsd_rate,
-        REF_FS,
-        ideal_sine(f0, ref_dbfs() - 60.0, dsd_rate),
-    )?;
+    let sine = ideal_sine(f0, ref_dbfs() - 60.0, dsd_rate);
+    let y60i = decode_ideal(nd, dsd_rate, REF_FS, stop_band, sine)?;
     let d60 = an::dynamic_range(
         slice(&y60i, -(NFFT as isize) - 3000, -3000),
         rf,
@@ -528,7 +576,7 @@ fn compute_floor(dsd_rate: u32, in_rate: u32, ctl: &dyn Control) -> Result<Value
             .map(|(m, d)| ALIAS_AMP * (2.0 * PI * (m * REF_FS as f64 + d) * t).sin())
             .sum()
     };
-    let yu = decode_ideal(nd, dsd_rate, REF_FS, ups)?;
+    let yu = decode_ideal(nd, dsd_rate, REF_FS, stop_band, ups)?;
     let inband = an::band_mask(NFFT, rf, 20.0, 20000.0);
     let worst = alias_rejection_db(slice(&yu, -(NFFT as isize) - 3000, -3000));
     drop(yu);
@@ -542,9 +590,8 @@ fn compute_floor(dsd_rate: u32, in_rate: u32, ctl: &dyn Control) -> Result<Value
         let v = (0..n)
             .step_by(1 << 20)
             .map(|s| (s..(s + (1 << 20)).min(n)).map(g).collect::<Vec<f64>>());
-        Ok(decode_stream_f64(v, n, dsd_rate, REF_FS, 20000.0)?
-            .flatten()
-            .collect())
+        let y = decode_stream_f64_with(v, n, dsd_rate, REF_FS, 20000.0, stop_band)?;
+        Ok(y.flatten().collect())
     };
     amf.extend(imd_floors(&ideal_run, dsd_rate, 1.6)?);
     alone.insert("metric_floors".into(), Value::Object(amf));
@@ -553,7 +600,13 @@ fn compute_floor(dsd_rate: u32, in_rate: u32, ctl: &dyn Control) -> Result<Value
         "meets_target".into(),
         json!(g(&Value::Object(ch), "thdn_db") <= TARGET_DB),
     );
-    out.insert("chain_range".into(), chain_range(dsd_rate));
+    out.insert(
+        "chain_range".into(),
+        chain_range_with(dsd_rate, stop_band),
+    );
+    if stop_band != StopBand::Db160 {
+        out.insert("decoder_stop_band_db".into(), json!(stop_band.db()));
+    }
     Ok(Value::Object(out))
 }
 
@@ -563,6 +616,14 @@ pub fn chain_range(dsd_rate: u32) -> Value {
     let all: Value =
         serde_json::from_str(include_str!("../data/chain_range.json")).expect("chain_range.json");
     all["rates"][dsd_rate.to_string()].clone()
+}
+
+/// [`chain_range`], which was measured with a stop band of 160 dB: null with another one.
+pub(crate) fn chain_range_with(dsd_rate: u32, stop_band: StopBand) -> Value {
+    match stop_band {
+        StopBand::Db160 => chain_range(dsd_rate),
+        StopBand::Db220 => Value::Null,
+    }
 }
 
 /// The floor that limits a device of this class.
