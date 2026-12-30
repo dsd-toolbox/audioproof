@@ -4,10 +4,11 @@ use audioproof::control::NoControl;
 use audioproof::converter::{Converter, Program};
 use audioproof::device::CliDevice;
 use audioproof::floor::{encode_decode_h, median, slice, NFFT, REF_FS};
-use audioproof::levels::ref_dbfs;
+use audioproof::levels::{peak_dbfs, ref_dbfs};
 use audioproof::modcheck::{self, ModcheckOptions};
+use audioproof::pcm::PcmStream;
 use audioproof::signals::{coherent_freq, sine};
-use audioproof::wav::Subtype;
+use audioproof::wav::{write_wav, Subtype};
 use audioproof::{analyse, floors, repeat, stereo};
 use serde_json::Value;
 
@@ -31,6 +32,7 @@ fn modcheck_marks_the_reference_modulator_at_its_own_floor() {
             out_dir: None,
             gain_db: 0.0,
             at_loop: false,
+            input_format: None,
             stimuli: None,
             floor: true,
         },
@@ -114,6 +116,75 @@ fn the_floor_is_the_same_within_half_a_db() {
         println!("{rate}: {middle:.2}, {:.2} to {:.2}", all[0], all[7]);
         assert!(all[7] - middle <= 0.5 && middle - all[0] <= 0.5, "{all:?}");
     }
+}
+
+/// Known answer of the test files themselves, written and read back: a stage that changes nothing. A 32-bit file has the noise of its
+/// rounding, a step^2 / 12 up to half the rate. A 64-bit float file has none to speak of.
+#[test]
+fn a_float_file_does_not_bound_the_figures() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tone.wav");
+    let (rate, n) = (88_200, 1 << 16);
+    let fs = f64::from(rate);
+    for (hz, level) in [
+        (1000.0, ref_dbfs()),
+        (1000.0, peak_dbfs()),
+        (15_000.0, -12.0412),
+    ] {
+        let f0 = coherent_freq(hz, fs, n);
+        let x = sine(f0, level, fs, n, 0.0);
+        let read = |format: Subtype| -> f64 {
+            write_wav(&path, std::slice::from_ref(&x), rate, format).unwrap();
+            let (y, _) = PcmStream::open(&path).unwrap().read_all().unwrap();
+            let m = analyse::tone_metrics(&y[0], fs, f0, n, (20.0, 20_000.0), 9, None);
+            m["sinad_db"].as_f64().unwrap()
+        };
+        let (whole, float) = (read(Subtype::Pcm32), read(Subtype::Float64));
+        println!("{hz} Hz at {level:.2} dBFS: 32 bits {whole:.2}, 64-bit float {float:.2}");
+        let noise = 2f64.powi(-62) / 12.0 * (20_000.0 - 20.0) / (fs / 2.0);
+        let want = level - 10.0 * (2.0 * noise).log10();
+        assert!((whole - want).abs() < 0.3, "{whole} {want}");
+        assert!(float >= 250.0, "{float}");
+    }
+}
+
+/// `--input-format float64` reaches the converter: the files are 64-bit float, the result says so, and they are no floor any more.
+#[test]
+fn modcheck_and_measure_give_float_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = |name: &str| dir.path().join(name).to_str().unwrap().to_string();
+    let json = |file: String| -> Value {
+        serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap()
+    };
+    let start = |args: &[&str]| {
+        let o = std::process::Command::new(env!("CARGO_BIN_EXE_audioproof"))
+            .args(args)
+            .args(["--input-format", "float64"])
+            .output()
+            .unwrap();
+        println!("{}", String::from_utf8_lossy(&[o.stdout, o.stderr].concat()));
+        o.status.code()
+    };
+    let (stimuli, out) = (path("stimuli"), path("out"));
+    let mut args = vec!["modcheck", "--rates", "64", "--no-floor"];
+    let command = modulator();
+    args.extend(["--command", &command, "--stimuli", &stimuli, "-o", &out]);
+    // status 1: no rate that is judged
+    assert_eq!(start(&args), Some(1));
+    let wav = std::fs::read(path("stimuli/tone_0-88200.wav")).unwrap();
+    assert_eq!((wav[20], wav[34]), (3, 64), "floating point, 64 bits");
+    let r = json(path("out/modcheck.json"));
+    assert_eq!(r["input_format"], "float64");
+    assert_eq!(r["rates"][0]["errors"], serde_json::json!([]));
+
+    let (command, out) = (modulator(), path("measure.json"));
+    let mut args = vec!["measure", "--class", "B", "--profile", "tiny"];
+    args.extend(["--only", "levels", "--device", &command, "--out", &out]);
+    assert_eq!(start(&args), Some(0));
+    let r = json(out.clone());
+    assert_eq!(r["run"]["input_format"], "float64");
+    let f = &r["metrics"]["floors"]["figures"]["tone_0dbsacd.sinad_db"];
+    assert!(f["test_signal_db"].as_f64().unwrap() >= 250.0, "{f}");
 }
 
 /// `measure` prints the floors for a single run too, and the result has them.

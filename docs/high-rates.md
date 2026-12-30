@@ -29,12 +29,12 @@ How audioproof judges a PCM-to-DSD or DSD-to-DSD modulator at 22.5792 MHz (DSD51
 audioproof modcheck --command "MODULATOR {input} {output} --rate {rate}" --rates 512 1024 -o modcheck
 ```
 
-`{input}` is the file the modulator reads (a stereo 32-bit WAV at 88.2 kHz, 64-bit float with `--at-loop`, or a DSD64 DSF file with `--source dsd64`), `{output}` the DSF file it must write and `{rate}` the DSD rate in Hz. The command is run once per signal and rate, without a shell. The result is `modcheck/modcheck.json` (every figure, its limit and its verdict, per rate), `modcheck/modcheck.md` (one table) and the exit status:
+`{input}` is the file the modulator reads (a stereo 32-bit WAV at 88.2 kHz, 64-bit float with `--input-format float64` or `--at-loop`, or a DSD64 DSF file with `--source dsd64`), `{output}` the DSF file it must write and `{rate}` the DSD rate in Hz. The command is run once per signal and rate, without a shell. The result is `modcheck/modcheck.json` (every figure, its limit and its verdict, per rate), `modcheck/modcheck.md` (one table) and the exit status:
 
 | Status | Meaning |
 |---|---|
 | 0 | Every judged rate meets every limit |
-| 1 | A limit is missed, a signal could not be measured (also when the command cannot be started), or no rate of DSD512 or above was measured. Also an unknown rate, a call without `--command`, `--reference` or `--compare`, `--at-loop` with a DSD64 source, and a refused file in the `--stimuli` folder |
+| 1 | A limit is missed, a signal could not be measured (also when the command cannot be started), or no rate of DSD512 or above was measured. Also an unknown rate, a call without `--command`, `--reference` or `--compare`, `--at-loop` or `--input-format` with a DSD64 source, `--at-loop` with `pcm32` files, and a refused file in the `--stimuli` folder |
 | 2 | Any other bad option. With `--compare`, see [the same bits on two machines](#the-same-bits-on-two-machines) |
 
 | Option | Meaning |
@@ -49,6 +49,7 @@ audioproof modcheck --command "MODULATOR {input} {output} --rate {rate}" --rates
 | `--stimuli DIR` | Keep the command's input files there and use the ones already there; not with `--reference` |
 | `--gain-db DB` | Level the modulator takes away on purpose, added again before anything is read, such as `6.0206` for half the level (default 0) |
 | `--at-loop` | Raise the test signals by `--gain-db` instead of the output: [the level at the loop](#the-level-at-the-loop) |
+| `--input-format FORMAT` | `pcm32` (default) or `float64`: the samples of the WAV files the command reads. A 32-bit file is a [floor of its own](#the-floor-beside-every-figure) at 191.8 dB. `--at-loop` always writes `float64` |
 | `--no-floor` | Leave out [the floors beside the figures](#the-floor-beside-every-figure) and the time they take |
 | `--timeout SECONDS` | Longest time the command may take for one file (default 3600) |
 | `-o DIR` | Folder for the result (default `modcheck`) |
@@ -209,7 +210,7 @@ The burst file is made in three parts. The reference modulator has no overload p
 A figure of a very good modulator can be that of the test and not its own. So two more columns stand in the table:
 
 - **Floor at a rate**: the built-in reference modulator at that rate, given the same samples, decoded and analysed in the same way. It is the floor of a design and not of the meter: a better modulator reads beyond it.
-- **Test file**: what the input reads by itself, without a modulator. A 32-bit file at 88.2 kHz holds the 0 dB SACD tone with 191.8 dB, whatever the modulator does. With `--source dsd64` it is the DSD64 source.
+- **Test file**: what the input reads by itself, without a modulator. A 32-bit file at 88.2 kHz holds the 0 dB SACD tone with 191.8 dB, whatever the modulator does. With `--input-format float64` the file holds it with more than 250 dB and is no limit any more; the modulator has to calculate in 64 bits to gain from that. With `--source dsd64` it is the DSD64 source.
 
 A figure within 6 dB of one of them, or beyond it, has a `*`: the converter may be better than the figure says. Figures that noise does not limit, such as the level and the ripple, have no floor, and neither has the DC: the mean of a short record comes out by chance. `-` means that there is none: digital silence in a file has no noise. In `modcheck.json` every row has `reference_db`, `test_signal_db` and `at_floor`. The mark changes no verdict.
 
