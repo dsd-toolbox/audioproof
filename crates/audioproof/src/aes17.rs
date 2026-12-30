@@ -1,8 +1,8 @@
 //! Filters and test signals that AES17-2020 asks for, by clause.
 //!
-//! No figure of a report uses them yet: they are the tools for measurements that are done as the standard asks. A tool here
-//! says nothing about a figure made with it. That figure may carry a clause number only when every requirement of the clause is
-//! met. `docs/aes17.md` compares the present figures with the standard; the limits below are the ones given there.
+//! [`crate::filtered`] measures PCM converters with them. A tool here says nothing about a figure made with it. That figure may
+//! carry a clause number only when every requirement of the clause is met. `docs/aes17.md` compares the present figures
+//! with the standard; the limits below are the ones given there.
 //!
 //! The filters return only the samples that the ends of the record do not touch, so an RMS over all of the output is right.
 
@@ -183,20 +183,31 @@ fn highest_peak(bits: u32) -> Result<f64> {
 /// The dithered 997 Hz sine (clauses 3.12.1 and 5.1.3) at `level_dbfs`, where 0 dBFS is a sine whose peak is full scale. At the
 /// very top the sine is lowered just so far that the dither fits: 0.0005 dB with 16 bits.
 pub fn sine_997(level_dbfs: f64, bits: u32, fs: f64, n: usize, seed: u64) -> Result<Vec<f64>> {
+    dithered(&undithered(TONE_HZ, level_dbfs, bits, fs, n)?, bits, seed)
+}
+
+/// A sine for [`dithered`], lowered at the very top as in [`sine_997`].
+pub(crate) fn undithered(
+    hz: f64,
+    level_dbfs: f64,
+    bits: u32,
+    fs: f64,
+    n: usize,
+) -> Result<Vec<f64>> {
     if level_dbfs.is_nan() || level_dbfs > 0.0 {
         return Err(Error::Invalid(format!(
             "a sine of {level_dbfs} dBFS does not fit in a file of whole numbers"
         )));
     }
-    if !(fs.is_finite() && fs > 2.0 * TONE_HZ) {
+    if !(fs.is_finite() && fs > 2.0 * hz) {
         return Err(Error::Invalid(format!(
-            "a sample rate of {fs} Hz does not hold a tone of {TONE_HZ} Hz"
+            "a sample rate of {fs} Hz does not hold a tone of {hz} Hz"
         )));
     }
     let top = 20.0 * highest_peak(bits)?.log10();
-    let mut x = sine(TONE_HZ, level_dbfs.min(top), fs, n, 0.0);
+    let mut x = sine(hz, level_dbfs.min(top), fs, n, 0.0);
     // the way through decibels may end one rounding too high
     let most = highest_peak(bits)?;
     x.iter_mut().for_each(|v| *v = v.clamp(-most, most));
-    dithered(&x, bits, seed)
+    Ok(x)
 }
