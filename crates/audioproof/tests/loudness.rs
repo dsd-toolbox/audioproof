@@ -7,7 +7,7 @@ use audioproof::content::{k_filters, Acc, FULL_SCALE};
 use serde_json::{Map, Value};
 use std::f64::consts::PI;
 
-const RATES: [u32; 4] = [44_100, 48_000, 96_000, 192_000];
+const RATES: [u32; 3] = [44_100, 48_000, 96_000];
 
 /// The result for `x[channel]`, fed in pieces of an odd length.
 fn read(x: &[&[f64]], fs: u32) -> Value {

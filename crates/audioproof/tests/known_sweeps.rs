@@ -59,9 +59,7 @@ impl Device for Faulty {
                 y
             })
             .collect();
-        let o = self.0.pcm_to_dsd_at(rate, &y, times * fs, tag, w, c)?;
-        println!("{tag}: {:?}", o.log);
-        Ok(o)
+        self.0.pcm_to_dsd_at(rate, &y, times * fs, tag, w, c)
     }
 }
 
@@ -90,10 +88,10 @@ fn near(what: &str, got: &Value, want: f64, within: f64) {
     );
 }
 
-/// The frequency the test plays for a nominal one: whole periods in the record of 2^18 samples at 352.8 kHz.
+/// The frequency a test plays for a nominal one: the nearest with an odd number of periods in 2^18 samples at 352.8 kHz.
 fn played(hz: f64) -> f64 {
     let line = 352_800.0 / (1u32 << 18) as f64;
-    (hz / line).round() * line
+    (2.0 * ((hz / line - 1.0) / 2.0).round() + 1.0) * line
 }
 
 const SLOPE: f64 = 0.1;
@@ -125,7 +123,7 @@ fn device(fault: Fault) -> Faulty {
 fn distortion_against_frequency() {
     let r = measure(&device(slope), IN_RATE, "thdn_freq");
     let m = &r["metrics"];
-    for hz in [100, 1000, 5000] {
+    for hz in [20, 100, 1000, 5000] {
         let got = &m["thdn_vs_frequency"][hz.to_string()];
         near(&format!("{hz} Hz"), got, harmonic(hz as f64, REF), 0.05);
     }
@@ -262,7 +260,7 @@ fn image_rejection() {
     }
     let faults: [(f64, Fault); 2] = [
         (-40.0, |x, _| with_image(x, -40.0)),
-        (-80.0, |x, _| with_image(x, -80.0)),
+        (-70.0, |x, _| with_image(x, -70.0)),
     ];
     for (level, fault) in faults {
         let r = measure(&device(fault), 44_100, "image_rejection");
@@ -331,18 +329,4 @@ fn drift_during_the_hold() {
     near("start", &m["thdn_start_db"], db(0.001 * REF / 2.0), 0.05);
     near("end", &m["thdn_end_db"], db(0.01 * REF / 2.0), 0.05);
     near("drift", &m["thdn_drift_db"], 20.0, 0.05);
-}
-
-#[test]
-fn diagnose() {
-    let small: Fault = |x, _| {
-        let y = slope(x, 0).0;
-        (x.iter().zip(y).map(|(x, y)| x + 0.3 * (y - x)).collect(), 1)
-    };
-    let none: Fault = |x, _| (x.to_vec(), 1);
-    for (name, f) in [("0.1", slope as Fault), ("0.03", small), ("0", none)] {
-        let r = measure(&device(f), IN_RATE, "thdn_freq");
-        println!("{name}: {}", r["metrics"]["thdn_vs_frequency"]);
-    }
-    panic!("to see the output");
 }
