@@ -429,7 +429,7 @@ What the built-in decoder reads from each, which is the floor of the figures (DS
 - The default is `usual`, and all published figures are read with it. Do not put figures of both into one table.
 - The report names the modulator, and the result has it in `run.reference_modulator`. `gate` and `compare` refuse two results with different ones; one without the entry has the usual one.
 - The floors beside the figures are read with the same modulator. The [recorded range](accuracy.md#the-last-bits-of-the-design) is that of the usual one, so with `look-ahead` the chain is measured once instead.
-- A loud signal needs a gentler noise filter. Like the usual loop, this one starts again with the next design when it overloads: the largest gain is 1.7 at 0 dB SACD and 1.5 at the peak level. The row of the peak level names its design.
+- A loud signal needs a gentler noise filter. Like the usual loop, this one starts again with the next design when it overloads: the largest gain is 1.7 at 0 dB SACD and 1.5 at the peak level. There, the last digits of the signal made 3 inputs in 100 overload 1.5: they get 1.4, and the SINAD is 149.5 dB and not 157.5 dB. The row of the peak level names its design.
 - The impulse test, which takes the noise out of the reading itself, and the second signal of `--channels 2` come from the usual modulator.
 
 [How far down a fault is read with it](known-answers.md#from--170-to--200-db).

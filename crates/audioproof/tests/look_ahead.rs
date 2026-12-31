@@ -31,22 +31,34 @@ fn thdn(modulator: Modulator, level: f64, run: usize) -> (f64, EncodeInfo) {
     (v, info)
 }
 
-/// The figures of `docs/accuracy.md`, two runs each, and the design for each level.
+/// The figures of `docs/options.md`, and the design for each level.
+///
+/// At the peak level about 3 inputs in 100 overload the design 1.5, and the modulator takes 1.4 for them. Which ones is decided by
+/// their last digits, so it depends on the processor and the mathematics library. So every run has to read what its own design reads,
+/// and most runs have to get the first design.
 #[test]
 fn it_reads_far_below_the_usual_one() {
-    for (level, want, gain) in [
-        (ref_dbfs() - 20.0, -154.6, 1.7),
-        (ref_dbfs(), -171.6, 1.7),
-        (peak_dbfs(), -157.4, 1.5),
+    let peak = [(1.5, -157.4), (1.4, -149.5)];
+    for (level, designs, runs) in [
+        (ref_dbfs() - 20.0, &[(1.7, -154.6)][..], 2),
+        (ref_dbfs(), &[(1.7, -171.6)], 2),
+        (peak_dbfs(), &peak, 5),
     ] {
         let usual = thdn(Modulator::Usual, level, 0).0;
-        for run in 0..2 {
+        let mut first = 0;
+        for run in 0..runs {
             let (v, info) = thdn(Modulator::LookAhead, level, run);
-            assert!((v - want).abs() < 1.0, "{v}, not {want}");
-            assert!(v < usual - 20.0, "{v}, the usual one {usual}");
-            assert_eq!((info.order, info.hinf, info.overload_samples), (8, gain, 0));
+            assert_eq!((info.order, info.overload_samples), (8, 0));
             assert!(info.ntf.contains("looking ahead"), "{}", info.ntf);
+            let design = designs.iter().find(|d| d.0 == info.hinf);
+            let &(gain, want) = design.unwrap_or_else(|| panic!("the design {}", info.ntf));
+            assert!((v - want).abs() < 1.0, "{gain}: {v}, not {want}");
+            if gain == designs[0].0 {
+                assert!(v < usual - 20.0, "{v}, the usual one {usual}");
+                first += 1;
+            }
         }
+        assert!(2 * first > runs, "{first} of {runs} with the first design");
     }
 }
 
@@ -110,11 +122,17 @@ fn measure_feeds_a_decoder_with_it() {
     let (ahead, text) = measure(&["--reference-modulator", "look-ahead"]);
     assert!(text.contains("the reference modulator (look-ahead)"));
     assert_eq!(ahead["run"]["reference_modulator"], "look-ahead");
+    // the design that the peak level got, see the first test
+    let peak = match ahead["metrics"]["tone_peak"]["design_floor"]["hinf"].as_f64() {
+        Some(1.5) => 154.0,
+        Some(1.4) => 148.0,
+        gain => panic!("the design {gain:?}"),
+    };
     for key in ["value_db", "reference_db"] {
         let v = sinad(&ahead, "tone_0dbsacd.sinad_db", key);
         assert!(v > 169.0, "{key}: {v}");
         let v = sinad(&ahead, "tone_peak.sinad_db", key);
-        assert!(v > 154.0, "peak, {key}: {v}");
+        assert!(v > peak, "peak, {key}: {v}");
     }
     let why = audioproof::gate::check_same_conditions(&usual, &ahead);
     assert!(why.iter().any(|w| w.contains("modulator")), "{why:?}");

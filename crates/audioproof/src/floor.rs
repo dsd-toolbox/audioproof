@@ -313,6 +313,9 @@ pub fn design_floor_n(
 }
 
 /// [`design_floor_n`] with this chain.
+///
+/// A run that overloads is left out where others do not: the stability guard gives up such a run and takes the next design, so no
+/// figure is ever read from one. Up to `runs` more are tried in its place, and `stable` is false then.
 pub fn design_floor_with(
     dsd_rate: u32,
     order: usize,
@@ -327,15 +330,16 @@ pub fn design_floor_with(
     let mut thds = Vec::with_capacity(runs);
     let mut sinads = Vec::with_capacity(runs);
     let mut lobes = Vec::with_capacity(runs);
-    let mut stable = true;
-    for k in 0..runs {
+    let (rows, stable) = stable_runs(runs, |k| {
         let headroom = 1.0 + k as f64 * 1e-12;
-        let g = design_floor_one(dsd_rate, order, hinf, in_rate, headroom, reference, ctl)?;
+        design_floor_one(dsd_rate, order, hinf, in_rate, headroom, reference, ctl)
+    })?;
+    let runs = rows.len();
+    for g in rows {
         thdns.push(g["thdn_db"].as_f64().unwrap());
         thds.push(g["thd_db"].as_f64().unwrap());
         sinads.push(g["sinad_db"].as_f64().unwrap());
         lobes.push(g["lobe_noise_db"].as_f64().unwrap());
-        stable &= g["stable"].as_bool().unwrap_or(false);
     }
     let stats = |v: &mut [f64], nd: usize| {
         let med = pyround(median(v), nd);
@@ -381,6 +385,25 @@ pub fn design_floor_h(
 ) -> Result<Value> {
     let reference = Reference::default();
     design_floor_one(dsd_rate, order, hinf, in_rate, headroom, reference, ctl)
+}
+
+/// `runs` results of `one` that are `stable`, from at most twice as many tries, and whether all tries were. When none of the first
+/// `runs` is, those are the answer: then the design always overloads, and its figures are what a converter gets.
+fn stable_runs(runs: usize, one: impl Fn(usize) -> Result<Value>) -> Result<(Vec<Value>, bool)> {
+    let (mut good, mut bad) = (vec![], vec![]);
+    for k in 0..2 * runs {
+        if good.len() == runs || bad.len() == runs && good.is_empty() {
+            break;
+        }
+        let g = one(k)?;
+        if g["stable"] == json!(true) {
+            good.push(g);
+        } else {
+            bad.push(g);
+        }
+    }
+    let stable = bad.is_empty();
+    Ok((if good.is_empty() { bad } else { good }, stable))
 }
 
 fn design_floor_one(
@@ -681,6 +704,22 @@ fn alias_rejection_db(y: &[f64]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A run that overloads reads anything, up to +65 dB: it must not be in the range that a figure is compared with.
+    #[test]
+    fn a_run_that_overloads_is_not_in_the_floor_of_a_design() {
+        let tries = |overload: &[usize]| {
+            let one = |k: usize| Ok(json!({"k": k, "stable": !overload.contains(&k)}));
+            let (rows, stable) = stable_runs(4, one).unwrap();
+            let used: Vec<u64> = rows.iter().map(|r| r["k"].as_u64().unwrap()).collect();
+            (used, stable)
+        };
+        assert_eq!(tries(&[]), (vec![0, 1, 2, 3], true));
+        assert_eq!(tries(&[1]), (vec![0, 2, 3, 4], false));
+        assert_eq!(tries(&[0, 1, 2, 4, 5, 6, 7]), (vec![3], false));
+        // the design never holds: four runs of it, and no more tries
+        assert_eq!(tries(&[0, 1, 2, 3]), (vec![0, 1, 2, 3], false));
+    }
 
     /// Known answer: folded tones of known size, with the sign folding gives them. The worst one is the answer, whatever the
     /// others do.

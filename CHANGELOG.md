@@ -52,6 +52,7 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ### Fixed
 
+- The floor beside the SINAD at the peak level of a class A converter counted runs in which the reference modulator had overloaded, which read anything, up to +65 dB THD+N. They are left out, as in the figure itself. With the modulator that looks ahead 3 runs in 100 do that; the figures of the usual one do not change where none did.
 - **Exact digital silence** read as a large finite number, such as -2997 dBFS. It is `"-inf"` in the results now, a text because JSON has no such number, and `-inf` in the tables ([silence](docs/options.md#exact-silence)). THD, THD+N and SINAD of a silent output are `null`, not a perfect figure. `gate` and `compare` take both.
 - `resampler`, `pcm-stage` and single-bit impulse floor (`onebit`): exact zero read as `-400`, `-300` or `-6000` dB instead of `"-inf"`.
 - **A converter that mutes quiet input** was rated better for its noise. Exact silence never wins a noise figure now: `gate` and `compare` have the verdict `silent` for it, `gate` fails unless the figure is accepted, and `compare-devices` puts it last.
