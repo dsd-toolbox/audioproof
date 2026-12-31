@@ -104,11 +104,12 @@ fn visqol(r: &ArrayTrack, c: &ArrayTrack, ctl: &dyn Control) -> Result<Value> {
         let mix = |i| t.data.iter().map(|ch| ch[i]).sum::<f64>() / t.channels() as f64;
         (0..t.length()).map(mix).collect()
     };
+    let speed = seconds(r) / seconds(c);
     match audioproof_visqol::score(&mono(r), &mono(c), &|| ctl.cancelled()) {
-        Ok(s) if other_speed(s.speed, seconds(r) / seconds(c)) => Err(Error::Invalid(format!(
+        Ok(s) if other_speed(s.speed, speed) && (speed - 1.0).abs() > MAX_SPEED_CHANGE => Err(Error::Invalid(format!(
             "the changed sound runs {:.1} % {} than the original, and the score would count that as damage; compare it with an original at the same speed",
-            (seconds(r) / seconds(c) - 1.0).abs() * 100.0,
-            if seconds(r) > seconds(c) { "faster" } else { "slower" }
+            (speed - 1.0).abs() * 100.0,
+            if speed > 1.0 { "faster" } else { "slower" }
         ))),
         Ok(s) => Ok(
             json!({"version": "3.3.3", "mode": "audio", "score": s.mos, "best": audioproof_visqol::BEST,
@@ -126,12 +127,10 @@ fn visqol(_: &ArrayTrack, _: &ArrayTrack, _: &dyn Control) -> Result<Value> {
     ))
 }
 
-/// Does the changed sound run at another speed? Only when its length says so as well as the places where its pieces were found: a
-/// file that was cut has another length, and in a sound that repeats exactly the places mean nothing.
-#[cfg(feature = "visqol")]
+/// Is the other length a change of speed? Then the places where the pieces were found (`found`) say about the same as the length. A
+/// file that was cut has another length at the same speed.
 fn other_speed(found: Option<f64>, by_length: f64) -> bool {
-    let far = |s: f64| (s - 1.0).abs() > MAX_SPEED_CHANGE;
-    far(by_length) && found.is_none_or(far)
+    found.is_some_and(|s| (s - by_length).abs() < (s - 1.0).abs())
 }
 
 /// The 2f model compares frame by frame and looks for no delay, so the one that was measured is taken away first.
@@ -218,11 +217,7 @@ pub fn table(v: &Value) -> String {
     s += &part("ViSQOL:    ", &v["visqol"], &|q| {
         let speed = v["reference"]["seconds"].as_f64().unwrap_or(1.0)
             / v["changed"]["seconds"].as_f64().unwrap_or(1.0);
-        // a file that was cut has another length at the same speed
-        let runs = q["speed"]
-            .as_f64()
-            .is_some_and(|s| (s - speed).abs() < 0.012);
-        let note = if runs && (speed - 1.0).abs() > 0.002 {
+        let note = if other_speed(q["speed"].as_f64(), speed) {
             format!(
                 "; the changed sound runs {:.1} % {}, which costs up to 0.25",
                 (speed - 1.0).abs() * 100.0,

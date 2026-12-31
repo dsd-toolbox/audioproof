@@ -88,8 +88,8 @@ pub struct Score {
     pub patches: usize,
     /// Pieces of the original past the end of the changed sound. They do not count.
     pub left_out: usize,
-    /// How fast the changed sound runs, 1.06 for 6 % faster, by the places where the pieces were found. It is exact to 1 % or
-    /// better, and wrong for a sound that repeats exactly. `None` with fewer than eight pieces. The original program has no
+    /// How fast the changed sound runs, 1.06 for 6 % faster, by the places where the pieces were found. It is exact to 1 % from
+    /// ten seconds on, and wrong for a sound that repeats exactly. `None` with fewer than four pieces. The original program has no
     /// such figure; a changed speed lowers the score although nothing is damaged.
     pub speed: Option<f64>,
 }
@@ -152,7 +152,7 @@ pub fn score(
 /// lies between fewer than half of these pairs.
 fn speed(found: &[Found]) -> Option<f64> {
     let apart = found.len() / 4;
-    if apart < 2 {
+    if apart == 0 {
         return None;
     }
     let step = |(a, b): (&Found, &Found)| b.there?.checked_sub(a.there?);

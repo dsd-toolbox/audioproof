@@ -64,11 +64,11 @@ fn each(x: &[Vec<f64>], f: impl Fn(&[f64]) -> Vec<f64>) -> Vec<Vec<f64>> {
     x.iter().map(|c| f(c)).collect()
 }
 
-/// Leaves out one of 26 pieces of 5 ms: 4 % faster at the same pitch.
-fn faster(c: &[f64]) -> Vec<f64> {
+/// Leaves out one of `n` pieces of 5 ms: faster at the same pitch.
+fn faster(c: &[f64], n: usize) -> Vec<f64> {
     c.chunks(240)
         .enumerate()
-        .filter(|(i, _)| i % 26 != 25)
+        .filter(|(i, _)| i % n != n - 1)
         .flat_map(|(_, p)| p.to_vec())
         .collect()
 }
@@ -109,13 +109,23 @@ fn the_report_has_the_measurement_and_says_what_the_scores_are_not() {
 fn another_speed_gets_no_score_and_a_cut_file_does() {
     let (f, x) = (Files::new(), music(RATE));
     let a = f.wav("a.wav", &x, RATE);
-    let (status, text, r) = f.run(&a, &f.wav("b.wav", &each(&x, faster), RATE), &[]);
+    let (status, text, r) = f.run(&a, &f.wav("b.wav", &each(&x, |c| faster(c, 26)), RATE), &[]);
     assert_eq!(status, 2, "{text}");
     assert!(text.contains("4.0 % faster than the original"), "{text}");
     assert!(r["visqol"]["score"].is_null());
-    let cut = each(&x, |c| c[..4 * RATE as usize].to_vec());
-    let (status, text, r) = f.run(&a, &f.wav("c.wav", &cut, RATE), &[]);
+    let (status, text, _) = f.run(&a, &f.wav("b.wav", &each(&x, |c| faster(c, 51)), RATE), &[]);
     assert_eq!(status, 0, "{text}");
+    assert!(text.contains("runs 2.0 % faster, which costs"), "{text}");
+    let short = f.wav(
+        "c.wav",
+        &each(&x, |c| c[..4 * RATE as usize].to_vec()),
+        RATE,
+    );
+    let (status, text, _) = f.run(&short, &a, &[]);
+    assert_eq!(status, 0, "{text}");
+    let (status, text, r) = f.run(&a, &short, &[]);
+    assert_eq!(status, 0, "{text}");
+    assert!(!text.contains("runs"), "{text}");
     assert!(r["visqol"]["patches_left_out"].as_u64().unwrap() > 0, "{r}");
 }
 
@@ -180,7 +190,7 @@ fn the_2f_model_gets_files_without_the_delay() {
 
     // another length: not compared, and the program is not started
     std::fs::remove_file(&keep).unwrap();
-    let b = f.wav("c.wav", &each(&x, faster), RATE);
+    let b = f.wav("c.wav", &each(&x, |c| faster(c, 26)), RATE);
     let (_, text, r) = f.run(&a, &b, &["--seabass", &stand_in]);
     let why = r["two_f"]["reason"].as_str().unwrap();
     assert!(why.contains("same length and the same speed"), "{why}");
