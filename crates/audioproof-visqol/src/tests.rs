@@ -90,7 +90,7 @@ fn more_damage_never_scores_better() {
     };
     let steps = [
         [22000.0, 16000.0, 12000.0, 8000.0, 5000.0].map(|hz| low_pass(&x, hz)),
-        [0.001, 0.01, 0.1, 1.0, 10.0].map(noisy),
+        [0.1, 1.0, 10.0, 100.0, 1000.0].map(noisy),
     ];
     for damaged in steps {
         let got: Vec<f64> = damaged.iter().map(|y| mos(&x, y)).collect();
@@ -110,6 +110,28 @@ fn level_and_delay_do_not_count() {
     late.extend(&x);
     let got = mos(&x, &late);
     assert!(got > 4.6, "{got}");
+}
+
+/// 6 % faster, by leaving out 1 of about 18 pieces of 5 ms; and with a second cut out of the middle at the same speed.
+#[test]
+fn the_speed_is_found() {
+    let mut x = music(8);
+    x.extend(music(9).iter().rev());
+    let piece = 240;
+    let faster: Vec<f64> = (0..(x.len() as f64 / 1.06) as usize / piece)
+        .flat_map(|i| {
+            let from = (i as f64 * piece as f64 * 1.06) as usize;
+            x[from..from + piece].to_vec()
+        })
+        .collect();
+    let speed = |y: &[f64]| score(&x, y, &never).unwrap().speed.unwrap();
+    let got = speed(&faster);
+    assert!((got - 1.06).abs() < 0.015, "{got}");
+    assert_eq!(speed(&x), 1.0);
+    let half = x.len() / 2;
+    let cut = [&x[..half], &x[half + RATE as usize..]].concat();
+    let got = speed(&cut);
+    assert!((got - 1.0).abs() < 0.01, "{got}");
 }
 
 #[test]

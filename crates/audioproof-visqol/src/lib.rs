@@ -88,6 +88,10 @@ pub struct Score {
     pub patches: usize,
     /// Pieces of the original past the end of the changed sound. They do not count.
     pub left_out: usize,
+    /// How fast the changed sound runs, 1.06 for 6 % faster, by the places where the pieces were found. It is exact to 1 % or
+    /// better, and wrong for a sound that repeats exactly. `None` with fewer than eight pieces. The original program has no
+    /// such figure; a changed speed lowers the score although nothing is damaged.
+    pub speed: Option<f64>,
 }
 
 /// Score `changed` against `reference`, both with one channel at [`RATE`]. `cancelled` is asked between pieces of work.
@@ -140,7 +144,22 @@ pub fn score(
         bands,
         patches: found.len(),
         left_out,
+        speed: speed(&found),
     })
+}
+
+/// The middle of the speeds between pieces that are a quarter of the sound apart: a place where something was cut out or put in
+/// lies between fewer than half of these pairs.
+fn speed(found: &[Found]) -> Option<f64> {
+    let apart = found.len() / 4;
+    if apart < 2 {
+        return None;
+    }
+    let step = |(a, b): (&Found, &Found)| b.there?.checked_sub(a.there?);
+    let mut steps: Vec<usize> = found.iter().zip(&found[apart..]).filter_map(step).collect();
+    steps.sort_unstable();
+    let middle = *steps.get(steps.len() / 2)?;
+    (middle > 0).then(|| (apart * PATCH) as f64 / middle as f64)
 }
 
 /// `f(0)`, `f(1)` and so on, by up to four threads. The result does not depend on their number.

@@ -19,6 +19,13 @@ use std::time::Duration;
 pub const NOTE: &str = "The scores were made for lossy codecs and separated voices: they do not replace a measurement and say nothing about a good converter.";
 /// The rate both models work at.
 const RATE: u32 = 48_000;
+/// The largest change of speed ViSQOL gives a score for. Measured on 31 December 2026 with five pieces of music that were
+/// stretched and not damaged: at 2 % the score is up to 0.24 too low, at 6 % up to 0.64, and when the pitch moves with the speed
+/// up to 1.2.
+pub const MAX_SPEED_CHANGE: f64 = 0.025;
+/// The largest difference in length the 2f model gives a score for, in seconds. It compares frame by frame: 0.1 % of speed or a
+/// delay of 5 ms cost an undamaged sound 30 to 47 of its 100 points.
+pub const MAX_LENGTH_DIFFERENCE: f64 = 0.005;
 
 /// Score `changed` against `reference` (WAV, AIFF or FLAC). `seabass` is the command of the 2f model; without it that score is
 /// left out. A score that cannot be given has a `reason` in its place.
@@ -38,10 +45,11 @@ pub fn compare(
     if ctl.cancelled() {
         return Err(Error::Cancelled);
     }
+    let delay_us = out["measured"]["delay_us"].as_f64();
     let (r, c) = (at_rate(r), at_rate(c));
     out["visqol"] = or_reason(visqol(&r, &c, ctl))?;
     if let Some(command) = seabass {
-        out["two_f"] = or_reason(two_f(command, &r, &c, ctl))?;
+        out["two_f"] = or_reason(two_f(command, &r, c, delay_us, ctl))?;
     }
     Ok(out)
 }
@@ -97,9 +105,14 @@ fn visqol(r: &ArrayTrack, c: &ArrayTrack, ctl: &dyn Control) -> Result<Value> {
         (0..t.length()).map(mix).collect()
     };
     match audioproof_visqol::score(&mono(r), &mono(c), &|| ctl.cancelled()) {
+        Ok(s) if other_speed(s.speed, seconds(r) / seconds(c)) => Err(Error::Invalid(format!(
+            "the changed sound runs {:.1} % {} than the original, and the score would count that as damage; compare it with an original at the same speed",
+            (seconds(r) / seconds(c) - 1.0).abs() * 100.0,
+            if seconds(r) > seconds(c) { "faster" } else { "slower" }
+        ))),
         Ok(s) => Ok(
             json!({"version": "3.3.3", "mode": "audio", "score": s.mos, "best": audioproof_visqol::BEST,
-            "similarity": s.similarity, "patches": s.patches, "patches_left_out": s.left_out}),
+            "similarity": s.similarity, "patches": s.patches, "patches_left_out": s.left_out, "speed": s.speed}),
         ),
         Err(audioproof_visqol::Fault::Cancelled) => Err(Error::Cancelled),
         Err(e) => Err(Error::Invalid(e.to_string())),
@@ -113,14 +126,42 @@ fn visqol(_: &ArrayTrack, _: &ArrayTrack, _: &dyn Control) -> Result<Value> {
     ))
 }
 
-/// The 2f model compares frame by frame and looks for no delay.
-fn two_f(command: &str, r: &ArrayTrack, c: &ArrayTrack, ctl: &dyn Control) -> Result<Value> {
+/// Does the changed sound run at another speed? Only when its length says so as well as the places where its pieces were found: a
+/// file that was cut has another length, and in a sound that repeats exactly the places mean nothing.
+#[cfg(feature = "visqol")]
+fn other_speed(found: Option<f64>, by_length: f64) -> bool {
+    let far = |s: f64| (s - 1.0).abs() > MAX_SPEED_CHANGE;
+    far(by_length) && found.is_none_or(far)
+}
+
+/// The 2f model compares frame by frame and looks for no delay, so the one that was measured is taken away first.
+fn two_f(
+    command: &str,
+    r: &ArrayTrack,
+    mut c: ArrayTrack,
+    delay_us: Option<f64>,
+    ctl: &dyn Control,
+) -> Result<Value> {
     if r.channels() != c.channels() || r.channels() > 2 {
         return Err(Error::Invalid(format!(
             "the 2f model needs one or two channels, as many in both files; these have {} and {}",
             r.channels(),
             c.channels()
         )));
+    }
+    let longer = seconds(&c) - seconds(r);
+    if longer.abs() > MAX_LENGTH_DIFFERENCE {
+        return Err(Error::Invalid(format!(
+            "the 2f model needs files of the same length and the same speed, and the changed one is {:.3} s {}",
+            longer.abs(),
+            if longer > 0.0 { "longer" } else { "shorter" }
+        )));
+    }
+    let late = (delay_us.unwrap_or(0.0) * 1e-6 * RATE as f64).round() as isize;
+    for x in &mut c.data {
+        *x = (0..r.length() as isize)
+            .map(|i| x.get((i + late) as usize).copied().unwrap_or(0.0))
+            .collect();
     }
     let mut work = Work::new(None)?;
     let [rp, cp, op] = ["reference.wav", "changed.wav", "score.json"].map(|n| work.path(n));
@@ -149,7 +190,7 @@ fn two_f(command: &str, r: &ArrayTrack, c: &ArrayTrack, ctl: &dyn Control) -> Re
     let said: Value = serde_json::from_slice(&std::fs::read(&op)?)
         .map_err(|e| Error::Format(format!("{}: {e}", words[0])))?;
     match said["estimated_mean_mushra_score"].as_f64() {
-        Some(s) => Ok(json!({"score": s, "best": 100.0})),
+        Some(s) => Ok(json!({"score": s, "best": 100.0, "delay_removed": delay_us.is_some()})),
         None => Err(Error::Format(format!("{} gave no score", words[0]))),
     }
 }
@@ -175,7 +216,26 @@ pub fn table(v: &Value) -> String {
         )
     });
     s += &part("ViSQOL:    ", &v["visqol"], &|q| {
-        format!("{} of {} (1 is bad)", f(&q["score"], 2), f(&q["best"], 2))
+        let speed = v["reference"]["seconds"].as_f64().unwrap_or(1.0)
+            / v["changed"]["seconds"].as_f64().unwrap_or(1.0);
+        // a file that was cut has another length at the same speed
+        let runs = q["speed"]
+            .as_f64()
+            .is_some_and(|s| (s - speed).abs() < 0.012);
+        let note = if runs && (speed - 1.0).abs() > 0.002 {
+            format!(
+                "; the changed sound runs {:.1} % {}, which costs up to 0.25",
+                (speed - 1.0).abs() * 100.0,
+                if speed > 1.0 { "faster" } else { "slower" }
+            )
+        } else {
+            String::new()
+        };
+        format!(
+            "{} of {} (1 is bad){note}",
+            f(&q["score"], 2),
+            f(&q["best"], 2)
+        )
     });
     if v["two_f"].is_object() {
         s += &part("2f model:  ", &v["two_f"], &|q| {
