@@ -41,7 +41,7 @@ pub fn compare(
     }
     let about =
         |t: &ArrayTrack| json!({"rate": t.rate, "channels": t.channels(), "seconds": seconds(t)});
-    let mut out = json!({"reference": about(&r), "changed": about(&c), "note": NOTE, "measured": measured(&r, &c)});
+    let mut out = json!({"reference": about(&r), "changed": about(&c), "measured": measured(&r, &c)});
     if ctl.cancelled() {
         return Err(Error::Cancelled);
     }
@@ -52,6 +52,85 @@ pub fn compare(
         out["two_f"] = or_reason(two_f(command, &r, c, delay_us, ctl))?;
     }
     Ok(out)
+}
+
+/// The least that a sound has to reach. `None`: not asked for.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Limits {
+    /// ViSQOL, 1 to [`BEST_VISQOL`].
+    pub visqol: Option<f64>,
+    /// The 2f model, 0 to 100.
+    pub two_f: Option<f64>,
+}
+
+/// What ViSQOL gives a sound against itself, rounded down. No sound reaches more.
+pub const BEST_VISQOL: f64 = 4.73;
+
+/// [`compare`] for one or more changed sounds of the same original, the best first: by the 2f model when `seabass` is given, else by
+/// ViSQOL, and without that score at the end. With a limit each sound gets `exceeded`, the limits it missed in words, and `pass`,
+/// and so does the whole in `pass`. A score that is not there misses its limit.
+pub fn rank(
+    reference: &Path,
+    changed: &[&Path],
+    seabass: Option<&str>,
+    limits: &Limits,
+    ctl: &dyn Control,
+) -> Result<Value> {
+    let asked = [
+        ("visqol", "ViSQOL", limits.visqol, BEST_VISQOL),
+        ("two_f", "the 2f model", limits.two_f, 100.0),
+    ];
+    for (_, name, limit, most) in asked {
+        if limit.is_some_and(|l| !(0.0..=most).contains(&l)) {
+            return Err(Error::Invalid(format!(
+                "a limit for {name} is a number up to {most}"
+            )));
+        }
+    }
+    let judged = asked.iter().any(|a| a.2.is_some());
+    let mut all = vec![];
+    for (i, path) in changed.iter().enumerate() {
+        ctl.progress(i as f64 / changed.len() as f64, "scores");
+        let name = path.to_string_lossy();
+        let mut one = compare(reference, path, seabass, ctl).map_err(|e| match e {
+            Error::Cancelled => e,
+            e => Error::Invalid(format!("{name}: {e}")),
+        })?;
+        one["file"] = json!(name);
+        if judged {
+            let missed: Vec<String> = asked
+                .iter()
+                .filter_map(|(key, name, limit, _)| {
+                    let limit = (*limit)?;
+                    match one[*key]["score"].as_f64() {
+                        Some(s) if s >= limit => None,
+                        Some(s) => Some(format!("{name} gives {s:.3}, at least {limit} is asked")),
+                        None => Some(format!("{name} gives no score, at least {limit} is asked")),
+                    }
+                })
+                .collect();
+            one["pass"] = json!(missed.is_empty());
+            one["exceeded"] = json!(missed);
+        }
+        all.push(one);
+    }
+    let by = if seabass.is_some() { "two_f" } else { "visqol" };
+    let score = |v: &Value| v[by]["score"].as_f64().unwrap_or(f64::NEG_INFINITY);
+    all.sort_by(|a, b| score(b).total_cmp(&score(a)));
+    let mut out = json!({"reference": reference.to_string_lossy(), "note": NOTE, "sorted_by": by});
+    if judged {
+        out["limits"] = json!({"visqol": limits.visqol, "two_f": limits.two_f});
+        out["pass"] = json!(all.iter().all(|v| v["pass"] == true));
+    }
+    out["sounds"] = json!(all);
+    ctl.progress(1.0, "scores");
+    Ok(out)
+}
+
+/// Did a sound of a result of [`rank`] get a score?
+pub fn scored(v: &Value) -> bool {
+    let of = |s: &Value| s["visqol"]["score"].is_number() || s["two_f"]["score"].is_number();
+    v["sounds"].as_array().is_some_and(|a| a.iter().any(of))
 }
 
 fn track(path: &Path, ctl: &dyn Control) -> Result<ArrayTrack> {
@@ -194,18 +273,90 @@ fn two_f(
     }
 }
 
-/// The report for the terminal.
+fn number(v: &Value, digits: usize) -> String {
+    v.as_f64().map_or_else(
+        || v.as_str().unwrap_or("-").to_string(),
+        |x| format!("{x:.digits$}"),
+    )
+}
+
+/// The report for the terminal: in words for one sound, a Markdown table for more.
 pub fn table(v: &Value) -> String {
+    let sounds = v["sounds"].as_array().map_or(&[][..], |a| a);
+    let mut s = match sounds {
+        [one] => in_words(one),
+        all => rows(all),
+    };
+    for one in sounds {
+        for why in one["exceeded"].as_array().into_iter().flatten() {
+            s += &format!(
+                "FAIL {}: {}\n",
+                one["file"].as_str().unwrap_or(""),
+                why.as_str().unwrap_or("")
+            );
+        }
+    }
+    s
+}
+
+fn rows(all: &[Value]) -> String {
+    let two_f = all.iter().any(|v| v["two_f"].is_object());
+    let mut s = String::from("| Sound | ViSQOL (1 to 4.73) |");
+    s += if two_f { " 2f model (0 to 100) |" } else { "" };
+    s += " Null depth | Level | Delay |\n|---|---|";
+    s += if two_f { "---|" } else { "" };
+    s += "---|---|---|\n";
+    let mut reasons = String::new();
+    for v in all {
+        let (file, m) = (v["file"].as_str().unwrap_or(""), &v["measured"]);
+        s += &format!(
+            "| {} | {} |",
+            file.replace('|', "\\|"),
+            number(&v["visqol"]["score"], 2)
+        );
+        if two_f {
+            s += &format!(" {} |", number(&v["two_f"]["score"], 1));
+        }
+        s += &format!(
+            " {} dB | {} dB | {} us |\n",
+            number(&m["null_depth_db"], 1),
+            number(&m["gain_db"], 2),
+            number(&m["delay_us"], 1)
+        );
+        for (key, name) in [
+            ("visqol", "ViSQOL"),
+            ("two_f", "2f model"),
+            ("measured", "Null depth"),
+        ] {
+            if let Some(why) = v[key]["reason"].as_str() {
+                reasons += &format!("{file}: {name}: none: {why}\n");
+            }
+        }
+        if let Some(note) = slower_or_faster(v) {
+            reasons += &format!("{file}: ViSQOL: {note}\n");
+        }
+    }
+    s + &reasons
+}
+
+/// What a small change of speed does to the score, in words.
+fn slower_or_faster(v: &Value) -> Option<String> {
+    let speed = v["reference"]["seconds"].as_f64()? / v["changed"]["seconds"].as_f64()?;
+    other_speed(v["visqol"]["speed"].as_f64(), speed).then(|| {
+        format!(
+            "the changed sound runs {:.1} % {}, which costs up to 0.25",
+            (speed - 1.0).abs() * 100.0,
+            if speed > 1.0 { "faster" } else { "slower" }
+        )
+    })
+}
+
+fn in_words(v: &Value) -> String {
     let part = |name: &str, v: &Value, text: &dyn Fn(&Value) -> String| match v["reason"].as_str() {
         Some(why) => format!("{name}none: {why}\n"),
         None => format!("{name}{}\n", text(v)),
     };
-    let f = |v: &Value, digits: usize| {
-        v.as_f64().map_or_else(
-            || v.as_str().unwrap_or("-").to_string(),
-            |x| format!("{x:.digits$}"),
-        )
-    };
+    let f = number;
     let mut s = part("Measured:  ", &v["measured"], &|m| {
         format!(
             "difference {} dB below the original after alignment; level {} dB, delay {} microseconds",
@@ -215,17 +366,7 @@ pub fn table(v: &Value) -> String {
         )
     });
     s += &part("ViSQOL:    ", &v["visqol"], &|q| {
-        let speed = v["reference"]["seconds"].as_f64().unwrap_or(1.0)
-            / v["changed"]["seconds"].as_f64().unwrap_or(1.0);
-        let note = if other_speed(q["speed"].as_f64(), speed) {
-            format!(
-                "; the changed sound runs {:.1} % {}, which costs up to 0.25",
-                (speed - 1.0).abs() * 100.0,
-                if speed > 1.0 { "faster" } else { "slower" }
-            )
-        } else {
-            String::new()
-        };
+        let note = slower_or_faster(v).map_or_else(String::new, |n| format!("; {n}"));
         format!(
             "{} of {} (1 is bad){note}",
             f(&q["score"], 2),
@@ -237,5 +378,5 @@ pub fn table(v: &Value) -> String {
             format!("{} of 100 (0 is bad)", f(&q["score"], 1))
         });
     }
-    s + v["note"].as_str().unwrap_or("")
+    s
 }

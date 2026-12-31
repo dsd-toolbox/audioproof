@@ -159,7 +159,7 @@ The [stress test](options.md#the-stress-test) reads the noise while a signal pla
 ## What is not claimed
 
 1. **That one converter is better than another.** The reference chain is ours, and a device is measured with one modulator or one decoder; at DSD64 a class A device has a choice of [two loops](options.md#the-modulator-that-feeds-a-decoder). A decoder tuned to that modulator's spectrum, or one that reads differently on another modulator's noise, is not found by `quick` and `run`. [`matrix`](options.md#the-matrix) repeats four figures with others; the full set of tests has one of each.
-2. **Audibility.** The figures are levels. Nothing here says that a difference is or is not heard.
+2. **Audibility.** The figures are levels. Nothing here says that a difference is or is not heard. The scores of [`listener`](options.md#how-it-seems-to-a-listener) estimate how good clearly damaged sound seems; they say nothing about a good converter.
 3. **AES17 conformance.** A figure from audioproof is not an AES17 figure. [AES17 and audioproof](aes17.md) goes through AES17-2020 clause by clause: what is the same, what differs and why, and what is missing.
 4. **The same numbers on any machine.** A run is deterministic on one machine and one version. The PCM test signals must match the published list. The bits of the built-in modulator differ between x86-64 and aarch64: its Fourier transform rounds differently in the last digit there, and a modulator turns that into another bit stream. Compared on 2026-12-24 with `modcheck --reference` at DSD64 to DSD1024, 45 of 50 outputs differed and only silence was the same. All 155 rows of the verdict passed or failed alike; the largest difference was 1.6 dB, in the intermodulation at DSD64, a figure at the level of the noise.
 5. **That a difference smaller than the repeatability is an improvement or a regression.**
@@ -205,6 +205,7 @@ The set of measurements follows public practice. It copies no private test and n
 | [Stereophile (John Atkinson)](https://www.stereophile.com/content/measurements-maps-precision) | impulse and step response, spectra, the J-Test, linearity error, the 15 kHz tone |
 | [RMAA](http://audio.rightmark.org/) | noise level dB(A), dynamic range, THD, IMD (SMPTE), crosstalk, frequency response |
 | AES17 | the 20 kHz band and the dBFS reference |
+| [ViSQOL](https://github.com/google/visqol) by Google and Andrew Hines (Apache-2.0) | the ViSQOL score of `listener`: its audio mode, translated to Rust, and its trained model |
 | [dsd2pcm quality tools](https://github.com/dsd-toolbox/dsd2pcm-rs) (MIT OR Apache-2.0) | the Legendre-zero modulator design that the reference modulator extends, and the SoX-DSD filter for each DSD rate |
 
 audioproof can run these programs beside a device. They are separate programs, not part of audioproof and not distributed with it:
@@ -214,6 +215,7 @@ audioproof can run these programs beside a device. They are separate programs, n
 | [SoX-DSD](https://github.com/mansr/sox) | Måns Rullgård's DSD work on SoX by Chris Bagwell, Lance Norskog and the SoX contributors | GPL-2.0-or-later |
 | ffmpeg | the FFmpeg developers | LGPL-2.1-or-later |
 | [dsd2pcm](https://github.com/dsd-toolbox/dsd2pcm-rs) | the dsd2pcm-rs authors | MIT OR Apache-2.0 |
+| [Seabass](https://github.com/kwatcharasupat/2f-model), the 2f model of the International Audio Laboratories Erlangen | Karn Watcharasupat | Apache-2.0 |
 
 The usual SoX has no DSD and does not count as SoX-DSD.
 

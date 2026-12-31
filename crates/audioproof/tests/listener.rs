@@ -55,7 +55,9 @@ impl Files {
             .output()
             .unwrap();
         let text = String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).into_owned();
-        let v = std::fs::read(&json).map_or(Value::Null, |b| serde_json::from_slice(&b).unwrap());
+        let v = std::fs::read(&json).map_or(Value::Null, |b| {
+            serde_json::from_slice::<Value>(&b).unwrap()["sounds"][0].take()
+        });
         (o.status.code().unwrap(), text, v)
     }
 }
@@ -210,4 +212,96 @@ fn what_cannot_be_read_or_is_silent_ends_with_status_2() {
     let (status, text, _) = f.run(&a, &junk, &[]);
     assert_eq!(status, 2);
     assert!(text.contains("nothing was scored"), "{text}");
+}
+
+/// A stand-in for Seabass that gives 10 points at its first start, then 90, then 50.
+#[cfg(unix)]
+#[test]
+fn several_sounds_are_ranked_and_held_against_limits() {
+    let (f, x) = (Files::new(), music(RATE));
+    let a = f.wav("a.wav", &x, RATE);
+    let names = ["bad.wav", "good.wav", "middle|2.wav"];
+    let paths = names.map(|n| f.wav(n, &x, RATE));
+    let count = f.path("count");
+    let stand_in = format!(
+        r#"sh -c 'echo x >> {0}; case $(grep -c x {0}) in 1) n=10;; 2) n=90;; *) n=50;; esac; echo "{{\"estimated_mean_mushra_score\": $n}}" > "$6"' x"#,
+        count.display()
+    );
+    let run = |more: &[&str]| {
+        let _ = std::fs::remove_file(&count);
+        let json = f.path("all.json");
+        let o = Command::new(env!("CARGO_BIN_EXE_audioproof"))
+            .arg("listener")
+            .arg(&a)
+            .args(&paths)
+            .args(["--seabass", &stand_in, "--json"])
+            .arg(&json)
+            .args(more)
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).into_owned();
+        let v: Value =
+            serde_json::from_slice(&std::fs::read(&json).unwrap_or(b"null".to_vec())).unwrap();
+        (o.status.code().unwrap(), text, v)
+    };
+    let (status, text, r) = run(&[]);
+    assert_eq!(status, 0, "{text}");
+    let scores: Vec<_> = r["sounds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["two_f"]["score"].as_f64().unwrap())
+        .collect();
+    assert_eq!(scores, [90.0, 50.0, 10.0]);
+    assert!(r["sounds"][0]["file"].as_str().unwrap().ends_with("good.wav"));
+    assert!(r["pass"].is_null() && r["sounds"][0]["pass"].is_null());
+    assert!(text.contains("middle\\|2.wav |"), "{text}");
+
+    let (status, text, r) = run(&["--min-2f", "10"]);
+    assert_eq!((status, &r["pass"]), (0, &true.into()), "{text}");
+    let (status, text, r) = run(&["--min-2f", "50.5"]);
+    assert_eq!((status, &r["pass"]), (1, &false.into()), "{text}");
+    let passed: Vec<_> = (0..3).map(|i| r["sounds"][i]["pass"] == true).collect();
+    assert_eq!(passed, [true, false, false]);
+    assert!(text.contains("bad.wav: the 2f model gives 10.000, at least 50.5"), "{text}");
+    // a limit without a score is missed, never passed
+    if !cfg!(feature = "visqol") {
+        let (status, text, _) = run(&["--min-visqol", "1"]);
+        assert_eq!(status, 1, "{text}");
+        assert!(text.contains("ViSQOL gives no score"), "{text}");
+    }
+    let (status, text, _) = run(&["--min-visqol", "4.9"]);
+    assert_eq!(status, 2, "{text}");
+    let (status, _, _) = run(&["--min-2f", "nan"]);
+    assert_eq!(status, 2);
+}
+
+#[test]
+fn a_limit_for_the_2f_model_needs_its_program() {
+    let (f, x) = (Files::new(), music(RATE));
+    let a = f.wav("a.wav", &x, RATE);
+    let (status, text, _) = f.run(&a, &a, &["--min-2f", "50"]);
+    assert_eq!(status, 2);
+    assert!(text.contains("--seabass"), "{text}");
+}
+
+#[cfg(feature = "visqol")]
+#[test]
+fn a_visqol_limit_decides_the_status() {
+    let (f, x) = (Files::new(), music(RATE));
+    let a = f.wav("a.wav", &x, RATE);
+    let dull = each(&x, |c| {
+        let mut z = 0.0;
+        c.iter()
+            .map(|v| {
+                z += 0.1 * (v - z);
+                z
+            })
+            .collect()
+    });
+    let b = f.wav("b.wav", &dull, RATE);
+    assert_eq!(f.run(&a, &a, &["--min-visqol", "4.73"]).0, 0);
+    let (status, text, r) = f.run(&a, &b, &["--min-visqol", "4.73"]);
+    assert_eq!((status, &r["pass"]), (1, &false.into()), "{text}");
+    assert!(text.contains("FAIL"), "{text}");
 }

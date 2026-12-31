@@ -98,7 +98,7 @@ while read -r kind published limit _ changed; do
 import json, sys
 from pathlib import Path
 path, kind, published, limit, changed = sys.argv[1:]
-got = json.loads(Path(path).read_text())[kind]
+got = json.loads(Path(path).read_text())["sounds"][0][kind]
 score = got.get("score", float("nan"))
 off = score - float(published)
 name = {"visqol": "ViSQOL", "two_f": "2f"}[kind]

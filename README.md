@@ -107,6 +107,6 @@ This project was called dsd-measure until December 2026. The releases up to 0.1.
 
 ## Licence and credits
 
-The code is licensed under MIT OR Apache-2.0, at your choice. The documentation and measurement data are licensed under [CC BY 4.0](LICENSES/CC-BY-4.0.txt). [NOTICE](NOTICE) names the origins, and [Accuracy](docs/accuracy.md#sources-and-credit) credits the methods.
+The code is licensed under MIT OR Apache-2.0, at your choice, except `crates/audioproof-visqol`: it is translated from ViSQOL and is under Apache-2.0 only. The release files do not contain it. The documentation and measurement data are licensed under [CC BY 4.0](LICENSES/CC-BY-4.0.txt). [NOTICE](NOTICE) names the origins, and [Accuracy](docs/accuracy.md#sources-and-credit) credits the methods.
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

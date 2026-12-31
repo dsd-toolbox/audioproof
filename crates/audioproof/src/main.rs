@@ -374,9 +374,11 @@ fn cli_base() -> Command {
         .subcommand(
             Command::new("listener")
                 .about("How good a changed sound seems to a listener who knows the original, beside what is measured")
-                .long_about(format!("Scores a changed file (WAV, AIFF, FLAC) against its original: ViSQOL in audio mode, if this program was built with it, and the 2f model for separated voices with --seabass.\n{}\nStatus 0: at least one score. 2: none.", listener::NOTE))
+                .long_about(format!("Scores one or more changed files (WAV, AIFF, FLAC) against their original: ViSQOL in audio mode, if this program was built with it, and the 2f model for separated voices with --seabass. More than one file gives a table, the best first.\n{}\nStatus 0: at least one score, and no limit missed. 1: a limit is missed. 2: no score.", listener::NOTE))
                 .arg(Arg::new("reference").required(true).value_parser(existing_path))
-                .arg(Arg::new("changed").required(true).value_parser(existing_path))
+                .arg(Arg::new("changed").required(true).num_args(1..).value_parser(existing_path))
+                .arg(Arg::new("min-visqol").long("min-visqol").value_name("SCORE").value_parser(clap::value_parser!(f64)).help("Status 1 when a file gets less from ViSQOL, at most 4.73"))
+                .arg(Arg::new("min-2f").long("min-2f").value_name("SCORE").requires("seabass").value_parser(clap::value_parser!(f64)).help("Status 1 when a file gets less from the 2f model, 0 to 100"))
                 .arg(Arg::new("seabass").long("seabass").value_name("COMMAND").help("Command that starts Seabass, for the score of the 2f model"))
                 .arg(Arg::new("command-timeout").long("timeout").value_name("SECONDS").value_parser(clap::value_parser!(u64).range(1..)).help("Longest time Seabass may take [default: 3600]"))
                 .arg(Arg::new("json").long("json").value_name("FILE").help("Write the result to this file")),
@@ -1165,6 +1167,36 @@ fn matrix_device(text: &str, klass: DeviceClass, rate: u32) -> Result<Box<dyn De
             input,
         )))),
     }
+}
+
+fn cmd_listener(s: &clap::ArgMatches) -> Result<ExitCode> {
+    let changed: Vec<&Path> = s
+        .get_many::<String>("changed")
+        .unwrap()
+        .map(Path::new)
+        .collect();
+    let limits = listener::Limits {
+        visqol: s.get_one("min-visqol").copied(),
+        two_f: s.get_one("min-2f").copied(),
+    };
+    let seabass = s.get_one::<String>("seabass").map(String::as_str);
+    let original = Path::new(s.get_one::<String>("reference").unwrap());
+    let r = match listener::rank(original, &changed, seabass, &limits, &NoControl) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("error: nothing was scored: {e}");
+            return Ok(ExitCode::from(2));
+        }
+    };
+    println!("{}", listener::table(&r));
+    if let Some(p) = s.get_one::<String>("json") {
+        std::fs::write(p, serde_json::to_string_pretty(&r).unwrap() + "\n")?;
+    }
+    Ok(ExitCode::from(if !listener::scored(&r) {
+        2
+    } else {
+        u8::from(r["pass"] == false)
+    }))
 }
 
 fn cmd_stimuli(s: &clap::ArgMatches) -> Result<ExitCode> {
@@ -2023,26 +2055,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             }
             Ok(ExitCode::from(!pass as u8))
         }
-        Some(("listener", s)) => {
-            let path = |k: &str| Path::new(s.get_one::<String>(k).unwrap());
-            let seabass = s.get_one::<String>("seabass").map(String::as_str);
-            let r = match listener::compare(path("reference"), path("changed"), seabass, &NoControl)
-            {
-                Ok(r) => r,
-                Err(e) => {
-                    eprintln!("error: nothing was scored: {e}");
-                    return Ok(ExitCode::from(2));
-                }
-            };
-            println!("{}", listener::table(&r));
-            if let Some(p) = s.get_one::<String>("json") {
-                std::fs::write(p, serde_json::to_string_pretty(&r).unwrap() + "\n")?;
-            }
-            let scored = ["visqol", "two_f"]
-                .iter()
-                .any(|k| r[k]["score"].is_number());
-            Ok(ExitCode::from(if scored { 0 } else { 2 }))
-        }
+        Some(("listener", s)) => cmd_listener(s),
         Some(("stimuli", s)) => cmd_stimuli(s),
         Some(("matrix", s)) => cmd_matrix(s),
         Some(("compare-devices", s)) => cmd_compare_devices(s),

@@ -3,7 +3,7 @@
 
 /// Measured on 2026-12-27: 4.58 MB on Linux x86-64. The Windows program is 20 to 27 % larger.
 const MAX_PROGRAM_BYTES: u64 = 6_000_000;
-/// Every crate in Cargo.lock, for all systems and with the two of this workspace. Measured on 2026-12-23: 79.
+/// Every crate in Cargo.lock, for all systems and with the three of this workspace. Measured on 2026-12-31: 80.
 const MAX_CRATES: usize = 82;
 
 #[test]
