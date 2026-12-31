@@ -10,6 +10,8 @@ rust-version.workspace = true
 default = ["cli"]
 cli = ["dep:clap", "dep:toml", "plots"]
 plots = ["dep:plotters"]
+# the ViSQOL score of `listener`
+visqol = ["dep:audioproof-visqol"]
 
 [[bin]]
 name = "audioproof"
@@ -18,6 +20,7 @@ required-features = ["cli"]
 
 [dependencies]
 dsd-signal = { version = "0.4.0", path = "../dsd-signal" }
+audioproof-visqol = { version = "0.4.0", path = "../audioproof-visqol", optional = true }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
 md-5 = "0.10"

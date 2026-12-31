@@ -131,6 +131,18 @@ The `dr` command. The signals are those of [EBU Tech 3341](https://tech.ebu.ch/d
 | DR, sample peak, crest factor | sines at two levels and two single peaks | - | 0.005 dB, the rounding |
 | Clipped runs | runs of 2, 3 and 50 samples, one across two pieces, one at the end | - | exact |
 
+## How a sound seems to a listener
+
+The `listener` command. The authors of both models publish scores for sound files of their own. [`listener-scores.sh`](../scripts/listener-scores.sh) fetches the files and compares; the lab runs it when the code of the scores changes, and every week.
+
+| Score | Files with a published score | Allowed here |
+|---|---|---|
+| ViSQOL | the 12 cases of music in [`conformance.h`](https://github.com/google/visqol/blob/a1598b143e73441b19d7ca054f55cd8f920565bf/src/include/conformance.h), 1.39 to 4.73 | 0.001 |
+| ViSQOL, the model alone | the case in Google's own test: 4.30533 | 0.00001 |
+| 2f model, through Seabass | 4 of the 182 cases of [SASSEC at AudioLabs](https://www.audiolabs-erlangen.de/resources/2019-WASPAA-SEBASS), 30 to 100 | 0.5; Seabass allows itself 0.75 |
+
+Without these files, the tests check for ViSQOL that a sound against itself gets the best score, that level and delay do not count, and that more noise and a lower low-pass never give a better score. They are in [`tests.rs`](../crates/audioproof-visqol/src/tests.rs) and [`listener.rs`](../crates/audioproof/tests/listener.rs).
+
 ## Tools for AES17 measurements
 
 The filters and signals behind [THD+N, dynamic range and idle noise through filters](options.md#thdn-dynamic-range-and-idle-noise-through-filters). The tests are in [`aes17.rs`](../crates/audioproof/tests/aes17.rs).

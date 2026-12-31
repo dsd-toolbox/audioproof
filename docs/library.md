@@ -19,6 +19,7 @@ It needs Rust 1.85 or newer. The code has no `unsafe`.
 | Feature | Default | Adds |
 |---|---|---|
 | `cli` | on | the `audioproof` program, the suite file reader, and `plots` |
+| `visqol` | off | the ViSQOL score of `listener`, from the crate `audioproof-visqol` in this repository, which is under Apache-2.0 only |
 | `plots` | on, through `cli` | `audioproof::plots`: the SVG plots of a result |
 
 ## How a call works
@@ -57,6 +58,7 @@ The table is that of `main`. What is newer than the release stands under "Unrele
 | `modcheck` | `run`, `table`, `LIMITS`: a modulator against fixed limits. `ModcheckOptions` has a field for each option of the command: `source_dsd` is a rate (`SOURCE_RATES` has the names), and `at_loop`, `input_format`, `floor`, `noise_modulation` and `stop_band` are new | `modcheck` |
 | `nulltest` | `compare` aligns two tracks and gives the null depth | `null` |
 | `identical` | `compare`: do two files hold the same samples? | `identical` |
+| `listener` | `rank` and `compare`: how good changed sounds seem to a listener (ViSQOL, 2f model), with `Limits` | `listener` |
 | `resampler`, `pcm_stage` | `run`, `run_channels` and `table` for a PCM rate converter and a PCM stage | `resampler`, `pcm-stage` |
 | `filtered` | `thdn(x, fs, hz)` and `noise(x, fs, tone)`: THD+N, dynamic range and idle noise of a PCM converter through filters | `resampler`, `pcm-stage` |
 | `aes17` | `low_pass`, `notch`, `ccir_weighted`, `sine_997` and `dithered`: tools that AES17-2020 asks for, used by `filtered` | |

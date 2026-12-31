@@ -1,0 +1,11 @@
+[package]
+name = "audioproof-visqol"
+description = "The audio mode of ViSQOL v3.3.3 in Rust: how good a changed sound seems to a listener, from 1 to 5"
+version.workspace = true
+edition.workspace = true
+# A translation of code by Google, which is under Apache-2.0 only; so this crate is as well.
+license = "Apache-2.0"
+rust-version.workspace = true
+
+[dependencies]
+dsd-signal = { version = "0.4.0", path = "../dsd-signal" }

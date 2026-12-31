@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/dsd-signal", "crates/audioproof"]
+members = ["crates/dsd-signal", "crates/audioproof-visqol", "crates/audioproof"]
 
 [workspace.package]
 version = "0.4.0"
@@ -22,6 +22,7 @@ codegen-units = 1
 # The numerical routines and every dependency are built for speed, except the ones named here, which read options and suite files and write plots.
 [profile.release.package]
 dsd-signal = { opt-level = 3 }
+audioproof-visqol = { opt-level = 3 }
 "*" = { opt-level = 3 }
 clap_builder = { opt-level = "s" }
 clap_lex = { opt-level = "s" }

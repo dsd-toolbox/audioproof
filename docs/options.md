@@ -13,6 +13,7 @@ Every command and option of the `audioproof` program, version 0.4.0 and `main` a
 | `modcheck` | judges a modulator at DSD512 and DSD1024 against [fixed limits](#the-modulator-check); with `--source` a [DSD to DSD converter](#a-dsd-source), with `--noise-modulation` the [noise against the level](#the-noise-against-the-level) |
 | `null` | compares two WAV or AIFF files after aligning them, or one DSD file through two or more [decoders](#the-null-test) |
 | `identical` | checks that two WAV, AIFF or FLAC files [hold the same samples](#the-same-samples) |
+| `listener` | says how good a changed sound [seems to a listener](#how-it-seems-to-a-listener), beside what is measured |
 | `resampler` | measures a [PCM to PCM rate converter](#rate-converters) |
 | `pcm-stage` | measures a [PCM to PCM stage that keeps the rate](#pcm-stages): bit depth, volume, equaliser, limiter |
 | `signals` | writes the test signals a run feeds a converter, with their hashes |
@@ -166,6 +167,18 @@ See [the modulator check](#the-modulator-check).
 |---|---|
 | `--max-shift SECONDS` | largest shift that is searched (default 10) |
 | `--allow-silence` | pass as well when only silence is added or missing at the start or the end |
+| `--json FILE` | write the result there |
+
+### listener
+
+`audioproof listener REFERENCE CHANGED [CHANGED ...]`. See [how it seems to a listener](#how-it-seems-to-a-listener).
+
+| Option | Meaning |
+|---|---|
+| `--seabass COMMAND` | the command that starts Seabass, for the score of the 2f model |
+| `--min-visqol SCORE` | status 1 when a file gets less from ViSQOL; at most 4.73 |
+| `--min-2f SCORE` | status 1 when a file gets less from the 2f model, 0 to 100; needs `--seabass` |
+| `--timeout SECONDS` | longest time Seabass may take (default 3600) |
 | `--json FILE` | write the result there |
 
 ### resampler
@@ -582,6 +595,43 @@ Every sample is compared, as a value: 16-bit audio in a 24-bit file is the same 
 It names the first frame and channel that differ, how many frames differ, and the largest difference. `--json FILE` writes the same as JSON. Status 2 means that nothing was compared: a file cannot be read, or the reference holds only silence. 8-bit WAV files are not read yet.
 
 Use a signal that does not repeat. A steady tone that lost whole periods looks the same as one that is shorter. A file that is not identical is held in memory, 8 bytes for each sample of each channel. To see how far apart two files of the same rate are after a change of level, use [`null`](#the-null-test).
+
+## How it seems to a listener
+
+For sound that is changed on purpose or cannot stay the same: a voice taken out of a mix, a lossy codec, a song at a slightly other speed.
+
+<!-- docs-run: skip="needs sound files and Seabass" -->
+```sh
+audioproof listener voice.wav separator-a.wav separator-b.wav --seabass seabass --json scores.json
+```
+
+The scores were made for lossy codecs and separated voices: they do not replace a measurement and say nothing about a good converter. No other command uses them.
+
+| Score | Range | Made for | Where it comes from |
+|---|---|---|---|
+| ViSQOL 3.3.3, audio mode | 1 (bad) to 4.73, which a file gets against itself | music through lossy codecs | in the program when it is built with `--features visqol`; the release files are built without it |
+| 2f model | 0 (bad) to 100 | voices and instruments separated from a mix | the program [Seabass](https://github.com/kwatcharasupat/2f-model), which you install: `pip install seabass-2f "setuptools<81"` |
+
+<!-- docs-run: skip="needs a Rust toolchain" -->
+```sh
+cargo build --release --locked -p audioproof --features visqol
+```
+
+The first file is the original, such as the clean voice before it was mixed. With one changed file the answer is in words. With more it is a table, the best first: sorted by the 2f model with `--seabass`, else by ViSQOL. Null depth, level and delay of the [null test](#the-null-test) stand beside the scores. A score that cannot be given has its reason instead. Seabass takes about a minute for each file, most of it to start.
+
+For a test, `--min-visqol` and `--min-2f` set limits. Status 0: at least one score, and no limit missed. 1: a file misses a limit, or has no score where a limit asks for one. 2: no file has a score, or a file cannot be read. In `scores.json`, `sounds` has the files in the order of the table, each with `visqol.score`, `two_f.score`, `measured` and, with a limit, `pass` and `exceeded`; `pass` at the top is for all.
+
+What a score can tell, and what it cannot:
+
+- **It is an estimate.** Before you use a limit in a test, let people listen to some of the same clips and see whether the scores order them as the listeners do. No limit is suggested here.
+- **Compare like with like.** Scores rank versions of the same passage. Those of two different passages are not comparable.
+- **Use passages of about ten seconds**, with little silence. ViSQOL needs one second at least, and takes about 500 MB of memory for each minute of stereo sound.
+- **ViSQOL hears one channel**, the mean of all. Swapped channels, or damage in the difference between left and right, do not show. It takes level and delay away first.
+- **Another speed counts as damage.** Both models compare piece by piece with the original. ViSQOL gives no score when the length and the places of the pieces show a speed more than 2.5 % off, and up to 0.25 too little below that, which the report says. The 2f model gets no files whose lengths differ by more than 5 ms. For a song at another speed, make the original at that speed first by a way you trust, and compare with that.
+- **The 2f model needs a known delay.** It looks for none itself, so the delay that was measured is taken away first. It cannot be measured in a clip under about 3 s or when the two sounds are too different. The report then says beside the score that the delay is not known and was not taken away, which can cost many points; in the JSON, `two_f.delay_removed` is `false`.
+- **Other sample rates** are converted to 48 kHz, which both models need. A file has to have a rate from 8000 to 768000 Hz; any other is refused with status 2. When the two files have different rates, null depth, level and delay are measured after the conversion, which itself limits the null depth.
+
+[Known answers](known-answers.md#how-a-sound-seems-to-a-listener) has the comparison with the scores that the authors publish.
 
 ## The published test signals
 
