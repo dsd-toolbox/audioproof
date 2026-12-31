@@ -58,7 +58,8 @@ The table is that of `main`. What is newer than the release stands under "Unrele
 | `nulltest` | `compare` aligns two tracks and gives the null depth | `null` |
 | `identical` | `compare`: do two files hold the same samples? | `identical` |
 | `resampler`, `pcm_stage` | `run`, `run_channels` and `table` for a PCM rate converter and a PCM stage | `resampler`, `pcm-stage` |
-| `aes17` | `low_pass`, `notch`, `ccir_weighted`, `sine_997` and `dithered`: tools that AES17-2020 asks for (no figure uses them yet) | |
+| `filtered` | `thdn(x, fs, hz)` and `noise(x, fs, tone)`: THD+N, dynamic range and idle noise of a PCM converter through filters | `resampler`, `pcm-stage` |
+| `aes17` | `low_pass`, `notch`, `ccir_weighted`, `sine_997` and `dithered`: tools that AES17-2020 asks for, used by `filtered` | |
 | `matrix`, `stimuli` | other modulators and decoders beside the device (`matrix::run_with`, `Input`); the hashes of the test signals | `matrix`, `stimuli` |
 | `verify`, `verify_encoder` | the FLAC decoder and encoder checks | `audio-verify` |
 | `fileanalysis`, `content` | level, spectrum and dynamic range of one file | `file`, `dr` |

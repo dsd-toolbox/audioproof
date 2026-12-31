@@ -661,6 +661,7 @@ The command gets a 32-bit WAV file (floating point for the signal 3 dB above ful
 | impulse | how long the response rings before and after its peak, down to -60 dB. The JSON file has the samples |
 | group delay | at 1 kHz, and how much it varies up to the band edge. A converter that does not remove the delay of its filter shows it here |
 | gain | the level at 1 kHz, and whether the polarity is inverted |
+| THD+N, notch; dynamic range; idle noise | [through filters](#thdn-dynamic-range-and-idle-noise-through-filters), as an analyser reads them |
 | channels | another signal in each of two channels: swapped, mixed or copied channels, or a difference of more than 0.01 dB or 0.02 microseconds, in polarity or in length. Also the crosstalk, both ways, from 20 Hz to the band edge in steps of an octave at -20 dBFS, with dither alone in the other channel (signals after AES17-2020 clause 6.5.2). A converter that does not write two channels is **not tested**, and so are rates below 32000 Hz |
 | full scale | a 997 Hz sine at full scale: whether the output is intact, clips or wraps round |
 | inter-sample | a tone at a quarter of the input rate, 45 degrees, peaking 3 dB above full scale between its samples (the signal of case 19 of [EBU Tech 3341](https://tech.ebu.ch/docs/tech/tech3341.pdf)): whether the output keeps headroom, goes above full scale (floating point), clips, changes otherwise with the level, or wraps round. Not tested where that tone is above the pass band of the pair |
@@ -702,6 +703,7 @@ The command gets a 32-bit WAV file with one channel and writes a WAV file at the
 | linearity | the lowest input level above -20 dBFS and the highest one below it at which the output is more than 0.1 dB behind the gain. A clipper or limiter shows above, a level step of a plain rounding below |
 | harmonics | the 2nd to the 9th harmonic of the tones at -1, -60, -80, -90 and -100 dBFS, each and as the root of the sum of squares. Missing dither shows at the low levels, clipping at -1 dBFS |
 | noise | from 20 Hz to 20 kHz (0.45 of the rate when that is lower), unweighted and A-weighted, next to a 1 kHz tone at -60 dBFS with the tone left out, and for a silent input; and for both the density in each third octave, in which noise shaping shows |
+| THD+N, notch; dynamic range; idle noise | [through filters](#thdn-dynamic-range-and-idle-noise-through-filters), as an analyser reads them |
 | response | at 31 tones from 20 Hz to 20 kHz or 0.45 of the rate, relative to 1 kHz, at -20 dBFS |
 
 Noise, harmonics and their floors are referred to the input: the gain at 1 kHz is taken out, and stated beside them (`referred_to_input_gain_db`). A stage that turns the level down does not look better for it, and the floor of an integer output rises with the attenuation. The `levels` rows are output levels, and their error is against the gain.
@@ -725,6 +727,22 @@ What it cannot show:
 - The lowest third octaves hold only a few bins (3 at 20 Hz), so their density is uncertain by several dB.
 - The response is measured at single tones at -20 dBFS. A stage whose response depends on the level is shown at that level only; the levels table shows the gain at the others at 1 kHz.
 - The delay is found in whole samples. A stage that delays by a part of a sample shows the rest as a phase.
+
+## THD+N, dynamic range and idle noise through filters
+
+`resampler` and `pcm-stage` read these figures from a file of their own, the way an analyser does: with filters, not from the lines of a spectrum. They are for comparing with an analyser. The other figures of the two commands do not change.
+
+| Figure | Meaning |
+|---|---|
+| THD+N, notch | what is left of a tone behind a low-pass (20 kHz) and a notch (Q of 2), against the whole level behind the low-pass. At 997 Hz from 0 down to -80 dBFS in steps of 10 dB, and from 20 Hz to 20 kHz in steps of an octave at most, at -1 and -20 dBFS. The table shows 0 dBFS and the highest reading at each of the two levels, the JSON file all of them |
+| dynamic range | the output level at 0 dBFS over the noise beside a 997 Hz tone at -60 dBFS, which the notch takes out |
+| idle noise | the noise of the output in dBFS when the input holds dither alone |
+
+Noise is weighted with CCIR-RMS, the curve of ITU-R BS.468-4 set 5.6 dB lower and read as an RMS level; the unweighted level is beside it. White noise up to 20 kHz reads 3.7 dB higher with CCIR-RMS than A-weighted, so do not compare the two.
+
+The test file has 32 bits with triangular dither. That dither is the floor: a reading less than 3 dB from what the test file reads by itself is printed with `<`, or `>` for the dynamic range, and has `at_floor` set. When 0 dBFS does not come through, because the output is more than 0.3 dB short or THD+N is above -40 dB, a line says so: a clipper or limiter then sets these figures. A constant offset is not counted. In the JSON file all of it is in `filtered`.
+
+Both rates have to be 44100 Hz or more; otherwise the figures are **not tested**. With `--channels 2` both channels play the same tones at the same time. **These are not AES17 figures**: [the conditions](aes17.md#the-figures-through-filters) say how they were made.
 
 ## The gate
 

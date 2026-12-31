@@ -15,6 +15,7 @@ use audioproof::analyse as an;
 use audioproof::content;
 use audioproof::control::NoControl;
 use audioproof::device::{Device, ReferenceDevice, Work};
+use audioproof::filtered;
 use audioproof::pcm::PcmStream;
 use audioproof::wav::{write_wav, Subtype};
 use std::error::Error;
@@ -41,12 +42,45 @@ const TONE_HZ: f64 = LINE as f64 * FS as f64 / REPORT as f64;
 const LIMIT_SINES: f64 = 0.002;
 /// White noise: one standard deviation of its power in 5.9 s of 20 kHz is 0.013 dB.
 const LIMIT_NOISE: f64 = 0.05;
+/// CCIR-RMS: ffmpeg gets the curve as the table of ITU-R BS.468-4, which is rounded to 0.1 dB.
+const LIMIT_WEIGHTED: f64 = 0.1;
 /// The noise of the chain lies in a narrower band, and audioproof's window counts the middle of the stretch more than its ends.
 const LIMIT_CHAIN: f64 = 0.1;
 /// One record as short as in a report, against the whole stretch.
 const LIMIT_RECORD: f64 = 0.6;
 /// Loudness: half of what EBU Tech 3341 allows.
 const LIMIT_LOUDNESS: f64 = 0.05;
+/// White noise behind a filter has the power of this much of its band, Hz: a low-pass that falls from 20 to 24 kHz (a Kaiser window
+/// for 100 dB), with the notch at `TONE_HZ` with a Q of 2, the CCIR-RMS weighting, and that with the notch. Sums over the formulas
+/// of the filters.
+const LOW_PASS_WIDTH: f64 = 21_653.1;
+const NOTCH_WIDTH: f64 = LOW_PASS_WIDTH - 769.8;
+const CCIR_WIDTH: f64 = 29_564.5;
+const CCIR_NOTCH_WIDTH: f64 = 29_042.7;
+/// ITU-R BS.468-4, table 1: frequency and response in dB. CCIR-RMS is 5.6 dB lower.
+const BS468: [(f64, f64); 21] = [
+    (31.5, -29.9),
+    (63.0, -23.9),
+    (100.0, -19.8),
+    (200.0, -13.8),
+    (400.0, -7.8),
+    (800.0, -1.9),
+    (1000.0, 0.0),
+    (2000.0, 5.6),
+    (3150.0, 9.0),
+    (4000.0, 10.5),
+    (5000.0, 11.7),
+    (6300.0, 12.2),
+    (7100.0, 12.0),
+    (8000.0, 11.4),
+    (9000.0, 10.1),
+    (10_000.0, 8.1),
+    (12_500.0, 0.0),
+    (14_000.0, -5.3),
+    (16_000.0, -11.7),
+    (20_000.0, -22.2),
+    (31_500.0, -42.7),
+];
 /// Loudness range: a tenth of what EBU Tech 3342 allows.
 const LIMIT_RANGE: f64 = 0.1;
 /// True peak: EBU Tech 3341 allows +0.2 and -0.4 dB.
@@ -64,6 +98,12 @@ enum Reading {
     Ultrasonic,
     /// The level without any filter, dBFS.
     Whole,
+    /// What a low-pass and a notch with a Q of 2 leave, against the level behind the low-pass, dB.
+    NotchThdn,
+    /// Noise with CCIR-RMS weighting, dBFS.
+    Ccir,
+    /// The same beside the tone, which the notch takes out.
+    CcirBesideTone,
     /// The constant offset against full scale, dB.
     Offset,
 }
@@ -76,7 +116,18 @@ impl Reading {
             Self::Noise => "noise, 20 Hz to 20 kHz",
             Self::Ultrasonic => "noise, 20 to 40 kHz",
             Self::Whole => "level, no filter",
+            Self::NotchThdn => "THD+N, notch",
+            Self::Ccir => "noise, CCIR-RMS",
+            Self::CcirBesideTone => "noise beside the tone, CCIR-RMS",
             Self::Offset => "offset",
+        }
+    }
+
+    /// The largest difference allowed in a file whose other readings have `limit`.
+    fn limit(self, limit: f64) -> f64 {
+        match self {
+            Self::Ccir | Self::CcirBesideTone => limit.max(LIMIT_WEIGHTED),
+            _ => limit,
         }
     }
 }
@@ -127,6 +178,14 @@ fn share(width_hz: f64) -> f64 {
     10.0 * (width_hz / (FS as f64 / 2.0)).log10()
 }
 
+/// The gain of a notch at the tone, Q of 2, for its harmonic `order`.
+fn through_notch(order: usize) -> f64 {
+    let at = |hz: f64| 2.0 * PI * hz / FS as f64;
+    let (zero, hz) = (at(TONE_HZ), at(TONE_HZ * order as f64));
+    let off = hz.cos() - zero.cos();
+    off.abs() / off.hypot((zero / 4.0).tan() * hz.sin())
+}
+
 fn known_files(folder: &Path) -> Res<Vec<Case>> {
     let mut cases = vec![];
     let mut case = |name, file: &str, limit, x: Vec<f64>, readings| -> Res<()> {
@@ -173,12 +232,17 @@ fn known_files(folder: &Path) -> Res<Vec<Case>> {
         add(&mut x, &sine(h2, 2, 0.5, REPORT, TOTAL));
         add(&mut x, &sine(h3, 3, 0.7, REPORT, TOTAL));
         let thdn = db(h2.hypot(h3) / a);
+        let notch = db((h2 * through_notch(2)).hypot(h3 * through_notch(3)) / a);
         case(
             name,
             file,
             LIMIT_SINES,
             x,
-            vec![(Reading::Level, Some(level)), (Reading::Thdn, Some(thdn))],
+            vec![
+                (Reading::Level, Some(level)),
+                (Reading::Thdn, Some(thdn)),
+                (Reading::NotchThdn, Some(notch)),
+            ],
         )?;
     }
     // noise levels are against the rms of a full-scale sine
@@ -192,7 +256,27 @@ fn known_files(folder: &Path) -> Res<Vec<Case>> {
         "tone-noise.wav",
         LIMIT_NOISE,
         x,
-        vec![(Reading::Level, Some(-6.0)), (Reading::Thdn, Some(thdn))],
+        vec![
+            (Reading::Level, Some(-6.0)),
+            (Reading::Thdn, Some(thdn)),
+            (
+                Reading::NotchThdn,
+                Some(dbfs(rms) + share(NOTCH_WIDTH) + 6.0),
+            ),
+        ],
+    )?;
+    let rms = 1e-5;
+    let mut x = sine(amp(-60.0), 1, 0.0, REPORT, TOTAL);
+    add(&mut x, &white(rms, 0x4567_89AB_CDEF_1234));
+    case(
+        "tone -60 dBFS and white noise",
+        "quiet-tone-noise.wav",
+        LIMIT_NOISE,
+        x,
+        vec![(
+            Reading::CcirBesideTone,
+            Some(dbfs(rms) + share(CCIR_NOTCH_WIDTH)),
+        )],
     )?;
     for (name, file, rms, seed) in [
         (
@@ -223,6 +307,7 @@ fn known_files(folder: &Path) -> Res<Vec<Case>> {
                 (Reading::Whole, Some(dbfs(rms))),
                 (Reading::Noise, Some(dbfs(rms) + share(19_980.0))),
                 (Reading::Ultrasonic, Some(dbfs(rms) + share(20_000.0))),
+                (Reading::Ccir, Some(dbfs(rms) + share(CCIR_WIDTH))),
             ],
         )?;
     }
@@ -286,6 +371,9 @@ fn audioproof(path: &Path, what: Reading) -> Res<f64> {
         Reading::Noise => number(&noise(20.0, 20_000.0)["bands"]["20-20000"]),
         Reading::Ultrasonic => number(&noise(20_000.0, 40_000.0)["bands"]["20000-40000"]),
         Reading::Whole => number(&noise(0.0, 44_100.0)["bands"]["0-44100"]),
+        Reading::NotchThdn => Ok(filtered::thdn(x, fs, TONE_HZ)?.ratio_db()),
+        Reading::Ccir => Ok(filtered::noise(x, fs, None)?.ccir_rms_dbfs),
+        Reading::CcirBesideTone => Ok(filtered::noise(x, fs, Some(TONE_HZ))?.ccir_rms_dbfs),
         Reading::Offset => number(&an::dc_offset(x)["dc_dbfs"]),
     }
 }
@@ -323,8 +411,9 @@ fn after(text: &str, label: &str) -> Res<f64> {
         .ok_or_else(|| format!("no {label:?} in: {text}").into())
 }
 
-/// SoX: `sinc` filters and `stat`. The scale makes `stat` write billionths, as it has six decimals only.
-fn sox(program: &str, path: &Path, what: Reading) -> Res<f64> {
+/// SoX: `sinc` filters and `stat`. The scale makes `stat` write billionths, as it has six decimals only. It has no CCIR-RMS
+/// weighting.
+fn sox(program: &str, path: &Path, what: Reading) -> Res<Option<f64>> {
     let meter = |label: &str, filters: &str| -> Res<f64> {
         let effects = format!("{filters} trim {START}s {LEN}s stat -s 2.147483648");
         let mut args = vec!["-D", path.to_str().ok_or("a path that is not UTF-8")?, "-n"];
@@ -342,13 +431,17 @@ fn sox(program: &str, path: &Path, what: Reading) -> Res<f64> {
     // 60 Hz round the tone, taken out twice
     let (lo, hi) = (TONE_HZ - 30.0, TONE_HZ + 30.0);
     let notch = format!("sinc -a 140 -t 40 {hi:.3}-{lo:.3} ").repeat(2);
-    match what {
-        Reading::Level | Reading::Noise => rms(band),
-        Reading::Thdn => Ok(rms(&format!("{band} {notch}"))? - rms(band)?),
-        Reading::Ultrasonic => rms("sinc -a 160 -t 150 20000-40000"),
-        Reading::Whole => rms(""),
-        Reading::Offset => Ok(db(meter("Mean    amplitude:", "")?)),
-    }
+    let wide = "sinc -a 160 -t 4000 -22000";
+    let value = match what {
+        Reading::Level | Reading::Noise => rms(band)?,
+        Reading::Thdn => rms(&format!("{band} {notch}"))? - rms(band)?,
+        Reading::NotchThdn => rms(&format!("{wide} bandreject {TONE_HZ:.9} 2q"))? - rms(wide)?,
+        Reading::Ultrasonic => rms("sinc -a 160 -t 150 20000-40000")?,
+        Reading::Whole => rms("")?,
+        Reading::Offset => db(meter("Mean    amplitude:", "")?),
+        Reading::Ccir | Reading::CcirBesideTone => return Ok(None),
+    };
+    Ok(Some(value))
 }
 
 /// ffmpeg: a notch, a Butterworth high-pass, a linear-phase FIR filter and `astats`. Its low-pass `asupercut` is not steep enough: from
@@ -386,9 +479,26 @@ fn ffmpeg(program: &str, path: &Path, what: Reading) -> Res<f64> {
     };
     let band = format!("asubcut=cutoff=20:order=20,{}", pass(0, 20_000));
     let notch = format!("bandreject=f={TONE_HZ}:t=h:w=20:r=f64,");
+    let wide_notch = format!("bandreject=f={TONE_HZ}:t=q:w=2:r=f64,");
+    // the table over octaves, with a smooth curve between its points
+    let points: Vec<String> = BS468
+        .iter()
+        .map(|(hz, gain)| format!("entry({:.6},{:.1})", (hz / 20.0).log2(), gain - 5.6))
+        .collect();
+    let ccir = format!(
+        "firequalizer=gain='cubic_interpolate(log(f/20)/log(2))':gain_entry='{}':delay=0.05:zero_phase=on,",
+        points.join(";")
+    );
     match what {
         Reading::Level | Reading::Noise => rms(&band),
         Reading::Thdn => Ok(rms(&format!("{notch}{band}"))? - rms(&band)?),
+        Reading::NotchThdn => {
+            // steep, so it ends where it lets the same noise through
+            let wide = pass(0, LOW_PASS_WIDTH as u32);
+            Ok(rms(&format!("{wide_notch}{wide}"))? - rms(&wide)?)
+        }
+        Reading::Ccir => rms(&ccir),
+        Reading::CcirBesideTone => rms(&format!("{wide_notch}{ccir}")),
         Reading::Ultrasonic => rms(&pass(20_000, 40_000)),
         Reading::Whole => rms(""),
         Reading::Offset => Ok(db(meter("DC offset:", "")?)),
@@ -464,7 +574,7 @@ fn loudness(ffmpeg_program: &str, folder: &Path) -> Res<Vec<String>> {
             "loudness_range_lu" => ("loudness range, LU", LIMIT_RANGE),
             _ => ("true peak, dBTP", LIMIT_PEAK),
         };
-        if !row(&[name, what], answer, &[ours, theirs], limit) {
+        if !row(&[name, what], answer, &[Some(ours), Some(theirs)], limit) {
             too_far.push(format!("{name}, {what}"));
         }
     }
@@ -477,24 +587,31 @@ fn first_line(program: &str, arg: &str) -> Res<String> {
     Ok(text.lines().next().unwrap_or("").trim().to_string())
 }
 
-/// One line of a table, and whether every difference is within the limit; NaN is not.
-fn row(cells: &[&str], base: f64, readings: &[f64], limit: f64) -> bool {
+/// One line of a table, and whether every difference is within the limit; NaN is not. `None`: the program does not read this.
+fn row(cells: &[&str], base: f64, readings: &[Option<f64>], limit: f64) -> bool {
     let mut line = format!("| {} | {base:.3} |", cells.join(" | "));
     for v in readings {
-        line += &format!(" {:+.3} |", v - base);
+        match v {
+            Some(v) => line += &format!(" {:+.3} |", v - base),
+            None => line += " - |",
+        }
     }
     println!("{line}");
-    readings.iter().all(|v| (v - base).abs() <= limit)
+    let mut read = readings.iter().flatten();
+    read.all(|v| (v - base).abs() <= limit)
 }
 
-/// What audioproof, SoX and ffmpeg read from each file, in the order of its readings; the files are read at the same time.
-fn read_all(cases: &[Case], sox_program: &str, ffmpeg_program: &str) -> Res<Vec<Vec<[f64; 3]>>> {
-    let read = &|c: &Case| -> Res<Vec<[f64; 3]>> {
+/// What audioproof, SoX and ffmpeg read from a file.
+type Three = [Option<f64>; 3];
+
+/// What the three read from each file, in the order of its readings; the files are read at the same time.
+fn read_all(cases: &[Case], sox_program: &str, ffmpeg_program: &str) -> Res<Vec<Vec<Three>>> {
+    let read = &|c: &Case| -> Res<Vec<Three>> {
         let one = |&(what, _): &(Reading, Option<f64>)| {
             Ok([
-                audioproof(&c.path, what)?,
+                Some(audioproof(&c.path, what)?),
                 sox(sox_program, &c.path, what)?,
-                ffmpeg(ffmpeg_program, &c.path, what)?,
+                Some(ffmpeg(ffmpeg_program, &c.path, what)?),
             ])
         };
         c.readings.iter().map(one).collect()
@@ -526,7 +643,7 @@ fn compare(sox_program: &str, ffmpeg_program: &str, folder: &Path) -> Res<bool> 
     {
         for (&(what, want), readings) in c.readings.iter().zip(all) {
             let want = want.ok_or("a file without an answer")?;
-            if !row(&[c.name, what.name()], want, &readings, c.limit) {
+            if !row(&[c.name, what.name()], want, &readings, what.limit(c.limit)) {
                 too_far.push(format!("{}, {}", c.name, what.name()));
             }
         }
@@ -538,6 +655,7 @@ fn compare(sox_program: &str, ffmpeg_program: &str, folder: &Path) -> Res<bool> 
         .zip(read_all(&chain, sox_program, ffmpeg_program)?)
     {
         for (&(what, _), [ours, theirs @ ..]) in c.readings.iter().zip(all) {
+            let ours = ours.ok_or("audioproof gives no figure")?;
             if !row(&[c.name, what.name()], ours, &theirs, c.limit) {
                 too_far.push(format!("{}, {}", c.name, what.name()));
             }
@@ -550,9 +668,9 @@ fn compare(sox_program: &str, ffmpeg_program: &str, folder: &Path) -> Res<bool> 
         .filter(|c| c.path.ends_with("tone-noise.wav"))
         .chain(&chain)
     {
-        let whole = sox(sox_program, &c.path, Reading::Thdn)?;
+        let whole = sox(sox_program, &c.path, Reading::Thdn)?.ok_or("SoX gives no figure")?;
         let (low, high) = records(&c.path)?;
-        if !row(&[c.name], whole, &[low, high], LIMIT_RECORD) {
+        if !row(&[c.name], whole, &[Some(low), Some(high)], LIMIT_RECORD) {
             too_far.push(format!("{}, one record", c.name));
         }
     }
@@ -563,7 +681,7 @@ fn compare(sox_program: &str, ffmpeg_program: &str, folder: &Path) -> Res<bool> 
     }
     if too_far.is_empty() {
         println!(
-            "Every difference is within its limit: {LIMIT_SINES} dB for sines, {LIMIT_NOISE} dB with white noise, {LIMIT_CHAIN} dB for the chain, {LIMIT_RECORD} dB for one record, {LIMIT_LOUDNESS} LU for loudness, {LIMIT_RANGE} LU for its range, {LIMIT_PEAK} dB for true peak."
+            "Every difference is within its limit: {LIMIT_SINES} dB for sines, {LIMIT_NOISE} dB with white noise, {LIMIT_WEIGHTED} dB with weighting, {LIMIT_CHAIN} dB for the chain, {LIMIT_RECORD} dB for one record, {LIMIT_LOUDNESS} LU for loudness, {LIMIT_RANGE} LU for its range, {LIMIT_PEAK} dB for true peak."
         );
     }
     Ok(too_far.is_empty())

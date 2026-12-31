@@ -14,14 +14,35 @@ Classes: A is DSD to PCM, B is PCM to DSD, C is DSD to DSD, D is a rate converte
 |---|---|---|---|---|
 | Full-scale level | 3.12 | 0 dBFS is the RMS level of a 997 Hz sine whose peak is positive full scale; a dithered signal is lowered so that the dither fits | 0 dBFS is the RMS level of a full-scale sine | Same |
 | Pass band | 3.4, 4.3 | 20 Hz to the upper band edge (the highest frequency that has to be measured): 20 kHz at 44.1 and 48 kHz; at other rates the maker may state another | 20 Hz to 20 kHz in A, B, C and for E's noise. At 44.1 kHz, D's response and its strongest image inside the band stop at 19 845 Hz (0.9 of half the rate), and so does E's response (0.45 of the rate). At lower rates the same factors apply, to E's noise too. D's strongest image of all is looked for over the whole output | Same in A, B, C; D and E stop a little short at 44.1 kHz |
-| Test signals | 3.13, 3.14, 5.1.3 | dithered at the input word length (triangular, one LSB peak); "digital zero" is that dither alone | 16 and 24-bit test files are dithered that way. Tones in 32-bit and floating-point files are not; the noise test of A, B and C plays dithered silence at the 32-bit level | Different for long words |
-| Low-pass filter | 5.2.5 | within 0.1 dB from 20 Hz to the band edge, 60 dB down above 24 kHz (for a 20 kHz edge) | spectrum lines above the band edge are not counted. D's noise and distortion beside 1 kHz reach half the output rate | Different: lines are left out, no filter runs. D has no edge for that figure |
-| Weighting filter | 5.2.7 | CCIR-RMS: a curve that follows how loud noise sounds (ITU-R BS.468-4, set 5.6 dB lower so that it is 0 dB at 2 kHz), read with an RMS meter | A-weighted and unweighted | Different: A-weighting is what most data sheets and reviews show. By calculation white noise reads 3.7 dB lower with it than with CCIR-RMS |
-| Notch filter | 5.2.8 | a filter that removes the test tone, with a Q (the tone's frequency over the width of the notch) of 1.2 to 3 | 13.5 Hz to each side of the tone is left out (a Q near 37 at 1 kHz); D and E need no notch | Different: ours counts noise near the tone that the standard's notch removes, and counts low harmonics in full where that notch lowers them slightly. By calculation it reads white noise less than 0.3 dB higher |
-| Test tone | 6 | 997 Hz wherever a single mid-band tone is asked for | A, B, C: 999.95 Hz, a whole number of periods in the record; D: near 1 kHz; E: 1000 Hz | Different: our tones fall on spectrum lines |
-| Maximum input level | 6.2.1 | measured, where THD+N reaches -40 dB or the output is 0.3 dB short; the other levels are set from it | not measured. A, B, C refer to 0 dB SACD, D to -6 dBFS, E to -20 dBFS | Different: DSD has no usable full scale. D stays below full scale so that no filter clips; E goes up to -1 dBFS in its level and harmonics tests |
+| Test signals | 3.13, 3.14, 5.1.3 | dithered at the input word length (triangular, one LSB peak); "digital zero" is that dither alone | 16 and 24-bit test files are dithered that way. Tones in 32-bit and floating-point files are not; the noise test of A, B and C plays dithered silence at the 32-bit level. The figures through filters of D and E dither at 32 bits, the word length of their file | Different for long words, except in the figures through filters |
+| Low-pass filter | 5.2.5 | within 0.1 dB from 20 Hz to the band edge, 60 dB down above 24 kHz (for a 20 kHz edge) | spectrum lines above the band edge are not counted. D's noise and distortion beside 1 kHz reach half the output rate. D and E also have figures behind [such a filter](#the-figures-through-filters) | Different: lines are left out, no filter runs. D has no edge for that figure |
+| Weighting filter | 5.2.7 | CCIR-RMS: a curve that follows how loud noise sounds (ITU-R BS.468-4, set 5.6 dB lower so that it is 0 dB at 2 kHz), read with an RMS meter | A-weighted and unweighted; D and E also [with this curve](#the-figures-through-filters) | Different: A-weighting is what most data sheets and reviews show. By calculation white noise reads 3.7 dB lower with it than with CCIR-RMS |
+| Notch filter | 5.2.8 | a filter that removes the test tone, with a Q (the tone's frequency over the width of the notch) of 1.2 to 3 | 13.5 Hz to each side of the tone is left out (a Q near 37 at 1 kHz); D and E need no notch, and have [figures with one](#the-figures-through-filters), Q of 2, beside the others | Different: ours counts noise near the tone that the standard's notch removes, and counts low harmonics in full where that notch lowers them slightly. By calculation it reads white noise less than 0.3 dB higher |
+| Test tone | 6 | 997 Hz wherever a single mid-band tone is asked for | A, B, C: 999.95 Hz, a whole number of periods in the record; D: near 1 kHz; E: 1000 Hz; the figures through filters of D and E: 997 Hz | Different: our tones fall on spectrum lines |
+| Maximum input level | 6.2.1 | measured, where THD+N reaches -40 dB or the output is 0.3 dB short; the other levels are set from it | not measured. A, B, C refer to 0 dB SACD, D to -6 dBFS, E to -20 dBFS | Different: DSD has no usable full scale. D stays below full scale so that no filter clips; E goes up to -1 dBFS in its level and harmonics tests. The figures through filters refer to full scale, and say when it does not come through by these two limits |
 
-The library already has the low-pass, the notch, the CCIR-RMS weighting and the dithered 997 Hz sine of this table as [tested tools](known-answers.md#tools-for-aes17-measurements). No figure uses them yet, so the results above stand.
+The low-pass, the notch, the CCIR-RMS weighting and the dithered 997 Hz sine of this table are [tested tools](known-answers.md#tools-for-aes17-measurements). They are used by the figures of the next section only.
+
+## The figures through filters
+
+`resampler` (D) and `pcm-stage` (E) give [THD+N, dynamic range and idle noise](options.md#thdn-dynamic-range-and-idle-noise-through-filters) made with these tools. They keep names of our own, because nobody has compared their conditions with the text of the standard yet. The conditions, and the clause each has to be compared with:
+
+| Condition | Clause | In audioproof |
+|---|---|---|
+| Levels | 6.2.1 | from full scale of the file, not from a measured maximum input level. When 0 dBFS comes out 0.3 dB short or with THD+N above -40 dB, the result says so, and the levels stay the same |
+| Dither | 5.1.3 | triangular, one step peak, at 32 bits |
+| Band | 5.2.5 | 20 kHz at every rate. The low-pass is 6 dB down at 22 kHz and 100 dB down from 24 kHz; at 44.1 and 48 kHz there is none. A constant offset is taken out |
+| Notch | 5.2.8 | second order, Q of 2. The best-fitting sine is taken out before it, which does not change the reading: the notch leaves nothing of a steady tone |
+| Weighting | 5.2.7 | CCIR-RMS, read as an RMS over the record |
+| Time | - | THD+N: 0.5 s of each tone, whole periods. Noise: 4 s |
+| THD+N | 6.3.1 | unweighted, against the RMS of everything behind the low-pass, tone included |
+| THD+N against frequency | 6.3.2 | -1 and -20 dBFS; 20 Hz to 10 240 Hz in octaves, 997 Hz and 20 kHz |
+| THD+N against input level | 6.3.3 | 997 Hz, 0 to -80 dBFS in steps of 10 dB |
+| Dynamic range | 6.4.1 | the RMS output level at 0 dBFS and 997 Hz, over the noise beside 997 Hz at -60 dBFS behind notch and weighting |
+| Idle noise | 6.4.2 | dither alone at the input; the output behind low-pass and weighting, in dBFS of the output |
+| Channels | - | one, or with `--channels 2` both at the same time with the same tones |
+
+The choice of low-pass matters for noise: between one that ends at 20 kHz and one that ends at 24 kHz, both within the limits of 5.2.5, white noise differs by up to 0.8 dB.
 
 ## Linear characteristics
 
@@ -39,9 +60,9 @@ The library already has the low-pass, the notch, the CCIR-RMS weighting and the 
 
 | Measurement | Clause | AES17-2020 | audioproof | Result |
 |---|---|---|---|---|
-| THD+N, the method | 6.3.1 | low-pass, the standard notch, unweighted, against the total output level | A, B, C: the lines of the tone are left out and the rest of 20 Hz to 20 kHz is taken against the tone, also A-weighted. D: one figure at 1 kHz, up to half the output rate, without images and aliases, unweighted only. E: no THD+N; harmonics and noise apart | Different: notch, and the tone as reference. Missing for E |
-| THD+N against frequency | 6.3.2 | -1 dB and -20 dB, from 20 Hz in steps of an octave at most | A, B, C: 0 dB SACD, at 20, 100, 1000, 5000, 10000, 15000 and 20000 Hz | Different: one level, another one, and steps of up to 3.3 octaves. Missing for D and E |
-| THD+N against input level | 6.3.3 | 997 Hz from the maximum down to -80 dB in steps of 10 dB at most | A, B, C: from 0 dB SACD down in 3 or 6 dB steps; E: harmonics at 5 levels | Different: starts lower; harmonics alone in E. Missing for D |
+| THD+N, the method | 6.3.1 | low-pass, the standard notch, unweighted, against the total output level | A, B, C: the lines of the tone are left out and the rest of 20 Hz to 20 kHz is taken against the tone, also A-weighted. D: one figure at 1 kHz, up to half the output rate, without images and aliases, unweighted only. E: harmonics and noise apart. D and E also [through filters](#the-figures-through-filters) | Different: notch, and the tone as reference. D and E through filters: to be compared |
+| THD+N against frequency | 6.3.2 | -1 dB and -20 dB, from 20 Hz in steps of an octave at most | A, B, C: 0 dB SACD, at 20, 100, 1000, 5000, 10000, 15000 and 20000 Hz. D and E: -1 and -20 dBFS, in octaves, [through filters](#the-figures-through-filters) | Different in A, B, C: one level, another one, and steps of up to 3.3 octaves. D and E: to be compared |
+| THD+N against input level | 6.3.3 | 997 Hz from the maximum down to -80 dB in steps of 10 dB at most | A, B, C: from 0 dB SACD down in 3 or 6 dB steps; E: harmonics at 5 levels. D and E: 0 to -80 dBFS in steps of 10 dB, [through filters](#the-figures-through-filters) | Different in A, B, C: starts lower. D and E: to be compared |
 | THD+N against output level | 6.3.4 | the same, from the maximum output level | - | Missing as described: the maximum output level is not found |
 | Difference-frequency distortion | 6.3.5 | 18 and 20 kHz, equal, with the peak of a full-scale sine; the second and third-order products against the lower tone | A, B, C: 19 and 20 kHz, and pairs 1 kHz apart centred on 10 to 19.5 kHz; products up to the sixth order against both tones | Different: tones, level, more products and another reference, which alone makes ours read 3 dB lower. Missing for D and E |
 | Modulation distortion | 6.3.6 | 41 and 7993 Hz, 4:1; the first pair of sidebands | A, B, C: 60 Hz and 7 kHz, 4:1 (SMPTE); four pairs of sidebands | Different: the tones that reviews use, and more sidebands. Missing for D and E |
@@ -51,8 +72,8 @@ The library already has the low-pass, the notch, the CCIR-RMS weighting and the 
 
 | Measurement | Clause | AES17-2020 | audioproof | Result |
 |---|---|---|---|---|
-| Dynamic range | 6.4.1 | 997 Hz at -60 dB, notch, CCIR-RMS; the maximum output level over that noise | A, B, C: tone 60 dB below 0 dB SACD, A-weighted and unweighted. E gives the noise beside a -60 dBFS tone | Different: level, weighting and reference. Missing for D |
-| Idle channel noise | 6.4.2 | dither alone at the input, low-pass, CCIR-RMS | B: dithered silence, and zero input separately; A, C: dithered silence, and the DSD idle pattern; E: zero input without dither | Different: weighting. B comes near in its signal; E does not dither. Missing for D |
+| Dynamic range | 6.4.1 | 997 Hz at -60 dB, notch, CCIR-RMS; the maximum output level over that noise | A, B, C: tone 60 dB below 0 dB SACD, A-weighted and unweighted. E gives the noise beside a -60 dBFS tone. D and E also [through filters](#the-figures-through-filters) | Different: level, weighting and reference. D and E through filters: to be compared |
+| Idle channel noise | 6.4.2 | dither alone at the input, low-pass, CCIR-RMS | B: dithered silence, and zero input separately; A, C: dithered silence, and the DSD idle pattern; E: zero input without dither. D and E also with dither alone, [through filters](#the-figures-through-filters) | Different: weighting. B comes near in its signal. D and E through filters: to be compared |
 | Out-of-band noise | 6.4.3 | dither alone at the input; what comes out above half the internal rate, through a high-pass. For analogue outputs, and digital devices that raise the rate | B: noise of the DSD stream above 20 kHz by band | Different: bands instead of the filter. Missing for C and D when they raise the rate |
 | Signal modulation noise | 6.4.4 | a tone near half the band edge at -5 dB; the rectified output read in third octaves from 50 to 500 Hz | - | Missing |
 | Low-level noise modulation | 6.4.5 | how the noise in each third octave changes as a 41 Hz tone goes from -40 dB down below the noise | - | Missing |

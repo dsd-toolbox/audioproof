@@ -21,12 +21,15 @@
 //! time 6 dB lower: twice that output is what the loud one has to be. An output that wraps round is a fault. A third signal, after
 //! AES17-2020 clause 6.6.8, is a 997 Hz sine 3 dB above full scale, in a floating-point file.
 //!
+//! **Filters.** THD+N, dynamic range and idle noise as an analyser reads them come from a file of their own ([`crate::filtered`]).
+//!
 //! **Proof.** Before a converter is measured, a linear interpolation goes the same way. Its images are strong and known in closed
 //! form: the lines have to agree with the formula in level and phase, or the pair is not measured.
 
 use crate::control::Control;
 use crate::device::{run_template, Work};
 use crate::error::{Error, Result};
+use crate::filtered;
 use crate::levels::{amp_to_db, db_of, db_value};
 use crate::outformat;
 use crate::pcm::PcmStream;
@@ -692,7 +695,7 @@ const STEP_S: f64 = 0.5;
 const STEP_READ_S: (f64, f64) = (0.2, 0.45);
 
 /// From 20 Hz in steps of an octave at most to the top of the band, with 997 Hz.
-fn crosstalk_tones(top: f64) -> Vec<f64> {
+pub(crate) fn octaves(top: f64) -> Vec<f64> {
     let mut f: Vec<f64> = (0..)
         .map(|k| 20.0 * f64::from(1 << k))
         .take_while(|&f| f < top)
@@ -706,7 +709,7 @@ fn crosstalk_tones(top: f64) -> Vec<f64> {
 /// the level in the other channel relative to the level in the driven one: minus infinity where the other one is silent, `null`
 /// where the driven one is.
 fn crosstalk(with_converter: &Convert, from: u32, to: u32) -> Result<Value> {
-    let tones = crosstalk_tones((0.9 * f64::from(from.min(to)) / 2.0).min(20_000.0));
+    let tones = octaves((0.9 * f64::from(from.min(to)) / 2.0).min(20_000.0));
     let n = (STEP_S * f64::from(from)) as usize;
     let amp = 10f64.powf(CROSSTALK_DBFS / 20.0);
     let played: Vec<f64> = tones
@@ -1002,8 +1005,13 @@ pub fn measure_pair(
         "int" => 2f64.powi(1 - format.bits as i32),
         _ => 0.0,
     };
-    let mut r = figures(&p, &analyse(&p, &y, step, ctl)?, proof)?;
+    let a = analyse(&p, &y, step, ctl)?;
+    let mut r = figures(&p, &a, proof)?;
     r["samples_too_many"] = json!(y.len() as i64 - due as i64);
+    // the next file is as long as these
+    drop((x, y, work));
+    let delay = a.delay as f64 / f64::from(to);
+    r["filtered"] = filtered::measure(with_converter, (from, to), &[delay], ctl)?.remove(0);
     r["output_format"] = format.to_json();
     r["channels"] = check_channels(with_converter, from, to)?;
     r["full_scale"] = full_scale(with_converter, from, to)?;
@@ -1162,6 +1170,9 @@ pub fn table(r: &Value) -> String {
                 g["error_us"].as_f64().unwrap_or(f64::NAN)
             ),
         );
+        for (name, text) in filtered::lines(&p["filtered"]) {
+            line(name, text);
+        }
         let c = &p["channels"];
         line(
             "channels",

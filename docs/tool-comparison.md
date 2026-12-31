@@ -10,6 +10,7 @@ Made on 2026-12-30 with the code after audioproof 0.4.0, SoX 14.4.2 and ffmpeg 8
 
 - **Pure tones and an offset:** all three give the known answer within 0.001 dB, down to harmonics at -140 dB.
 - **White noise:** all three are within 0.035 dB of the known answer. Part of that is chance.
+- **Through a notch, and with CCIR-RMS weighting:** all are within 0.01 dB and 0.042 dB of the known answer. SoX has no such weighting.
 - **The built-in chain:** the three agree within 0.06 dB.
 - **Loudness and true peak:** audioproof and ffmpeg are within 0.021 of the known answer, in LU and dB.
 - **One short record is less exact.** A report takes THD+N from one record of 0.74 s. For a tone at -60 dB SACD through the built-in chain, such a record is up to 0.43 dB off.
@@ -22,26 +23,37 @@ The last three columns are the reading minus the known answer, in dB. THD+N is a
 |---|---|---:|---:|---:|---:|
 | tone -6 dBFS, harmonics -100 and -106 dB | tone level | -6.000 | +0.000 | +0.000 | -0.000 |
 | tone -6 dBFS, harmonics -100 and -106 dB | THD+N | -99.027 | +0.000 | -0.000 | -0.001 |
+| tone -6 dBFS, harmonics -100 and -106 dB | THD+N, notch | -99.420 | -0.000 | +0.001 | +0.001 |
 | tone -6 dBFS, harmonics -120 and -126 dB | tone level | -6.000 | +0.000 | +0.000 | -0.000 |
 | tone -6 dBFS, harmonics -120 and -126 dB | THD+N | -119.027 | +0.000 | -0.000 | -0.001 |
+| tone -6 dBFS, harmonics -120 and -126 dB | THD+N, notch | -119.420 | -0.000 | +0.001 | +0.001 |
 | tone -6 dBFS, harmonics -140 and -146 dB | tone level | -6.000 | +0.000 | +0.000 | -0.000 |
 | tone -6 dBFS, harmonics -140 and -146 dB | THD+N | -139.027 | +0.000 | -0.000 | -0.001 |
+| tone -6 dBFS, harmonics -140 and -146 dB | THD+N, notch | -139.420 | -0.000 | +0.002 | +0.001 |
 | tone -60 dBFS, harmonics -90 and -96 dB | tone level | -60.000 | +0.000 | +0.000 | -0.000 |
 | tone -60 dBFS, harmonics -90 and -96 dB | THD+N | -89.027 | +0.000 | +0.000 | -0.001 |
+| tone -60 dBFS, harmonics -90 and -96 dB | THD+N, notch | -89.420 | -0.000 | +0.001 | +0.001 |
 | tone -6 dBFS and white noise | tone level | -6.000 | -0.000 | -0.000 | -0.000 |
 | tone -6 dBFS and white noise | THD+N | -114.428 | -0.008 | -0.025 | -0.014 |
+| tone -6 dBFS and white noise | THD+N, notch | -114.236 | -0.006 | +0.010 | -0.006 |
+| tone -60 dBFS and white noise | noise beside the tone, CCIR-RMS | -98.804 | +0.024 | - | +0.008 |
 | white noise, rms 1e-4 | level, no filter | -76.990 | +0.005 | +0.003 | +0.003 |
 | white noise, rms 1e-4 | noise, 20 Hz to 20 kHz | -80.428 | -0.007 | -0.003 | -0.001 |
 | white noise, rms 1e-4 | noise, 20 to 40 kHz | -80.424 | +0.009 | +0.001 | +0.002 |
+| white noise, rms 1e-4 | noise, CCIR-RMS | -78.726 | -0.019 | - | -0.039 |
 | white noise, rms 3e-6 | level, no filter | -107.447 | +0.003 | -0.003 | -0.003 |
 | white noise, rms 3e-6 | noise, 20 Hz to 20 kHz | -110.886 | +0.016 | +0.024 | +0.027 |
 | white noise, rms 3e-6 | noise, 20 to 40 kHz | -110.881 | -0.008 | -0.035 | -0.034 |
+| white noise, rms 3e-6 | noise, CCIR-RMS | -109.184 | +0.042 | - | +0.026 |
 | white noise, rms 1e-7 | level, no filter | -136.990 | -0.006 | -0.005 | -0.005 |
 | white noise, rms 1e-7 | noise, 20 Hz to 20 kHz | -140.428 | -0.009 | -0.005 | -0.004 |
 | white noise, rms 1e-7 | noise, 20 to 40 kHz | -140.424 | +0.001 | -0.021 | -0.022 |
+| white noise, rms 1e-7 | noise, CCIR-RMS | -138.726 | -0.012 | - | -0.026 |
 | offset 0.001 under a tone | offset | -60.000 | -0.000 | +0.000 | +0.000 |
 
 - **Noise has a part of chance.** The known answer is that of endless noise. The power of 5.9 s of it varies by 0.013 dB (one standard deviation).
+- **THD+N, notch** is [the reading of `resampler` and `pcm-stage` through filters](options.md#thdn-dynamic-range-and-idle-noise-through-filters): a notch with a Q of 2, and a low-pass that falls from 20 to 24 kHz. ffmpeg's low-pass is steep, so it is set to 21 653 Hz, where it lets the same noise through.
+- **CCIR-RMS:** ffmpeg gets the curve as the table of ITU-R BS.468-4, which is rounded to 0.1 dB. audioproof calculates it from the formula of the network.
 - **SoX reads the band of 20 to 40 kHz slightly low.** Its filters need 150 Hz at each end of the band. By calculation that takes about 0.01 dB of white noise.
 - **audioproof differs from the other two by up to 0.03 dB in noise.** Its window counts some parts of the stretch more than others. SoX and ffmpeg count every sample the same.
 
@@ -105,6 +117,8 @@ All read the same samples of the same 64-bit WAV file at 88.2 kHz: 5.9 s, starti
 | SoX | `sinc` | `sinc`, 60 Hz wide, twice | `stat` |
 | ffmpeg | `asubcut` and `firequalizer` | `bandreject`, 20 Hz wide | `astats` |
 
+For the readings through a notch, audioproof uses its own low-pass, notch and weighting, SoX `sinc` and `bandreject`, and ffmpeg `bandreject` and `firequalizer`.
+
 Two traps for your own comparison:
 
 - **ffmpeg's `asupercut` is not steep enough for decoded DSD.** With it as the 20 kHz limit, THD+N of the chain read 3.4 dB too high, because noise above 20 kHz came through.
@@ -123,6 +137,7 @@ It downloads the source of both programs, checks the SHA-256, builds them, and p
 |---|---:|
 | tones and offset | 0.002 dB |
 | files with white noise | 0.05 dB |
+| CCIR-RMS weighting | 0.1 dB |
 | the chain | 0.1 dB |
 | one record of 0.74 s | 0.6 dB |
 | loudness | 0.05 LU |

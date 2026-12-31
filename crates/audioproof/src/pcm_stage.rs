@@ -17,6 +17,8 @@
 //! `gcd(bin, fs)`-th bin; only those bins are counted. The rounding of the output file is a second floor. A level less than
 //! [`LINE_MARGIN_DB`] above its floor is an upper limit.
 //!
+//! **Filters.** THD+N, dynamic range and idle noise as an analyser reads them come from a file of their own ([`crate::filtered`]).
+//!
 //! **Two channels.** With `--channels 2` both channels are measured at the same time, and each plays its tones in another order, so
 //! that no two tones of the same frequency meet. While one is silent the other plays 1 kHz at -1 dBFS.
 //!
@@ -30,6 +32,7 @@ use crate::analyse::a_weight_db;
 use crate::control::Control;
 use crate::device::{failed_soon, run_template, Work};
 use crate::error::{Error, Result};
+use crate::filtered;
 use crate::levels::{db_of, db_value, SILENT};
 use crate::outformat::AudioFormat;
 use crate::pcm::PcmStream;
@@ -827,7 +830,16 @@ pub fn measure_rate(
     let x = p.signal();
     let proof = prove(&p, &x, &mut work, ctl)?;
     let (y, format) = convert_signal(&x, rate, rate, stage, &mut work)?;
-    read(&p, &y, &format, proof, target, ctl)
+    let mut r = read(&p, &y, &format, proof, target, ctl)?;
+    // the next file is as long as these
+    drop((x, y, work));
+    r["filtered"] = filtered::measure(stage, (rate, rate), &[delay_s(&r)], ctl)?.remove(0);
+    Ok(r)
+}
+
+/// The delay among the figures of a channel, in seconds.
+fn delay_s(r: &Value) -> f64 {
+    r["delay"]["ms"].as_f64().unwrap_or(0.0) / 1000.0
 }
 
 /// The figures that are compared between two channels: label, place in the figures of a rate, and which one is better.
@@ -854,6 +866,16 @@ fn compared() -> Vec<(String, String, &'static str)> {
         (
             "Noise of a silent input",
             "noise/silent_input/level_dbfs",
+            "lower",
+        ),
+        (
+            "Dynamic range, CCIR-RMS",
+            "filtered/dynamic_range/ccir_rms_db",
+            "higher",
+        ),
+        (
+            "Idle noise, CCIR-RMS",
+            "filtered/idle_noise/ccir_rms_dbfs",
             "lower",
         ),
         ("Response, lowest", "response/lowest_db", "abs"),
@@ -887,7 +909,12 @@ fn measure_both(
             e => Error::Format(format!("{} channel: {e}", stereo::SIDES[i])),
         })
     };
-    let (mut left, right) = (one(0)?, one(1)?);
+    let (mut left, mut right) = (one(0)?, one(1)?);
+    drop((y, work));
+    let delays = [delay_s(&left), delay_s(&right)];
+    let mut both = filtered::measure(stage, (rate, rate), &delays, ctl)?;
+    right["filtered"] = both.remove(1);
+    left["filtered"] = both.remove(0);
     let rows: Vec<Value> = compared()
         .iter()
         .filter_map(|(label, key, better)| {
@@ -1202,6 +1229,9 @@ pub fn table(r: &Value) -> String {
                 .unwrap_or("")
                 .to_string(),
         );
+        for (name, text) in filtered::lines(&p["filtered"]) {
+            line(name, text);
+        }
         let resp = &p["response"];
         line(
             "response",
