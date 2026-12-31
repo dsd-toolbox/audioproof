@@ -14,8 +14,8 @@ use audioproof::error::{Error, Result};
 use audioproof::modulator::{Modulator, DSD_BASE};
 use audioproof::wav::Subtype;
 use audioproof::{
-    compare_devices, fileanalysis, floors, gate, identical, listener, matrix, measure, modcheck, nulltest,
-    pcm, pcm_stage, plots, repeat, resampler, stereo, stimuli, verify, verify_encoder,
+    compare_devices, fileanalysis, floors, gate, identical, listener, matrix, measure, modcheck,
+    nulltest, pcm, pcm_stage, plots, repeat, resampler, stereo, stimuli, verify, verify_encoder,
 };
 use clap::{Arg, ArgAction, Command};
 use serde_json::{json, Value};
@@ -2026,7 +2026,8 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
         Some(("listener", s)) => {
             let path = |k: &str| Path::new(s.get_one::<String>(k).unwrap());
             let seabass = s.get_one::<String>("seabass").map(String::as_str);
-            let r = match listener::compare(path("reference"), path("changed"), seabass, &NoControl) {
+            let r = match listener::compare(path("reference"), path("changed"), seabass, &NoControl)
+            {
                 Ok(r) => r,
                 Err(e) => {
                     eprintln!("error: nothing was scored: {e}");
@@ -2037,7 +2038,9 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             if let Some(p) = s.get_one::<String>("json") {
                 std::fs::write(p, serde_json::to_string_pretty(&r).unwrap() + "\n")?;
             }
-            let scored = ["visqol", "two_f"].iter().any(|k| r[k]["score"].is_number());
+            let scored = ["visqol", "two_f"]
+                .iter()
+                .any(|k| r[k]["score"].is_number());
             Ok(ExitCode::from(if scored { 0 } else { 2 }))
         }
         Some(("stimuli", s)) => cmd_stimuli(s),

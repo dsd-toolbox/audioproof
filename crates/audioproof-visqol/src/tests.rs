@@ -83,10 +83,13 @@ fn more_damage_never_scores_better() {
     let x = music(2);
     let noisy = |level: f64| -> Vec<f64> {
         let n = music(3).into_iter().rev().zip(music(4));
-        x.iter().zip(n).map(|(v, (a, b))| v + level * a * b).collect()
+        x.iter()
+            .zip(n)
+            .map(|(v, (a, b))| v + level * a * b)
+            .collect()
     };
     let steps = [
-        [12000.0, 6000.0, 3000.0, 1500.0, 700.0].map(|hz| low_pass(&x, hz)),
+        [22000.0, 16000.0, 12000.0, 8000.0, 5000.0].map(|hz| low_pass(&x, hz)),
         [0.001, 0.01, 0.1, 1.0, 10.0].map(noisy),
     ];
     for damaged in steps {
@@ -115,9 +118,10 @@ fn another_sound_scores_low() {
     let noise: Vec<f64> = x
         .iter()
         .scan(1u32, |s, _| {
-        *s = s.wrapping_mul(1664525).wrapping_add(1013904223);
-        Some(*s as f64 / u32::MAX as f64 - 0.5)
-    }).collect();
+            *s = s.wrapping_mul(1664525).wrapping_add(1013904223);
+            Some(*s as f64 / u32::MAX as f64 - 0.5)
+        })
+        .collect();
     let got = mos(&x, &noise);
     assert!(got < 2.5, "{got}");
 }

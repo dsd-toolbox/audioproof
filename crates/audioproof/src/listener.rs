@@ -32,7 +32,8 @@ pub fn compare(
     if r.data.iter().flatten().all(|&v| v == 0.0) {
         return Err(Error::Invalid("the original is silent".into()));
     }
-    let about = |t: &ArrayTrack| json!({"rate": t.rate, "channels": t.channels(), "seconds": seconds(t)});
+    let about =
+        |t: &ArrayTrack| json!({"rate": t.rate, "channels": t.channels(), "seconds": seconds(t)});
     let mut out = json!({"reference": about(&r), "changed": about(&c), "note": NOTE, "measured": measured(&r, &c)});
     if ctl.cancelled() {
         return Err(Error::Cancelled);
@@ -126,11 +127,22 @@ fn two_f(command: &str, r: &ArrayTrack, c: &ArrayTrack, ctl: &dyn Control) -> Re
     write_wav(&rp, &r.data, RATE, Subtype::Float32)?;
     write_wav(&cp, &c.data, RATE, Subtype::Float32)?;
     let mut words = split_command(command)?;
-    let options = [("--test-path", &cp), ("--ref-path", &rp), ("--output-path", &op)];
+    let options = [
+        ("--test-path", &cp),
+        ("--ref-path", &rp),
+        ("--output-path", &op),
+    ];
     for (name, path) in options {
         words.extend([name.to_string(), path.to_string_lossy().into_owned()]);
     }
-    run_words(&words, &mut work, ctl, Duration::from_millis(20), &mut |_| {}).map_err(|e| match e {
+    run_words(
+        &words,
+        &mut work,
+        ctl,
+        Duration::from_millis(20),
+        &mut |_| {},
+    )
+    .map_err(|e| match e {
         Error::Io(e) => Error::Invalid(format!("{} cannot be started: {e}", words[0])),
         e => e,
     })?;
@@ -149,7 +161,10 @@ pub fn table(v: &Value) -> String {
         None => format!("{name}{}\n", text(v)),
     };
     let f = |v: &Value, digits: usize| {
-        v.as_f64().map_or_else(|| v.as_str().unwrap_or("-").to_string(), |x| format!("{x:.digits$}"))
+        v.as_f64().map_or_else(
+            || v.as_str().unwrap_or("-").to_string(),
+            |x| format!("{x:.digits$}"),
+        )
     };
     let mut s = part("Measured:  ", &v["measured"], &|m| {
         format!(
@@ -163,7 +178,9 @@ pub fn table(v: &Value) -> String {
         format!("{} of {} (1 is bad)", f(&q["score"], 2), f(&q["best"], 2))
     });
     if v["two_f"].is_object() {
-        s += &part("2f model:  ", &v["two_f"], &|q| format!("{} of 100 (0 is bad)", f(&q["score"], 1)));
+        s += &part("2f model:  ", &v["two_f"], &|q| {
+            format!("{} of 100 (0 is bad)", f(&q["score"], 1))
+        });
     }
     s + v["note"].as_str().unwrap_or("")
 }
