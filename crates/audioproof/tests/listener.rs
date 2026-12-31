@@ -311,3 +311,103 @@ fn a_visqol_limit_decides_the_status() {
     assert_eq!((status, &r["pass"]), (1, &false.into()), "{text}");
     assert!(text.contains("FAIL"), "{text}");
 }
+
+#[test]
+fn a_rate_that_no_sound_has_is_refused() {
+    let f = Files::new();
+    let x = [vec![0.25; 4800]];
+    let good = f.wav("good.wav", &x, RATE);
+    for rate in [1u32, 7_999, 768_001, 100_000_007, u32::MAX] {
+        let mut bytes = std::fs::read(&good).unwrap();
+        assert_eq!(bytes[24..28], RATE.to_le_bytes());
+        bytes[24..28].copy_from_slice(&rate.to_le_bytes());
+        let bad = f.path("bad.wav");
+        std::fs::write(&bad, bytes).unwrap();
+        for (a, b) in [(&good, &bad), (&bad, &good)] {
+            let (status, text, _) = f.run(a, b, &[]);
+            assert_eq!(status, 2, "{text}");
+            let why = format!("bad.wav: the sample rate is {rate} Hz");
+            assert!(text.contains(&why), "{text}");
+        }
+    }
+}
+
+/// A stand-in for Seabass that gives 42.5 points and keeps the changed file it gets.
+#[cfg(unix)]
+fn keeping(keep: &Path) -> String {
+    format!(
+        r#"sh -c 'cp "$2" {} && echo "{{\"estimated_mean_mushra_score\": 42.5}}" > "$6"' x"#,
+        keep.display()
+    )
+}
+
+#[cfg(unix)]
+#[test]
+fn the_delay_is_measured_between_two_rates_as_well() {
+    let (f, x) = (Files::new(), music(RATE));
+    let a = f.wav("a.wav", &x, RATE);
+    let late = each(&music(44_100), |c| {
+        [&[0.0; 441][..], &c[..c.len() - 441]].concat()
+    });
+    let b = f.wav("b.wav", &late, 44_100);
+    let keep = f.path("kept.wav");
+    let (status, text, r) = f.run(&a, &b, &["--seabass", &keeping(&keep)]);
+    assert_eq!(status, 0, "{text}");
+    let delay = r["measured"]["delay_us"].as_f64().unwrap();
+    assert!((delay - 10_000.0).abs() < 5.0, "{r}");
+    assert_eq!(r["two_f"]["delay_removed"], true);
+    assert!(!text.contains("delay is not known"), "{text}");
+    let (got, _) = audioproof::pcm::PcmStream::open(&keep)
+        .unwrap()
+        .read_all()
+        .unwrap();
+    // the start of the original, but for the conversion and the noise, which is another one at each rate
+    let power = |v: &[f64]| v.iter().map(|d| d * d).sum::<f64>();
+    for (g, w) in got.iter().zip(&x) {
+        let w = &w[..RATE as usize];
+        let off: Vec<f64> = g.iter().zip(w).map(|(g, w)| g - w).collect();
+        assert!(
+            power(&off) < 0.01 * power(w),
+            "{} {}",
+            power(&off),
+            power(w)
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_2f_score_without_a_known_delay_says_so() {
+    use audioproof::listener::{rank, table, Limits};
+    let (f, x) = (Files::new(), music(RATE));
+    let a = f.wav("a.wav", &x, RATE);
+    let mut rng = Pcg64::seed(9);
+    let mut noise = || -> Vec<f64> {
+        (0..x[0].len())
+            .map(|_| 0.2 * (rng.random() - 0.5))
+            .collect()
+    };
+    let other: Vec<Vec<f64>> = vec![noise(), noise()];
+    let b = f.wav("b.wav", &other, RATE);
+    let stand_in = keeping(&f.path("kept.wav"));
+    let note = "the delay is not known and was not taken away";
+    let (status, text, r) = f.run(&a, &b, &["--seabass", &stand_in]);
+    assert_eq!(status, 0, "{text}");
+    assert_eq!(r["two_f"]["delay_removed"], false, "{r}");
+    assert!(r["measured"]["reason"].is_string(), "{r}");
+    assert!(
+        text.contains(&format!("42.5 of 100 (0 is bad); {note}")),
+        "{text}"
+    );
+    // in the table, only for the sound it is about
+    let score = |command: &str| {
+        let ctl = audioproof::control::NoControl;
+        rank(&a, &[&a, &b], Some(command), &Limits::default(), &ctl).unwrap()
+    };
+    let text = table(&score(&stand_in));
+    assert!(text.contains(&format!("b.wav: 2f model: {note}")), "{text}");
+    assert_eq!(text.matches(note).count(), 1, "{text}");
+    // the library can get a command without a word in it
+    let why = score(" ")["sounds"][0]["two_f"]["reason"].take();
+    assert_eq!(why, "the command for Seabass is empty");
+}

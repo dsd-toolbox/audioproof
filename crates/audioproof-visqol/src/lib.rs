@@ -494,6 +494,7 @@ fn best_patches(
     });
     // the best sum up to patch i when it lies at o, and where patch i - 1 lies then; o itself when patch i has no place
     let mut sums = vec![0.0; frames];
+    // kept for the places of each patch only, or the memory would grow with the square of the length
     let mut back: Vec<Vec<usize>> = Vec::with_capacity(used);
     for (i, alike) in alike.into_iter().enumerate() {
         let alike = alike.ok_or(Fault::Cancelled)?;
@@ -521,14 +522,19 @@ fn best_patches(
             }
         }
         sums = now;
-        back.push(from);
+        back.push(from[places(i)].to_vec());
     }
+    // a place that was not looked at leads to 0, as in the original
+    let before = |i: usize, at: usize| {
+        let kept = at.checked_sub(places(i).start);
+        kept.and_then(|k| back[i].get(k)).copied().unwrap_or(0)
+    };
     let mut at = places(used - 1)
         .reduce(|a, b| if sums[b] > sums[a] { b } else { a })
         .ok_or(Fault::NoMatch)?;
     let mut found = Vec::with_capacity(used);
     for i in (0..used).rev() {
-        let missing = i > 0 && back[i][at] == at;
+        let missing = i > 0 && before(i, at) == at;
         found.push(Found {
             start: starts[i],
             there: (!missing).then_some(at),
@@ -539,7 +545,7 @@ fn best_patches(
             },
         });
         if i > 0 {
-            at = back[i][at];
+            at = before(i, at);
             if at >= frames {
                 return Err(Fault::NoMatch);
             }

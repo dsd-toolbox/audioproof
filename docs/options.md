@@ -625,10 +625,11 @@ What a score can tell, and what it cannot:
 
 - **It is an estimate.** Before you use a limit in a test, let people listen to some of the same clips and see whether the scores order them as the listeners do. No limit is suggested here.
 - **Compare like with like.** Scores rank versions of the same passage. Those of two different passages are not comparable.
-- **Use passages of about ten seconds**, with little silence. ViSQOL needs one second at least.
+- **Use passages of about ten seconds**, with little silence. ViSQOL needs one second at least, and takes about 500 MB of memory for each minute of stereo sound.
 - **ViSQOL hears one channel**, the mean of all. Swapped channels, or damage in the difference between left and right, do not show. It takes level and delay away first.
-- **Another speed counts as damage.** Both models compare piece by piece with the original. ViSQOL gives no score when the speed is more than 2.5 % off, and up to 0.25 too little below that, which the report says. The 2f model gets no files whose lengths differ by more than 5 ms. For a song at another speed, make the original at that speed first by a way you trust, and compare with that.
-- **Other sample rates** are converted to 48 kHz, which both models need.
+- **Another speed counts as damage.** Both models compare piece by piece with the original. ViSQOL gives no score when the length and the places of the pieces show a speed more than 2.5 % off, and up to 0.25 too little below that, which the report says. The 2f model gets no files whose lengths differ by more than 5 ms. For a song at another speed, make the original at that speed first by a way you trust, and compare with that.
+- **The 2f model needs a known delay.** It looks for none itself, so the delay that was measured is taken away first. It cannot be measured in a clip under about 3 s or when the two sounds are too different. The report then says beside the score that the delay is not known and was not taken away, which can cost many points; in the JSON, `two_f.delay_removed` is `false`.
+- **Other sample rates** are converted to 48 kHz, which both models need. A file has to have a rate from 8000 to 768000 Hz; any other is refused with status 2. When the two files have different rates, null depth, level and delay are measured after the conversion, which itself limits the null depth.
 
 [Known answers](known-answers.md#how-a-sound-seems-to-a-listener) has the comparison with the scores that the authors publish.
 

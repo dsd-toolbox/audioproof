@@ -12,6 +12,7 @@ use crate::nulltest::{self, ArrayTrack};
 use crate::wav::{write_wav, Subtype};
 use dsd_signal::resample::{default_filter, resample_poly};
 use serde_json::{json, Value};
+use std::ops::RangeInclusive;
 use std::path::Path;
 use std::time::Duration;
 
@@ -19,6 +20,12 @@ use std::time::Duration;
 pub const NOTE: &str = "The scores were made for lossy codecs and separated voices: they do not replace a measurement and say nothing about a good converter.";
 /// The rate both models work at.
 const RATE: u32 = 48_000;
+/// The rates a file may have. The conversion to 48 kHz takes memory by the rate that the file states, so a damaged header could
+/// ask for hundreds of gigabytes.
+pub const RATES: RangeInclusive<u32> = 8_000..=768_000;
+/// Said beside a score of the 2f model for which no delay was measured.
+const UNKNOWN_DELAY: &str =
+    "the delay is not known and was not taken away, which can cost many points";
 /// The largest change of speed ViSQOL gives a score for. Measured on 31 December 2026 with five pieces of music that were
 /// stretched and not damaged: at 2 % the score is up to 0.24 too low, at 6 % up to 0.64, and when the pitch moves with the speed
 /// up to 1.2.
@@ -27,22 +34,26 @@ pub const MAX_SPEED_CHANGE: f64 = 0.025;
 /// delay of 5 ms cost an undamaged sound 30 to 47 of its 100 points.
 pub const MAX_LENGTH_DIFFERENCE: f64 = 0.005;
 
-/// Score `changed` against `reference` (WAV, AIFF or FLAC). `seabass` is the command of the 2f model; without it that score is
-/// left out. A score that cannot be given has a `reason` in its place.
+/// Score `changed` against `reference` (WAV, AIFF or FLAC, with a rate in [`RATES`]). `seabass` is the command of the 2f model;
+/// without it that score is left out. A score that cannot be given has a `reason` in its place.
 pub fn compare(
     reference: &Path,
     changed: &Path,
     seabass: Option<&str>,
     ctl: &dyn Control,
 ) -> Result<Value> {
-    let (r, c) = (track(reference, ctl)?, track(changed, ctl)?);
+    let (mut r, mut c) = (track(reference, ctl)?, track(changed, ctl)?);
     if r.data.iter().flatten().all(|&v| v == 0.0) {
         return Err(Error::Invalid("the original is silent".into()));
     }
     let about =
         |t: &ArrayTrack| json!({"rate": t.rate, "channels": t.channels(), "seconds": seconds(t)});
-    let mut out =
-        json!({"reference": about(&r), "changed": about(&c), "measured": measured(&r, &c)});
+    let mut out = json!({"reference": about(&r), "changed": about(&c)});
+    if r.rate != c.rate {
+        // the null test needs one rate
+        (r, c) = (at_rate(r), at_rate(c));
+    }
+    out["measured"] = measured(&r, &c);
     if ctl.cancelled() {
         return Err(Error::Cancelled);
     }
@@ -135,7 +146,7 @@ pub fn scored(v: &Value) -> bool {
 }
 
 fn track(path: &Path, ctl: &dyn Control) -> Result<ArrayTrack> {
-    let (data, rate) = load_with_rate(path, ctl)?;
+    let (data, rate) = load_with_rate(path, RATES, ctl)?;
     Ok(ArrayTrack { data, rate })
 }
 
@@ -242,11 +253,14 @@ fn two_f(
             .map(|i| x.get((i + late) as usize).copied().unwrap_or(0.0))
             .collect();
     }
+    let mut words = split_command(command)?;
+    if words.is_empty() {
+        return Err(Error::Invalid("the command for Seabass is empty".into()));
+    }
     let mut work = Work::new(None)?;
     let [rp, cp, op] = ["reference.wav", "changed.wav", "score.json"].map(|n| work.path(n));
     write_wav(&rp, &r.data, RATE, Subtype::Float32)?;
     write_wav(&cp, &c.data, RATE, Subtype::Float32)?;
-    let mut words = split_command(command)?;
     let options = [
         ("--test-path", &cp),
         ("--ref-path", &rp),
@@ -336,6 +350,9 @@ fn rows(all: &[Value]) -> String {
         if let Some(note) = slower_or_faster(v) {
             reasons += &format!("{file}: ViSQOL: {note}\n");
         }
+        if let Some(note) = unknown_delay(v) {
+            reasons += &format!("{file}: 2f model: {note}\n");
+        }
     }
     s + &reasons
 }
@@ -350,6 +367,11 @@ fn slower_or_faster(v: &Value) -> Option<String> {
             if speed > 1.0 { "faster" } else { "slower" }
         )
     })
+}
+
+/// What to know about a score of the 2f model, in words.
+fn unknown_delay(v: &Value) -> Option<&'static str> {
+    (v["two_f"]["delay_removed"] == false).then_some(UNKNOWN_DELAY)
 }
 
 fn in_words(v: &Value) -> String {
@@ -376,7 +398,8 @@ fn in_words(v: &Value) -> String {
     });
     if v["two_f"].is_object() {
         s += &part("2f model:  ", &v["two_f"], &|q| {
-            format!("{} of 100 (0 is bad)", f(&q["score"], 1))
+            let note = unknown_delay(v).map_or_else(String::new, |n| format!("; {n}"));
+            format!("{} of 100 (0 is bad){note}", f(&q["score"], 1))
         });
     }
     s
