@@ -95,6 +95,12 @@ impl Reader {
     }
 }
 
+/// All samples of a WAV, AIFF or FLAC file, one vector for each channel, and the rate.
+pub(crate) fn load_with_rate(path: &Path, ctl: &dyn Control) -> Result<(Vec<Vec<f64>>, u32)> {
+    let rate = Reader::open(path)?.rate();
+    Ok((load(path, ctl)?, rate))
+}
+
 fn load(path: &Path, ctl: &dyn Control) -> Result<Vec<Vec<f64>>> {
     let mut r = Reader::open(path)?;
     let mut out = vec![Vec::new(); r.channels()];

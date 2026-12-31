@@ -14,7 +14,7 @@ use audioproof::error::{Error, Result};
 use audioproof::modulator::{Modulator, DSD_BASE};
 use audioproof::wav::Subtype;
 use audioproof::{
-    compare_devices, fileanalysis, floors, gate, identical, matrix, measure, modcheck, nulltest,
+    compare_devices, fileanalysis, floors, gate, identical, listener, matrix, measure, modcheck, nulltest,
     pcm, pcm_stage, plots, repeat, resampler, stereo, stimuli, verify, verify_encoder,
 };
 use clap::{Arg, ArgAction, Command};
@@ -46,6 +46,7 @@ const TEXT_ARGS: &[&str] = &[
     "modulator",
     "sox",
     "ffmpeg",
+    "seabass",
 ];
 
 fn existing_path(s: &str) -> std::result::Result<String, String> {
@@ -369,6 +370,16 @@ fn cli_base() -> Command {
                 .arg(Arg::new("old").required(true))
                 .arg(Arg::new("new").required(true))
                 .arg(Arg::new("json").long("json").help("Write the rows as JSON to this file")),
+        )
+        .subcommand(
+            Command::new("listener")
+                .about("How good a changed sound seems to a listener who knows the original, beside what is measured")
+                .long_about(format!("Scores a changed file (WAV, AIFF, FLAC) against its original: ViSQOL in audio mode, if this program was built with it, and the 2f model for separated voices with --seabass.\n{}\nStatus 0: at least one score. 2: none.", listener::NOTE))
+                .arg(Arg::new("reference").required(true).value_parser(existing_path))
+                .arg(Arg::new("changed").required(true).value_parser(existing_path))
+                .arg(Arg::new("seabass").long("seabass").value_name("COMMAND").help("Command that starts Seabass, for the score of the 2f model"))
+                .arg(Arg::new("command-timeout").long("timeout").value_name("SECONDS").value_parser(clap::value_parser!(u64).range(1..)).help("Longest time Seabass may take [default: 3600]"))
+                .arg(Arg::new("json").long("json").value_name("FILE").help("Write the result to this file")),
         )
         .subcommand(
             Command::new("dr")
@@ -2011,6 +2022,23 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 std::fs::write(p, serde_json::to_string_pretty(&r).unwrap() + "\n")?;
             }
             Ok(ExitCode::from(!pass as u8))
+        }
+        Some(("listener", s)) => {
+            let path = |k: &str| Path::new(s.get_one::<String>(k).unwrap());
+            let seabass = s.get_one::<String>("seabass").map(String::as_str);
+            let r = match listener::compare(path("reference"), path("changed"), seabass, &NoControl) {
+                Ok(r) => r,
+                Err(e) => {
+                    eprintln!("error: nothing was scored: {e}");
+                    return Ok(ExitCode::from(2));
+                }
+            };
+            println!("{}", listener::table(&r));
+            if let Some(p) = s.get_one::<String>("json") {
+                std::fs::write(p, serde_json::to_string_pretty(&r).unwrap() + "\n")?;
+            }
+            let scored = ["visqol", "two_f"].iter().any(|k| r[k]["score"].is_number());
+            Ok(ExitCode::from(if scored { 0 } else { 2 }))
         }
         Some(("stimuli", s)) => cmd_stimuli(s),
         Some(("matrix", s)) => cmd_matrix(s),
