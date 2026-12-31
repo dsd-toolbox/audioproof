@@ -133,7 +133,7 @@ The `dr` command. The signals are those of [EBU Tech 3341](https://tech.ebu.ch/d
 
 ## Tools for AES17 measurements
 
-No figure uses these filters and signals yet ([AES17 and audioproof](aes17.md)). The tests are in [`aes17.rs`](../crates/audioproof/tests/aes17.rs).
+The filters and signals behind [THD+N, dynamic range and idle noise through filters](options.md#thdn-dynamic-range-and-idle-noise-through-filters). The tests are in [`aes17.rs`](../crates/audioproof/tests/aes17.rs).
 
 | Tool | Signal with a known answer | Allowed error |
 |---|---|---|
@@ -141,6 +141,19 @@ No figure uses these filters and signals yet ([AES17 and audioproof](aes17.md)).
 | Notch | sines at the tone, at the two frequencies 3 dB down, and far from it | tone 140 dB down or more; 0.01 dB |
 | CCIR-RMS weighting | sines at the 21 frequencies of the table in ITU-R BS.468-4 | the tolerance of that table, and 0.06 dB, as the table is rounded to 0.1 dB |
 | Dithered sine and silence | power, mean and largest sample of the triangular dither with rounding, a quarter of a squared step | 0.05 dB |
+
+### The figures made with them
+
+The tests are in [`filtered.rs`](../crates/audioproof/tests/filtered.rs). The converters are measured as `resampler` and `pcm-stage` do it. SoX and ffmpeg [read the same kind of files](tool-comparison.md).
+
+| Figure | Signal or converter with a known answer | Allowed error |
+|---|---|---|
+| THD+N of a record | a tone at 20, 997 and 5120 Hz with two harmonics and an offset, 44.1 to 384 kHz | 0.002 dB |
+| THD+N against level and frequency | y = x + 0.001 x² + 0.002 x³: a stage at 48 and 96 kHz that is 0.1 s late, and a rate converter from 44.1 to 96 kHz; 20 Hz to 5120 Hz, -40 to 0 dBFS | 0.01 dB |
+| Noise of a record | white noise, alone and beside a tone, 44.1 to 192 kHz | 0.06 dB; weighted 0.1 dB |
+| Dynamic range, idle noise | a stage that dithers to 16 bits | 0.06 dB; weighted 0.12 dB |
+| THD+N down to -60 dBFS | the same stage | 0.2 dB: only 0.5 s of noise is read |
+| Full scale that does not come through | a stage that clips at half of full scale | 0.02 dB |
 
 ## What the allowed error covers
 
