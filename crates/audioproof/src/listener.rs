@@ -8,16 +8,28 @@ use crate::control::Control;
 use crate::device::{run_words, split_command, Work};
 use crate::error::{Error, Result};
 use crate::identical::load_with_rate;
+use crate::memory::{peak_kib, Gate};
 use crate::nulltest::{self, ArrayTrack};
 use crate::wav::{write_wav, Subtype};
 use dsd_signal::resample::{default_filter, resample_poly};
 use serde_json::{json, Value};
 use std::ops::RangeInclusive;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// What the scores are not, in one sentence. Every report has it.
 pub const NOTE: &str = "The scores were made for lossy codecs and separated voices: they do not replace a measurement and say nothing about a good converter.";
+/// Said under every report in which a sound has no score of the 2f model.
+const NO_TWO_F: &str = "For a separated voice use the 2f model (--seabass): ViSQOL does not notice music that is left in, so it cannot be the only limit there.";
+/// What Seabass needs: bytes of one of its two files, and KiB. Measured on 31 December 2026 with 10, 30 and 60 s of stereo: 584, 661
+/// and 820 MB. Most of it is the compiler that it starts with.
+const SEABASS_NEEDS: &[(u64, u64)] = &[
+    (3_840_000, 600 << 10),
+    (11_520_000, 680 << 10),
+    (23_040_000, 840 << 10),
+];
 /// The rate both models work at.
 const RATE: u32 = 48_000;
 /// The rates a file may have. The conversion to 48 kHz takes memory by the rate that the file states, so a damaged header could
@@ -42,6 +54,23 @@ pub fn compare(
     seabass: Option<&str>,
     ctl: &dyn Control,
 ) -> Result<Value> {
+    score(reference, changed, seabass, &Mutex::new(()), None, ctl)
+}
+
+/// [`compare`], also beside others: they share `turn` and `memory`. What this program does itself is done for one sound at a time,
+/// because ViSQOL takes much memory and little time. Seabass runs beside that, as far as `memory` allows.
+fn score(
+    reference: &Path,
+    changed: &Path,
+    seabass: Option<&str>,
+    turn: &Mutex<()>,
+    memory: Option<&Arc<Gate>>,
+    ctl: &dyn Control,
+) -> Result<Value> {
+    let mine = turn.lock().unwrap();
+    if ctl.cancelled() {
+        return Err(Error::Cancelled);
+    }
     let (mut r, mut c) = (track(reference, ctl)?, track(changed, ctl)?);
     if r.data.iter().flatten().all(|&v| v == 0.0) {
         return Err(Error::Invalid("the original is silent".into()));
@@ -61,9 +90,77 @@ pub fn compare(
     let (r, c) = (at_rate(r), at_rate(c));
     out["visqol"] = or_reason(visqol(&r, &c, ctl))?;
     if let Some(command) = seabass {
-        out["two_f"] = or_reason(two_f(command, &r, c, delay_us, ctl))?;
+        let pair = Pair::write(&r, c, delay_us);
+        drop(r);
+        drop(mine);
+        out["two_f"] = or_reason(pair.and_then(|p| two_f(command, p, memory, ctl)))?;
     }
     Ok(out)
+}
+
+/// Hands on a cancel, and stops the other sounds when one has failed.
+struct Stop<'a> {
+    ctl: &'a dyn Control,
+    failed: AtomicBool,
+}
+
+impl Control for Stop<'_> {
+    fn cancelled(&self) -> bool {
+        self.failed.load(Ordering::Relaxed) || self.ctl.cancelled()
+    }
+}
+
+/// The result of [`compare`] for each of `changed`, in their order, with Seabass running for up to `jobs` of them at a time. The
+/// second value is how many ran at a time when the memory allowed fewer.
+fn score_all(
+    reference: &Path,
+    changed: &[&Path],
+    seabass: Option<&str>,
+    jobs: usize,
+    ctl: &dyn Control,
+) -> Result<(Vec<Value>, Option<usize>)> {
+    let gate = Arc::new(Gate::expecting(SEABASS_NEEDS));
+    let workers = gate.workers(jobs);
+    let memory = (workers > 1).then_some(&gate);
+    let (next, done, turn) = (AtomicUsize::new(0), AtomicUsize::new(0), Mutex::new(()));
+    let stop = Stop {
+        ctl,
+        failed: AtomicBool::new(false),
+    };
+    let results: Mutex<Vec<Option<Result<Value>>>> =
+        Mutex::new(changed.iter().map(|_| None).collect());
+    let work = || loop {
+        let i = next.fetch_add(1, Ordering::Relaxed);
+        let Some(path) = changed.get(i) else { break };
+        let r = score(reference, path, seabass, &turn, memory, &stop);
+        if r.is_err() {
+            stop.failed.store(true, Ordering::Relaxed);
+        }
+        results.lock().unwrap()[i] = Some(r);
+        let n = done.fetch_add(1, Ordering::Relaxed) + 1;
+        ctl.progress(n as f64 / changed.len() as f64, "scores");
+    };
+    ctl.progress(0.0, "scores");
+    std::thread::scope(|s| {
+        for _ in 1..workers {
+            s.spawn(work);
+        }
+        work();
+    });
+    let (mut all, mut cancelled) = (vec![], false);
+    for (path, r) in changed.iter().zip(results.into_inner().unwrap()) {
+        match r {
+            Some(Ok(v)) => all.push(v),
+            // stopped because another one failed, which is the one to name
+            Some(Err(Error::Cancelled)) | None => cancelled = true,
+            Some(Err(e)) => return Err(Error::Invalid(format!("{}: {e}", path.display()))),
+        }
+    }
+    if cancelled {
+        return Err(Error::Cancelled);
+    }
+    let fewer = (workers < jobs).then_some(workers);
+    Ok((all, gate.held_back(jobs).or(fewer)))
 }
 
 /// The least that a sound has to reach. `None`: not asked for.
@@ -80,12 +177,14 @@ pub const BEST_VISQOL: f64 = 4.73;
 
 /// [`compare`] for one or more changed sounds of the same original, the best first: by the 2f model when `seabass` is given, else by
 /// ViSQOL, and without that score at the end. With a limit each sound gets `exceeded`, the limits it missed in words, and `pass`,
-/// and so does the whole in `pass`. A score that is not there misses its limit.
+/// and so does the whole in `pass`. A score that is not there misses its limit. Seabass runs for up to `jobs` sounds at a time, or
+/// fewer when the memory does not allow it: `jobs` in the result then has both numbers. The scores do not depend on it.
 pub fn rank(
     reference: &Path,
     changed: &[&Path],
     seabass: Option<&str>,
     limits: &Limits,
+    jobs: usize,
     ctl: &dyn Control,
 ) -> Result<Value> {
     let asked = [
@@ -100,15 +199,12 @@ pub fn rank(
         }
     }
     let judged = asked.iter().any(|a| a.2.is_some());
-    let mut all = vec![];
-    for (i, path) in changed.iter().enumerate() {
-        ctl.progress(i as f64 / changed.len() as f64, "scores");
-        let name = path.to_string_lossy();
-        let mut one = compare(reference, path, seabass, ctl).map_err(|e| match e {
-            Error::Cancelled => e,
-            e => Error::Invalid(format!("{name}: {e}")),
-        })?;
-        one["file"] = json!(name);
+    // without Seabass there is nothing that runs beside another
+    let most = if seabass.is_some() { changed.len() } else { 1 };
+    let jobs = jobs.min(most).max(1);
+    let (mut all, at_once) = score_all(reference, changed, seabass, jobs, ctl)?;
+    for (one, path) in all.iter_mut().zip(changed) {
+        one["file"] = json!(path.to_string_lossy());
         if judged {
             let missed: Vec<String> = asked
                 .iter()
@@ -124,7 +220,6 @@ pub fn rank(
             one["pass"] = json!(missed.is_empty());
             one["exceeded"] = json!(missed);
         }
-        all.push(one);
     }
     let by = if seabass.is_some() { "two_f" } else { "visqol" };
     let score = |v: &Value| v[by]["score"].as_f64().unwrap_or(f64::NEG_INFINITY);
@@ -134,8 +229,10 @@ pub fn rank(
         out["limits"] = json!({"visqol": limits.visqol, "two_f": limits.two_f});
         out["pass"] = json!(all.iter().all(|v| v["pass"] == true));
     }
+    if let Some(n) = at_once {
+        out["jobs"] = json!({"asked": jobs, "at_once": n});
+    }
     out["sounds"] = json!(all);
-    ctl.progress(1.0, "scores");
     Ok(out)
 }
 
@@ -224,66 +321,87 @@ fn other_speed(found: Option<f64>, by_length: f64) -> bool {
     found.is_some_and(|s| (s - by_length).abs() < (s - 1.0).abs())
 }
 
-/// The 2f model compares frame by frame and looks for no delay, so the one that was measured is taken away first.
+/// The two files Seabass gets, in a folder of their own.
+struct Pair {
+    work: Work,
+    reference: PathBuf,
+    changed: PathBuf,
+    delay_removed: bool,
+}
+
+impl Pair {
+    /// The 2f model compares frame by frame and looks for no delay, so the one that was measured is taken away first.
+    fn write(r: &ArrayTrack, mut c: ArrayTrack, delay_us: Option<f64>) -> Result<Self> {
+        if r.channels() != c.channels() || r.channels() > 2 {
+            return Err(Error::Invalid(format!(
+                "the 2f model needs one or two channels, as many in both files; these have {} and {}",
+                r.channels(),
+                c.channels()
+            )));
+        }
+        let longer = seconds(&c) - seconds(r);
+        if longer.abs() > MAX_LENGTH_DIFFERENCE {
+            return Err(Error::Invalid(format!(
+                "the 2f model needs files of the same length and the same speed, and the changed one is {:.3} s {}",
+                longer.abs(),
+                if longer > 0.0 { "longer" } else { "shorter" }
+            )));
+        }
+        let late = (delay_us.unwrap_or(0.0) * 1e-6 * RATE as f64).round() as isize;
+        for x in &mut c.data {
+            *x = (0..r.length() as isize)
+                .map(|i| x.get((i + late) as usize).copied().unwrap_or(0.0))
+                .collect();
+        }
+        let mut work = Work::new(None)?;
+        let [reference, changed] = ["reference.wav", "changed.wav"].map(|n| work.path(n));
+        write_wav(&reference, &r.data, RATE, Subtype::Float32)?;
+        write_wav(&changed, &c.data, RATE, Subtype::Float32)?;
+        Ok(Pair {
+            work,
+            reference,
+            changed,
+            delay_removed: delay_us.is_some(),
+        })
+    }
+}
+
+/// The score of the 2f model. With `memory`, Seabass waits until there is room for it beside the others.
 fn two_f(
     command: &str,
-    r: &ArrayTrack,
-    mut c: ArrayTrack,
-    delay_us: Option<f64>,
+    mut pair: Pair,
+    memory: Option<&Arc<Gate>>,
     ctl: &dyn Control,
 ) -> Result<Value> {
-    if r.channels() != c.channels() || r.channels() > 2 {
-        return Err(Error::Invalid(format!(
-            "the 2f model needs one or two channels, as many in both files; these have {} and {}",
-            r.channels(),
-            c.channels()
-        )));
-    }
-    let longer = seconds(&c) - seconds(r);
-    if longer.abs() > MAX_LENGTH_DIFFERENCE {
-        return Err(Error::Invalid(format!(
-            "the 2f model needs files of the same length and the same speed, and the changed one is {:.3} s {}",
-            longer.abs(),
-            if longer > 0.0 { "longer" } else { "shorter" }
-        )));
-    }
-    let late = (delay_us.unwrap_or(0.0) * 1e-6 * RATE as f64).round() as isize;
-    for x in &mut c.data {
-        *x = (0..r.length() as isize)
-            .map(|i| x.get((i + late) as usize).copied().unwrap_or(0.0))
-            .collect();
-    }
     let mut words = split_command(command)?;
     if words.is_empty() {
         return Err(Error::Invalid("the command for Seabass is empty".into()));
     }
-    let mut work = Work::new(None)?;
-    let [rp, cp, op] = ["reference.wav", "changed.wav", "score.json"].map(|n| work.path(n));
-    write_wav(&rp, &r.data, RATE, Subtype::Float32)?;
-    write_wav(&cp, &c.data, RATE, Subtype::Float32)?;
+    let op = pair.work.path("score.json");
     let options = [
-        ("--test-path", &cp),
-        ("--ref-path", &rp),
+        ("--test-path", &pair.changed),
+        ("--ref-path", &pair.reference),
         ("--output-path", &op),
     ];
     for (name, path) in options {
         words.extend([name.to_string(), path.to_string_lossy().into_owned()]);
     }
-    run_words(
-        &words,
-        &mut work,
-        ctl,
-        Duration::from_millis(20),
-        &mut |_| {},
-    )
-    .map_err(|e| match e {
+    pair.work.memory = memory.cloned();
+    let place = pair.work.enter(&pair.reference, None, ctl)?;
+    let mut watch = |pid| {
+        if let Some(p) = &place {
+            p.saw(peak_kib(pid));
+        }
+    };
+    let poll = Duration::from_millis(20);
+    run_words(&words, &mut pair.work, ctl, poll, &mut watch).map_err(|e| match e {
         Error::Io(e) => Error::Invalid(format!("{} cannot be started: {e}", words[0])),
         e => e,
     })?;
     let said: Value = serde_json::from_slice(&std::fs::read(&op)?)
         .map_err(|e| Error::Format(format!("{}: {e}", words[0])))?;
     match said["estimated_mean_mushra_score"].as_f64() {
-        Some(s) => Ok(json!({"score": s, "best": 100.0, "delay_removed": delay_us.is_some()})),
+        Some(s) => Ok(json!({"score": s, "best": 100.0, "delay_removed": pair.delay_removed})),
         None => Err(Error::Format(format!("{} gave no score", words[0]))),
     }
 }
@@ -310,6 +428,10 @@ pub fn table(v: &Value) -> String {
                 why.as_str().unwrap_or("")
             );
         }
+    }
+    if sounds.iter().any(|v| !v["two_f"]["score"].is_number()) {
+        s += NO_TWO_F;
+        s += "\n";
     }
     s + v["note"].as_str().unwrap_or("")
 }

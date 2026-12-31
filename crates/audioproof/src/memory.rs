@@ -72,6 +72,13 @@ impl Gate {
         Self::with(available_kib)
     }
 
+    /// For a program whose need is known before it ran: pairs of load and peak (KiB).
+    pub(crate) fn expecting(needs: &[(u64, u64)]) -> Self {
+        let gate = Self::new();
+        gate.state.lock().unwrap().seen = needs.to_vec();
+        gate
+    }
+
     fn with(available: fn() -> Option<u64>) -> Self {
         Gate {
             available,
@@ -289,6 +296,10 @@ mod tests {
         s.seen.push((40, 110));
         assert_eq!(s.expected(30), 110);
         assert_eq!(s.expected(80), 220);
+        // a program whose need is known is held back from the start
+        let g = Gate::expecting(&[(10, 100), (40, 110)]);
+        let state = g.state.lock().unwrap();
+        assert_eq!((state.expected(5), state.expected(30)), (100, 110));
     }
 
     #[test]

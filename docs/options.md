@@ -178,7 +178,8 @@ See [the modulator check](#the-modulator-check).
 | `--seabass COMMAND` | the command that starts Seabass, for the score of the 2f model |
 | `--min-visqol SCORE` | status 1 when a file gets less from ViSQOL; at most 4.73 |
 | `--min-2f SCORE` | status 1 when a file gets less from the 2f model, 0 to 100; needs `--seabass` |
-| `--timeout SECONDS` | longest time Seabass may take (default 3600) |
+| `-j`, `--jobs N` | files Seabass scores at a time (default: one for each processor core, at most 4) |
+| `--timeout SECONDS` | longest time Seabass may take for one file (default 3600) |
 | `--json FILE` | write the result there |
 
 ### resampler
@@ -612,12 +613,16 @@ The scores were made for lossy codecs and separated voices: they do not replace 
 | ViSQOL 3.3.3, audio mode | 1 (bad) to 4.73, which a file gets against itself | music through lossy codecs | in the program when it is built with `--features visqol`; the release files are built without it |
 | 2f model | 0 (bad) to 100 | voices and instruments separated from a mix | the program [Seabass](https://github.com/kwatcharasupat/2f-model), which you install: `pip install seabass-2f "setuptools<81"` |
 
+**For a separated voice, use the 2f model.** ViSQOL does not notice music that is left in, so it must not be the only limit there. In six passages of 30 s with a known clean voice, ViSQOL gave the song itself, with nothing separated, 3.32 on average, and the voice that Spleeter took out of it 2.73. The 2f model gave 12.8 and 21.4, and put the song last in all six. A report without a 2f score says so.
+
 <!-- docs-run: skip="needs a Rust toolchain" -->
 ```sh
 cargo build --release --locked -p audioproof --features visqol
 ```
 
-The first file is the original, such as the clean voice before it was mixed. With one changed file the answer is in words. With more it is a table, the best first: sorted by the 2f model with `--seabass`, else by ViSQOL. Null depth, level and delay of the [null test](#the-null-test) stand beside the scores. A score that cannot be given has its reason instead. Seabass takes about a minute for each file, most of it to start.
+The first file is the original, such as the clean voice before it was mixed. With one changed file the answer is in words. With more it is a table, the best first: sorted by the 2f model with `--seabass`, else by ViSQOL. Null depth, level and delay of the [null test](#the-null-test) stand beside the scores. A score that cannot be given has its reason instead.
+
+Seabass takes about a minute for each file, however short it is, most of it to start. So several files are scored side by side, as many as `--jobs` says: on one computer, four passages of 30 s took 138 s together, and one alone 76 s. Each needs 0.6 to 0.8 GB of memory for up to a minute of stereo sound. On Linux, fewer run side by side when memory is short; the terminal then says how many, and `scores.json` has it under `jobs`. The scores do not depend on it.
 
 For a test, `--min-visqol` and `--min-2f` set limits. Status 0: at least one score, and no limit missed. 1: a file misses a limit, or has no score where a limit asks for one. 2: no file has a score, or a file cannot be read. In `scores.json`, `sounds` has the files in the order of the table, each with `visqol.score`, `two_f.score`, `measured` and, with a limit, `pass` and `exceeded`; `pass` at the top is for all.
 

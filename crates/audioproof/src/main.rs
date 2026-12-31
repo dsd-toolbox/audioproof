@@ -380,7 +380,8 @@ fn cli_base() -> Command {
                 .arg(Arg::new("min-visqol").long("min-visqol").value_name("SCORE").value_parser(clap::value_parser!(f64)).help("Status 1 when a file gets less from ViSQOL, at most 4.73"))
                 .arg(Arg::new("min-2f").long("min-2f").value_name("SCORE").requires("seabass").value_parser(clap::value_parser!(f64)).help("Status 1 when a file gets less from the 2f model, 0 to 100"))
                 .arg(Arg::new("seabass").long("seabass").value_name("COMMAND").help("Command that starts Seabass, for the score of the 2f model"))
-                .arg(Arg::new("command-timeout").long("timeout").value_name("SECONDS").value_parser(clap::value_parser!(u64).range(1..)).help("Longest time Seabass may take [default: 3600]"))
+                .arg(Arg::new("command-timeout").long("timeout").value_name("SECONDS").value_parser(clap::value_parser!(u64).range(1..)).help("Longest time Seabass may take for one file [default: 3600]"))
+                .arg(jobs_arg().help("Files Seabass scores at a time (default: one for each processor core, at most 4), or fewer when memory is short; the scores do not depend on it"))
                 .arg(Arg::new("json").long("json").value_name("FILE").help("Write the result to this file")),
         )
         .subcommand(
@@ -1181,7 +1182,7 @@ fn cmd_listener(s: &clap::ArgMatches) -> Result<ExitCode> {
     };
     let seabass = s.get_one::<String>("seabass").map(String::as_str);
     let original = Path::new(s.get_one::<String>("reference").unwrap());
-    let r = match listener::rank(original, &changed, seabass, &limits, &NoControl) {
+    let r = match listener::rank(original, &changed, seabass, &limits, jobs(s), &NoControl) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("error: nothing was scored: {e}");
@@ -1189,6 +1190,11 @@ fn cmd_listener(s: &clap::ArgMatches) -> Result<ExitCode> {
         }
     };
     println!("{}", listener::table(&r));
+    if let (Some(asked), Some(n)) = (r["jobs"]["asked"].as_u64(), r["jobs"]["at_once"].as_u64()) {
+        eprintln!(
+            "not enough memory to score {asked} files at a time, so at most {n} ran side by side"
+        );
+    }
     if let Some(p) = s.get_one::<String>("json") {
         std::fs::write(p, serde_json::to_string_pretty(&r).unwrap() + "\n")?;
     }
