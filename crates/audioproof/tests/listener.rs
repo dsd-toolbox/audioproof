@@ -253,7 +253,10 @@ fn several_sounds_are_ranked_and_held_against_limits() {
         .map(|s| s["two_f"]["score"].as_f64().unwrap())
         .collect();
     assert_eq!(scores, [90.0, 50.0, 10.0]);
-    assert!(r["sounds"][0]["file"].as_str().unwrap().ends_with("good.wav"));
+    assert!(r["sounds"][0]["file"]
+        .as_str()
+        .unwrap()
+        .ends_with("good.wav"));
     assert!(r["pass"].is_null() && r["sounds"][0]["pass"].is_null());
     assert!(text.contains("middle\\|2.wav |"), "{text}");
 
@@ -263,7 +266,10 @@ fn several_sounds_are_ranked_and_held_against_limits() {
     assert_eq!((status, &r["pass"]), (1, &false.into()), "{text}");
     let passed: Vec<_> = (0..3).map(|i| r["sounds"][i]["pass"] == true).collect();
     assert_eq!(passed, [true, false, false]);
-    assert!(text.contains("bad.wav: the 2f model gives 10.000, at least 50.5"), "{text}");
+    assert!(
+        text.contains("bad.wav: the 2f model gives 10.000, at least 50.5"),
+        "{text}"
+    );
     // a limit without a score is missed, never passed
     if !cfg!(feature = "visqol") {
         let (status, text, _) = run(&["--min-visqol", "1"]);

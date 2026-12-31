@@ -41,7 +41,8 @@ pub fn compare(
     }
     let about =
         |t: &ArrayTrack| json!({"rate": t.rate, "channels": t.channels(), "seconds": seconds(t)});
-    let mut out = json!({"reference": about(&r), "changed": about(&c), "measured": measured(&r, &c)});
+    let mut out =
+        json!({"reference": about(&r), "changed": about(&c), "measured": measured(&r, &c)});
     if ctl.cancelled() {
         return Err(Error::Cancelled);
     }
@@ -296,7 +297,7 @@ pub fn table(v: &Value) -> String {
             );
         }
     }
-    s
+    s + v["note"].as_str().unwrap_or("")
 }
 
 fn rows(all: &[Value]) -> String {

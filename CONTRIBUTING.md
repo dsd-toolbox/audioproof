@@ -39,12 +39,13 @@ Use the release build: the tests analyse minutes of DSD, and the memory tests me
 
 | Check | When | What it does |
 |---|---|---|
-| `rust-lint` | pull request, main | public-text audit (the published files also against the names only the public repository's list has), `cargo fmt`, `clippy` and `cargo doc` without warnings, `cargo deny` (licences, advisories, sources, duplicate versions) for the workspace and for `examples/flac-decoder` |
+| `rust-lint` | pull request, main | public-text audit (the published files also against the names only the public repository's list has), `cargo fmt`, `clippy` (also with the feature `visqol`) and `cargo doc` without warnings, `cargo deny` (licences, advisories, sources, duplicate versions) for the workspace and for `examples/flac-decoder` |
 | `rust-test` | pull request | the library without the command line, then every test in a release build except those of `rust-profile`: known answers, peak memory, program size and number of crates, hostile files, cancelling |
 | `rust-profile` | pull request | the two longest test files: whole measurements with converters of known faults, and the quick profile against the recorded reference results |
 | `rust-checked` | pull request, main | the tests of the library's rules and of the command line in a build with overflow checks; then the [audio-verify action](docs/audio-verify/README.md#as-a-github-action) on a Rust FLAC decoder, and on a command that has to fail |
 | `rust-fuzz` | pull request that changes a file reader; weekly | 60 seconds of fuzzing for each reader, and 10 minutes for each once a week. It does not block the merge; read a red run before merging |
 | `compare-tools` | pull request that changes the analysers or the comparison; weekly | [the same files read by audioproof, SoX and ffmpeg](docs/tool-comparison.md). It does not block the merge; read a red run before merging |
+| `listener-scores` | pull request that changes the scores of `listener`; weekly | [the scores that Google and AudioLabs publish](docs/known-answers.md#how-a-sound-seems-to-a-listener), against those of `listener`. It does not block the merge; read a red run before merging |
 | `workflows` | pull request, main | security audit of the GitHub workflows and check of the release page text |
 | `docs` | pull request | page layout, links, facts and marked command blocks |
 | `CI` on GitHub | after a merge, nightly | every test on Linux x86-64, Linux on ARM and Windows, and a build with Rust 1.85; on Linux x86-64 the library without the command line, the README quick start, licence texts, the bill of materials and the `audio-verify` action; nightly also the full profile of class A and B against the recorded results, on Linux x86-64 |

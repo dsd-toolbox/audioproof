@@ -617,7 +617,7 @@ The scores were made for lossy codecs and separated voices: they do not replace 
 cargo build --release --locked -p audioproof --features visqol
 ```
 
-The first file is the original, such as the clean voice before it was mixed. With one changed file the answer is in words. With more it is a table, the best first: sorted by the 2f model with `--seabass`, else by ViSQOL. Null depth, level and delay of the [null test](#the-null-test) stand beside the scores. A score that cannot be given has its reason instead.
+The first file is the original, such as the clean voice before it was mixed. With one changed file the answer is in words. With more it is a table, the best first: sorted by the 2f model with `--seabass`, else by ViSQOL. Null depth, level and delay of the [null test](#the-null-test) stand beside the scores. A score that cannot be given has its reason instead. Seabass takes about a minute for each file, most of it to start.
 
 For a test, `--min-visqol` and `--min-2f` set limits. Status 0: at least one score, and no limit missed. 1: a file misses a limit, or has no score where a limit asks for one. 2: no file has a score, or a file cannot be read. In `scores.json`, `sounds` has the files in the order of the table, each with `visqol.score`, `two_f.score`, `measured` and, with a limit, `pass` and `exceeded`; `pass` at the top is for all.
 
