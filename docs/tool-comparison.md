@@ -144,7 +144,7 @@ It downloads the source of both programs, checks the SHA-256, builds them, and p
 | loudness range | 0.1 LU |
 | true peak | 0.1 dB |
 
-It runs once a week, and with every change to the analysers ([continuous integration](ci.md)).
+It runs once a week, and with every change to the analysers ([continuous integration](../CONTRIBUTING.md#checks)).
 
 ## What it does not show
 
@@ -154,7 +154,7 @@ It runs once a week, and with every change to the analysers ([continuous integra
 ## See also
 
 - [Known answers](known-answers.md)
-- [Accuracy](accuracy.md): the older comparison, made with the Python version.
-- [Reference tools](reference-tools.md)
+- [Accuracy](accuracy.md): what the figures refer to, their floor, and their limits.
+- [Sources and credit](accuracy.md#sources-and-credit)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

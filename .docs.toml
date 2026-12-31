@@ -9,7 +9,7 @@ default_branch = "main"
 allow_extra = ["How it works", "How to cite"]
 
 [lint]
-release_files = ["docs/release.md"]
+release_files = ["CONTRIBUTING.md"]
 # "Multitone Analyzer" and "RightMark Audio Analyzer" are product names.
 allow_words = ["analyzer"]
 

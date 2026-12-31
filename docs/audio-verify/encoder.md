@@ -43,7 +43,7 @@ A Rust program that panics ends with status 101, which counts as refusing. Let i
 - **Streamable subset:** how many files keep it (RFC 9639, section 7), and which rule the others do not keep. Some of the rates cannot be stated in a frame, so no encoder keeps it for every file.
 - **Size and time**, beside the official program, on the files of `--corpus`. The time is the shortest of three runs for each file and contains the start of the program. `--level 8` compares with `flac -8`; choose the one that fits the setting in your command. The default is 5.
 
-Use music that others can get too, so that the figures can be repeated. The [reference image](../reference-tools.md#the-flac-reference-image) has 64 common FLAC files under CC0; `flac -d` turns them into WAV files.
+Use music that others can get too, so that the figures can be repeated. The [reference image](README.md#how-the-check-was-checked) has 64 common FLAC files under CC0; `flac -d` turns them into WAV files.
 
 ## How the check was checked
 

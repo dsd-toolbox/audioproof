@@ -118,6 +118,6 @@ Multitone as a result (the standard describes it for production tests, in an ann
 ## See also
 
 - [Known answers](known-answers.md): the signal behind each figure.
-- [Methodology limits](methodology-limits.md)
+- [Accuracy](accuracy.md#what-is-not-claimed)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

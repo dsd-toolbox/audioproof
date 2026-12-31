@@ -159,9 +159,9 @@ The tests are in [`filtered.rs`](../crates/audioproof/tests/filtered.rs). The co
 
 It is the error of the calculation from samples to figure, for these signals. It is not the uncertainty of a measured converter. That has more parts:
 
-- **Chance.** Noise and the modulator differ from run to run. [`--repeat 8`](options.md#repeatability-intervals) measures this for your converter; the [table of the built-in chain](accuracy.md#repeatability) shows the size, for example 0.14 dB standard deviation for SINAD.
-- **The floor of the chain.** Near the [reference floor](accuracy.md#the-last-bits-of-the-design) a figure describes audioproof and not the converter.
-- **Tones off the grid.** The signals above have a whole number of periods in the record. At output rates of the 48 kHz family the tones do not, and the window then leaves a floor of about [-160 dB](accuracy.md#known-limits).
+- **Chance.** Noise and the modulator differ from run to run. [`--repeat 8`](options.md#repeatability-intervals) measures this for your converter; the [floor table](accuracy.md#the-floor-of-the-measurement) shows the range of the built-in chain.
+- **The floor of the chain.** Near the [reference floor](accuracy.md#the-floor-of-the-measurement) a figure describes audioproof and not the converter.
+- **Tones off the grid.** The signals above have a whole number of periods in the record. At output rates of the 48 kHz family the tones do not, and the window then leaves a floor of about [-160 dB](accuracy.md#what-is-not-claimed).
 - **The definition.** Another analyser may count other things: see [AES17 and audioproof](aes17.md).
 
 ## Without a test of this kind
@@ -174,7 +174,7 @@ It is the error of the calculation from samples to figure, for these signals. It
 ## See also
 
 - [Comparison with SoX and ffmpeg](tool-comparison.md): the same files read by all three.
-- [Accuracy](accuracy.md): the validation of the Python version.
-- [Methodology limits](methodology-limits.md): what the figures cannot show.
+- [Accuracy](accuracy.md): what the figures refer to, their floor, and their limits.
+- [AES17 and audioproof](aes17.md): what matches AES17-2020 and what differs.
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

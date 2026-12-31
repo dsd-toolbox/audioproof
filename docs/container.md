@@ -34,6 +34,6 @@ For another version, the job summary of its release run shows the digest, and `p
 ## See also
 
 - [Command line options](options.md): every command.
-- [Release](release.md): how the image is made and tagged.
+- [Release](../CONTRIBUTING.md#releases): how the image is made and tagged.
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).

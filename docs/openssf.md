@@ -36,7 +36,7 @@ Read on 2026-12-26, with the public settings of that day; level 2 of the Baselin
 | `floss_license_osi` | Met | The OSI has approved both |
 | `license_location` | Met | [LICENSE-MIT](../LICENSE-MIT) and [LICENSE-APACHE](../LICENSE-APACHE) |
 | `documentation_basics` | Met | The [README](../README.md) and the [documentation index](README.md) |
-| `documentation_interface` | Met | [Command line options](options.md) and the [library API](../crates/audioproof/API.md) |
+| `documentation_interface` | Met | [Command line options](options.md) and the [library API](library.md) |
 | `sites_https` | Met | Repository, releases and container image are on GitHub, with HTTPS |
 | `discussion` | Met | [Issues](https://github.com/dsd-toolbox/audioproof/issues) |
 | `english` | Met | All pages are in English; [CONTRIBUTING](../CONTRIBUTING.md) takes reports in English |
@@ -50,7 +50,7 @@ Read on 2026-12-26, with the public settings of that day; level 2 of the Baselin
 | `repo_track` | Met | The git history |
 | `repo_interim` | Met | `main` gets every merge, not only releases |
 | `repo_distributed` | Met | git |
-| `version_unique` | Met | One version for each release; the [release gate](release.md#before-the-tag) compares it in four places |
+| `version_unique` | Met | One version for each release; the [release gate](../CONTRIBUTING.md#before-the-tag) compares it in four places |
 | `version_semver` | Met | Versions have the form X.Y.Z |
 | `version_tags` | Met | [Tags](https://github.com/dsd-toolbox/audioproof/tags) `vX.Y.Z` |
 | `release_notes` | Met | [Changelog](../CHANGELOG.md); its section is on the release page |
@@ -79,11 +79,11 @@ Read on 2026-12-26, with the public settings of that day; level 2 of the Baselin
 | `test` | Met | [CONTRIBUTING](../CONTRIBUTING.md), "Set up"; the tests are in the repository |
 | `test_invocation` | Met | `cargo test` |
 | `test_most` | Not met | Suggested only. The share of the code that the tests reach is not measured |
-| `test_continuous_integration` | Met | [Continuous integration](ci.md) |
+| `test_continuous_integration` | Met | [Continuous integration](../CONTRIBUTING.md#checks) |
 | `test_policy` | Met | [CONTRIBUTING](../CONTRIBUTING.md), "Rules" |
 | `tests_are_added` | Met | The newest functions have their own test files: [compare_devices.rs](../crates/audioproof/tests/compare_devices.rs), [stress.rs](../crates/audioproof/tests/stress.rs), [stereo.rs](../crates/audioproof/tests/stereo.rs), [audio_verify_encoder.rs](../crates/audioproof/tests/audio_verify_encoder.rs) |
 | `tests_documented_added` | Met | [CONTRIBUTING](../CONTRIBUTING.md), "Rules" |
-| `warnings` | Met | `clippy`, `cargo doc` and `cargo fmt` in `rust-lint`: [Continuous integration](ci.md) |
+| `warnings` | Met | `clippy`, `cargo doc` and `cargo fmt` in `rust-lint`: [Continuous integration](../CONTRIBUTING.md#checks) |
 | `warnings_fixed` | Met | A warning fails `rust-lint` |
 | `warnings_strict` | Met | Every warning of the default `clippy` groups is an error, and both crates forbid `unsafe` code. The `pedantic` group is not used |
 
@@ -102,7 +102,7 @@ Read on 2026-12-26, with the public settings of that day; level 2 of the Baselin
 | `crypto_pfs` | Does not apply | No security function uses cryptography |
 | `crypto_password_storage` | Does not apply | No security function uses cryptography |
 | `crypto_random` | Does not apply | No security function uses cryptography |
-| `delivery_mitm` | Met | HTTPS, and build provenance for each file: [The files](release.md#the-files) |
+| `delivery_mitm` | Met | HTTPS, and build provenance for each file: [The files](../CONTRIBUTING.md#the-files) |
 | `delivery_unsigned` | Met | `SHA256SUMS` comes over HTTPS and has build provenance too |
 | `vulnerabilities_fixed_60_days` | Met | No [advisory](https://github.com/dsd-toolbox/audioproof/security/advisories) is published. `cargo deny` compares the crates with the list of known vulnerabilities |
 | `vulnerabilities_critical_fixed` | Met | No case yet |
@@ -116,9 +116,9 @@ Read on 2026-12-26, with the public settings of that day; level 2 of the Baselin
 | `static_analysis_common_vulnerabilities` | Met | CodeQL uses its security queries |
 | `static_analysis_fixed` | Met | A finding fails the CodeQL run; the runs up to 2026-12-26 are green |
 | `static_analysis_often` | Met | CodeQL each night, `clippy` for each change |
-| `dynamic_analysis` | Met | Fuzzing of each file reader before a release: [release gate](release.md#before-the-tag), [targets](../fuzz/Cargo.toml) |
+| `dynamic_analysis` | Met | Fuzzing of each file reader before a release: [release gate](../CONTRIBUTING.md#before-the-tag), [targets](../fuzz/Cargo.toml) |
 | `dynamic_analysis_unsafe` | Does not apply | The project's own code is Rust without `unsafe` |
-| `dynamic_analysis_enable_assertions` | Met | `rust-checked` tests with overflow checks and assertions: [Continuous integration](ci.md) |
+| `dynamic_analysis_enable_assertions` | Met | `rust-checked` tests with overflow checks and assertions: [Continuous integration](../CONTRIBUTING.md#checks) |
 | `dynamic_analysis_fixed` | Met | No finding is open. An earlier one, in the AIFF reader, is [fixed](https://github.com/dsd-toolbox/audioproof/issues/17) |
 
 ## Baseline, level 1
@@ -132,7 +132,7 @@ Read on 2026-12-26, with the public settings of that day; level 2 of the Baselin
 | `OSPS-BR-01.01` | Met | The workflows pass names of tags and branches as quoted variables; [zizmor](../.github/workflows/zizmor.yml) looks for the unsafe form |
 | `OSPS-BR-01.03` | Met | Workflows for pull requests use no secret, and none uses `pull_request_target` |
 | `OSPS-BR-03.01` | Met | HTTPS only |
-| `OSPS-BR-03.02` | Met | HTTPS, and [build provenance](release.md#the-files) |
+| `OSPS-BR-03.02` | Met | HTTPS, and [build provenance](../CONTRIBUTING.md#the-files) |
 | `OSPS-BR-07.01` | Open | [.gitignore](../.gitignore) leaves out key files. Whether GitHub refuses a push with a secret is a setting that cannot be read from outside |
 | `OSPS-DO-01.01` | Met | [README](../README.md) and [command line options](options.md) |
 | `OSPS-DO-02.01` | Met | [CONTRIBUTING](../CONTRIBUTING.md), "Report a fault" |
@@ -155,10 +155,10 @@ Read on 2026-12-26, with the public settings of that day; level 2 of the Baselin
 | Criterion | State | Evidence |
 |---|---|---|
 | `OSPS-AC-04.01` | Met | Every [workflow](../.github/workflows) starts with the right to read only; a job that needs more names it |
-| `OSPS-BR-02.01` | Met | One version for each release: [release gate](release.md#before-the-tag) |
+| `OSPS-BR-02.01` | Met | One version for each release: [release gate](../CONTRIBUTING.md#before-the-tag) |
 | `OSPS-BR-04.01` | Met | [Changelog](../CHANGELOG.md); its section is on the release page |
 | `OSPS-BR-05.01` | Met | Cargo with `--locked` |
-| `OSPS-BR-06.01` | Met | `SHA256SUMS` has the hash of each file, and build provenance: [The files](release.md#the-files) |
+| `OSPS-BR-06.01` | Met | `SHA256SUMS` has the hash of each file, and build provenance: [The files](../CONTRIBUTING.md#the-files) |
 | `OSPS-DO-06.01` | Met | [CONTRIBUTING](../CONTRIBUTING.md#dependencies), "Dependencies" |
 | `OSPS-DO-07.01` | Met | [README](../README.md), "Quick start": the Rust toolchain and its lowest version |
 | `OSPS-GV-01.01` | Not met | No page names the people with access to settings and releases |
@@ -166,9 +166,9 @@ Read on 2026-12-26, with the public settings of that day; level 2 of the Baselin
 | `OSPS-GV-03.02` | Met | [CONTRIBUTING](../CONTRIBUTING.md), "Rules" |
 | `OSPS-LE-01.01` | Not met | Contributors do not state for each commit that they may give it |
 | `OSPS-QA-03.01` | Open | The rule for `main` waits for checks that no longer exist, and changes reach `main` past it: "What is open" |
-| `OSPS-QA-06.01` | Met | `rust-test` before each merge: [Continuous integration](ci.md) |
-| `OSPS-SA-01.01` | Not met | The [library API](../crates/audioproof/API.md) describes the modules, and no page the actors and what they do |
-| `OSPS-SA-02.01` | Met | [Command line options](options.md) and the [library API](../crates/audioproof/API.md) |
+| `OSPS-QA-06.01` | Met | `rust-test` before each merge: [Continuous integration](../CONTRIBUTING.md#checks) |
+| `OSPS-SA-01.01` | Not met | The [library API](library.md) describes the modules, and no page the actors and what they do |
+| `OSPS-SA-02.01` | Met | [Command line options](options.md) and the [library API](library.md) |
 | `OSPS-SA-03.01` | Not met | [SECURITY](../SECURITY.md) names what can be attacked; no assessment is written down |
 | `OSPS-VM-01.01` | Not met | [SECURITY](../SECURITY.md) says how to report, and names no time for the answer |
 | `OSPS-VM-03.01` | Met | [SECURITY](../SECURITY.md): the private form |
@@ -176,8 +176,8 @@ Read on 2026-12-26, with the public settings of that day; level 2 of the Baselin
 
 ## See also
 
-- [Continuous integration](ci.md)
-- [Release](release.md)
+- [Continuous integration](../CONTRIBUTING.md#checks)
+- [Release](../CONTRIBUTING.md#releases)
 - [Security policy](../SECURITY.md)
 
 Part of the [DSD Toolbox](https://github.com/dsd-toolbox/dsd-toolbox).
