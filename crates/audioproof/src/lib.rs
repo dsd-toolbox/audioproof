@@ -19,6 +19,7 @@ pub mod dsd;
 pub mod encodefile;
 pub mod error;
 pub mod fileanalysis;
+pub mod filtered;
 pub mod flac;
 pub mod floor;
 pub mod floors;
