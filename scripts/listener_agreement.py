@@ -68,13 +68,17 @@ def main() -> None:
         with ThreadPoolExecutor(AT_ONCE) as e:
             scores = list(e.map(lambda j: own_scores(program, keep, work, *j), jobs))
         with ProcessPoolExecutor(AT_ONCE) as e:
-            for s, x in zip(scores, e.map(two_f, [str(work / str(i)) for i in range(len(rows))], chunksize=5), strict=True):
+            for s, x in zip(
+                scores, e.map(two_f, [str(work / str(i)) for i in range(len(rows))], chunksize=5), strict=True
+            ):
                 s["two_f"] = x
     people = np.array([float(r["DMOS"]) for r in rows])
     song = np.array([r["file_id"] for r in rows])
     kind = np.array([r["model_type"] for r in rows])
     groups = {"All": kind != "", "Discriminative": kind == "discriminative", "Generative": kind == "generative"}
-    print(f"Spearman's rank correlation with the mean rating of {len(rows)} passages from {len(set(song))} songs, and its 95 % interval")
+    print(
+        f"Spearman's rank correlation with the mean rating of {len(rows)} passages from {len(set(song))} songs, and its 95 % interval"
+    )
     print("| Score | " + " | ".join(f"{g} ({int(q.sum())})" for g, q in groups.items()) + " |")
     print("|---" * (len(groups) + 1) + "|")
     for key, name in NAMES.items():

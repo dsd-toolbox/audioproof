@@ -257,9 +257,14 @@ mod tests {
             "{:?}",
             s.added_at
         );
+        // over 0.3 s: a hard step is a click, and a click was added
+        let fade = |i: usize| {
+            let t = (i as f64 / f64::from(RATE) - 1.5) / 0.3;
+            0.5 - 0.5 * (TAU / 2.0 * t.min(1.0)).cos()
+        };
         let quieter = r
             .iter()
-            .map(|c| part(c, &|_, v| v * 0.1))
+            .map(|c| part(c, &|i, v| v * 10f64.powf(-fade(i))))
             .collect::<Vec<_>>();
         let s = of(&r, &quieter);
         assert!(s.fullness < 10.0 && s.bleedless > 50.0, "{}", s.bleedless);
