@@ -39,7 +39,7 @@ if [ ! -x "$sox" ]; then
         quietly make -s -j"$jobs" && quietly make -s install)
 fi
 # a program from an earlier run may lack a filter that was added to the list below
-if ! { [ -x "$ffmpeg" ] && "$ffmpeg" -hide_banner -filters | grep -q ebur128; }; then
+if ! { [ -x "$ffmpeg" ] && "$ffmpeg" -hide_banner -filters | grep -q " pan "; }; then
     fetch "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_SHA256" "$work/ffmpeg.tar.xz"
     tar xJf "$work/ffmpeg.tar.xz" -C "$work"
     # only the parts the comparison uses
@@ -47,7 +47,7 @@ if ! { [ -x "$ffmpeg" ] && "$ffmpeg" -hide_banner -filters | grep -q ebur128; };
         quietly ./configure --prefix="$tools/ffmpeg-$FFMPEG_VERSION" --disable-everything --disable-autodetect --disable-doc \
             --disable-network --disable-x86asm --disable-ffprobe --enable-protocol=file --enable-demuxer=wav \
             --enable-decoder=pcm_f64le --enable-encoder=pcm_f64le --enable-muxer=null \
-            --enable-filter=aformat,ametadata,anull,aresample,astats,asubcut,atrim,bandreject,ebur128,firequalizer &&
+            --enable-filter=aformat,ametadata,anull,aresample,astats,asubcut,atrim,bandreject,ebur128,firequalizer,pan &&
         quietly make -s -j"$jobs" && quietly make -s install)
 fi
 
