@@ -19,13 +19,14 @@ strip = "symbols"
 codegen-units = 1
 # no fused multiply-add: Rust never contracts a*b+c on its own, keep it that way.
 
-# The numerical routines and every dependency are built for speed, except the ones named here, which read options and suite files and write plots.
+# The numerical routines and every dependency are built for speed, except the ones named here, which read options, suite files and results and write plots.
 [profile.release.package]
 dsd-signal = { opt-level = 3 }
 audioproof-visqol = { opt-level = 3 }
 "*" = { opt-level = 3 }
 clap_builder = { opt-level = "s" }
 clap_lex = { opt-level = "s" }
+serde_json = { opt-level = "s" }
 toml = { opt-level = "s" }
 toml_parser = { opt-level = "s" }
 winnow = { opt-level = "s" }
