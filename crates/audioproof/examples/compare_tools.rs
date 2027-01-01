@@ -17,6 +17,7 @@ use audioproof::control::NoControl;
 use audioproof::device::{Device, ReferenceDevice, Work};
 use audioproof::filtered;
 use audioproof::pcm::PcmStream;
+use audioproof::resampler::crosstalk_db;
 use audioproof::wav::{write_wav, Subtype};
 use std::error::Error;
 use std::f64::consts::PI;
@@ -104,6 +105,12 @@ enum Reading {
     Ccir,
     /// The same beside the tone, which the notch takes out.
     CcirBesideTone,
+    /// 2 and 16 kHz together against 18 kHz, dB.
+    Difference,
+    /// 7952 and 8034 Hz together against 7993 Hz, dB.
+    Modulation,
+    /// 997 Hz in the second channel against the first one, dB.
+    Crosstalk,
     /// The constant offset against full scale, dB.
     Offset,
 }
@@ -119,7 +126,18 @@ impl Reading {
             Self::NotchThdn => "THD+N, notch",
             Self::Ccir => "noise, CCIR-RMS",
             Self::CcirBesideTone => "noise beside the tone, CCIR-RMS",
+            Self::Difference => "difference-frequency distortion",
+            Self::Modulation => "modulation distortion",
+            Self::Crosstalk => "crosstalk",
             Self::Offset => "offset",
+        }
+    }
+
+    /// How many samples are read. The two sidebands beat 82 times a second, and only whole beats have their mean power: 5 s.
+    fn len(self) -> usize {
+        match self {
+            Self::Modulation => 5 * FS as usize,
+            _ => LEN,
         }
     }
 
@@ -153,6 +171,19 @@ fn sine(amp: f64, order: usize, phase: f64, period: usize, len: usize) -> Vec<f6
     let at = |k: usize| ((LINE * order * k) % period) as f64 / period as f64;
     (0..len)
         .map(|k| amp * (2.0 * PI * at(k) + phase).sin())
+        .collect()
+}
+
+/// A sum of sines at whole numbers of Hz, each with its amplitude.
+fn tones(all: &[(usize, f64)]) -> Vec<f64> {
+    let fs = FS as usize;
+    (0..TOTAL)
+        .map(|k| {
+            let one = |&(hz, a): &(usize, f64)| {
+                a * (2.0 * PI * ((hz * k) % fs) as f64 / fs as f64 + 0.3).sin()
+            };
+            all.iter().map(one).sum()
+        })
         .collect()
 }
 
@@ -311,6 +342,48 @@ fn known_files(folder: &Path) -> Res<Vec<Case>> {
             ],
         )?;
     }
+    for (name, file, below) in [
+        (
+            "18 and 20 kHz, products -80 and -86 dB",
+            "difference-80.wav",
+            -80.0,
+        ),
+        (
+            "18 and 20 kHz, products -110 and -116 dB",
+            "difference-110.wav",
+            -110.0,
+        ),
+    ] {
+        let (a, p, q) = (0.25, amp(below), amp(below - 6.0));
+        case(
+            name,
+            file,
+            LIMIT_SINES,
+            tones(&[(18_000, a), (20_000, a), (2000, a * p), (16_000, a * q)]),
+            vec![(Reading::Difference, Some(db(p.hypot(q))))],
+        )?;
+    }
+    for (name, file, below) in [
+        (
+            "41 and 7993 Hz, sidebands -80 and -86 dB",
+            "modulation-80.wav",
+            -80.0,
+        ),
+        (
+            "41 and 7993 Hz, sidebands -110 and -116 dB",
+            "modulation-110.wav",
+            -110.0,
+        ),
+    ] {
+        let (a, p, q) = (0.1, amp(below), amp(below - 6.0));
+        case(
+            name,
+            file,
+            LIMIT_SINES,
+            tones(&[(41, 4.0 * a), (7993, a), (7952, a * p), (8034, a * q)]),
+            vec![(Reading::Modulation, Some(db(p.hypot(q))))],
+        )?;
+    }
     let mut x = sine(0.3, 1, 0.0, REPORT, TOTAL);
     add(&mut x, &vec![1e-3; TOTAL]);
     case(
@@ -320,6 +393,15 @@ fn known_files(folder: &Path) -> Res<Vec<Case>> {
         x,
         vec![(Reading::Offset, Some(db(1e-3)))],
     )?;
+    let path = folder.join("crosstalk.wav");
+    let channels = [tones(&[(997, 0.1)]), tones(&[(997, 1e-6)])];
+    write_wav(&path, &channels, FS, Subtype::Float64)?;
+    cases.push(Case {
+        name: "997 Hz, -100 dB of it in the other channel",
+        path,
+        limit: LIMIT_SINES,
+        readings: vec![(Reading::Crosstalk, Some(-100.0))],
+    });
     Ok(cases)
 }
 
@@ -361,7 +443,11 @@ fn number(v: &serde_json::Value) -> Res<f64> {
 /// audioproof's reading, by the functions a report uses.
 fn audioproof(path: &Path, what: Reading) -> Res<f64> {
     let (x, fs) = PcmStream::open(path)?.read_all()?;
-    let (x, fs) = (&x[0][START..START + LEN], fs as f64);
+    if matches!(what, Reading::Crosstalk) {
+        let [driven, other] = [0, 1].map(|c| &x[c][START..START + LEN]);
+        return crosstalk_db(driven, other, 997.0, fs).ok_or_else(|| "a silent channel".into());
+    }
+    let (x, fs) = (&x[0][START..START + what.len()], fs as f64);
     let tone = || an::tone_metrics(x, fs, TONE_HZ, LEN, (20.0, 20_000.0), 9, None);
     // up to eight spectra, averaged, as in a report
     let noise = |lo, hi| an::noise_floor(x, fs, 2 * REPORT, 8, &[(lo, hi)]).0;
@@ -374,6 +460,9 @@ fn audioproof(path: &Path, what: Reading) -> Res<f64> {
         Reading::NotchThdn => Ok(filtered::thdn(x, fs, TONE_HZ)?.ratio_db()),
         Reading::Ccir => Ok(filtered::noise(x, fs, None)?.ccir_rms_dbfs),
         Reading::CcirBesideTone => Ok(filtered::noise(x, fs, Some(TONE_HZ))?.ccir_rms_dbfs),
+        Reading::Difference => Ok(filtered::difference_frequency(x, fs)?.sum_db()),
+        Reading::Modulation => Ok(filtered::modulation(x, fs)?.sum_db()),
+        Reading::Crosstalk => Err("crosstalk needs two channels".into()),
         Reading::Offset => number(&an::dc_offset(x)["dc_dbfs"]),
     }
 }
@@ -415,7 +504,8 @@ fn after(text: &str, label: &str) -> Res<f64> {
 /// weighting.
 fn sox(program: &str, path: &Path, what: Reading) -> Res<Option<f64>> {
     let meter = |label: &str, filters: &str| -> Res<f64> {
-        let effects = format!("{filters} trim {START}s {LEN}s stat -s 2.147483648");
+        let len = what.len();
+        let effects = format!("{filters} trim {START}s {len}s stat -s 2.147483648");
         let mut args = vec!["-D", path.to_str().ok_or("a path that is not UTF-8")?, "-n"];
         args.extend(effects.split_whitespace());
         let text = run(program, &args)?;
@@ -439,6 +529,18 @@ fn sox(program: &str, path: &Path, what: Reading) -> Res<Option<f64>> {
         Reading::Ultrasonic => rms("sinc -a 160 -t 150 20000-40000")?,
         Reading::Whole => rms("")?,
         Reading::Offset => db(meter("Mean    amplitude:", "")?),
+        // nothing but the two products lies below 17 kHz
+        Reading::Difference => {
+            rms("sinc -a 160 -t 150 1000-17000")? - rms("sinc -a 160 -t 150 17000-19000")?
+        }
+        Reading::Modulation => {
+            let band = "sinc -a 140 -t 40 7900-8086";
+            rms(&format!("{band} bandreject 7993 1h"))? - rms(band)?
+        }
+        Reading::Crosstalk => {
+            let band = "sinc -a 160 -t 150 800-1200";
+            rms(&format!("remix 2 {band}"))? - rms(&format!("remix 1 {band}"))?
+        }
         Reading::Ccir | Reading::CcirBesideTone => return Ok(None),
     };
     Ok(Some(value))
@@ -448,7 +550,7 @@ fn sox(program: &str, path: &Path, what: Reading) -> Res<Option<f64>> {
 /// a decoded DSD file it lets so much noise above 20 kHz through that THD+N reads 3.4 dB too high.
 fn ffmpeg(program: &str, path: &Path, what: Reading) -> Res<f64> {
     let meter = |label: &str, filters: &str| -> Res<f64> {
-        let end = START + LEN;
+        let end = START + what.len();
         let graph = format!(
             "{filters}atrim=start_sample={START}:end_sample={end},astats=measure_overall=none"
         );
@@ -500,6 +602,19 @@ fn ffmpeg(program: &str, path: &Path, what: Reading) -> Res<f64> {
         Reading::Ccir => rms(&ccir),
         Reading::CcirBesideTone => rms(&format!("{wide_notch}{ccir}")),
         Reading::Ultrasonic => rms(&pass(20_000, 40_000)),
+        Reading::Difference => {
+            let rest = "bandreject=f=18000:t=h:w=20:r=f64,bandreject=f=20000:t=h:w=20:r=f64,";
+            Ok(rms(&format!("{rest}{}", pass(1000, 17_000)))? - rms(&pass(17_000, 19_000))?)
+        }
+        Reading::Modulation => {
+            // firequalizer calculates with 32 bits, so the loud low tone goes first
+            let band = format!("bandreject=f=41:t=h:w=20:r=f64,{}", pass(7700, 8286));
+            Ok(rms(&format!("bandreject=f=7993:t=h:w=1:r=f64,{band}"))? - rms(&band)?)
+        }
+        Reading::Crosstalk => {
+            let of = |c: u32| rms(&format!("pan=mono|c0=c{c},{}", pass(800, 1200)));
+            Ok(of(1)? - of(0)?)
+        }
         Reading::Whole => rms(""),
         Reading::Offset => Ok(db(meter("DC offset:", "")?)),
     }

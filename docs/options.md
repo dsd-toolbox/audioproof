@@ -518,7 +518,7 @@ A converter works on each channel by itself, so one channel is measured, which t
 | one channel is louder | 0.01 dB |
 | one channel is inverted, or its sound ends earlier | 2 ms for the end |
 
-Noise that is the same in both channels is named and is no fault: the converter seems to use one dither twice. It shows only when the dither is louder than the noise of the test signal. A modulator that shares its dither is not found this way, because its loop makes other noise from it in each channel. All of it is in `metrics.channels`, and for `pcm-stage` in `channels` of each rate. There, `same_output_for_same_input` says for class A, B and C whether two equal channels stay equal to the last bit: then there is no dither, or the same one in both. A `pcm-stage` command that takes one channel only is measured all the same, and `channels` says that nothing was checked.
+Noise that is the same in both channels is named and is no fault: the converter seems to use one dither twice. It shows only when the dither is louder than the noise of the test signal. A modulator that shares its dither is not found this way, because its loop makes other noise from it in each channel. All of it is in `metrics.channels`, and for `pcm-stage` in `channels` of each rate, there with the crosstalk, which takes two more files and is not judged. There, `same_output_for_same_input` says for class A, B and C whether two equal channels stay equal to the last bit: then there is no dither, or the same one in both. A `pcm-stage` command that takes one channel only is measured all the same, and `channels` says that nothing was checked.
 
 **`--channels 2` measures both channels** (`quick`, `measure`, `pcm-stage`; `channels = 2` for a device in a suite file):
 
@@ -778,7 +778,7 @@ The command gets a 32-bit WAV file (floating point for the signal 3 dB above ful
 | impulse | how long the response rings before and after its peak, down to -60 dB. The JSON file has the samples |
 | group delay | at 1 kHz, and how much it varies up to the band edge. A converter that does not remove the delay of its filter shows it here |
 | gain | the level at 1 kHz, and whether the polarity is inverted |
-| THD+N, notch; dynamic range; idle noise | [through filters](#thdn-dynamic-range-and-idle-noise-through-filters), as an analyser reads them |
+| THD+N, notch; maximum level; IMD; dynamic range; idle noise | [through filters](#thdn-dynamic-range-and-idle-noise-through-filters), as an analyser reads them |
 | channels | another signal in each of two channels: swapped, mixed or copied channels, or a difference of more than 0.01 dB or 0.02 microseconds, in polarity or in length. Also the crosstalk, both ways, from 20 Hz to the band edge in steps of an octave at -20 dBFS, with dither alone in the other channel (signals after AES17-2020 clause 6.5.2). A converter that does not write two channels is **not tested**, and so are rates below 32000 Hz |
 | full scale | a 997 Hz sine at full scale: whether the output is intact, clips or wraps round |
 | inter-sample | a tone at a quarter of the input rate, 45 degrees, peaking 3 dB above full scale between its samples (the signal of case 19 of [EBU Tech 3341](https://tech.ebu.ch/docs/tech/tech3341.pdf)): whether the output keeps headroom, goes above full scale (floating point), clips, changes otherwise with the level, or wraps round. Not tested where that tone is above the pass band of the pair |
@@ -820,7 +820,8 @@ The command gets a 32-bit WAV file with one channel and writes a WAV file at the
 | linearity | the lowest input level above -20 dBFS and the highest one below it at which the output is more than 0.1 dB behind the gain. A clipper or limiter shows above, a level step of a plain rounding below |
 | harmonics | the 2nd to the 9th harmonic of the tones at -1, -60, -80, -90 and -100 dBFS, each and as the root of the sum of squares. Missing dither shows at the low levels, clipping at -1 dBFS |
 | noise | from 20 Hz to 20 kHz (0.45 of the rate when that is lower), unweighted and A-weighted, next to a 1 kHz tone at -60 dBFS with the tone left out, and for a silent input; and for both the density in each third octave, in which noise shaping shows |
-| THD+N, notch; dynamic range; idle noise | [through filters](#thdn-dynamic-range-and-idle-noise-through-filters), as an analyser reads them |
+| THD+N, notch; maximum level; IMD; dynamic range; idle noise | [through filters](#thdn-dynamic-range-and-idle-noise-through-filters), as an analyser reads them |
+| channels | the [check between the channels](#two-channels), and the crosstalk both ways, from 20 Hz to 20 kHz (0.45 of the rate when that is lower) in steps of an octave at most, at -20 dBFS with dither alone in the other channel |
 | response | at 31 tones from 20 Hz to 20 kHz or 0.45 of the rate, relative to 1 kHz, at -20 dBFS |
 
 Noise, harmonics and their floors are referred to the input: the gain at 1 kHz is taken out, and stated beside them (`referred_to_input_gain_db`). A stage that turns the level down does not look better for it, and the floor of an integer output rises with the attenuation. The `levels` rows are output levels, and their error is against the gain.
@@ -852,14 +853,16 @@ What it cannot show:
 | Figure | Meaning |
 |---|---|
 | THD+N, notch | what is left of a tone behind a low-pass (20 kHz) and a notch (Q of 2), against the whole level behind the low-pass. At 997 Hz from 0 down to -80 dBFS in steps of 10 dB, and from 20 Hz to 20 kHz in steps of an octave at most, at -1 and -20 dBFS. The table shows 0 dBFS and the highest reading at each of the two levels, the JSON file all of them |
+| maximum level | the highest level of 997 Hz that comes through, and the output at it: THD+N is -40 dB or lower, and the output is at most 0.3 dB short of the gain at -20 dBFS. Found to 0.1 dB, and 0 dBFS at the most. The JSON file also has THD+N against the output level from there down (`maximum_level` and `thdn_against_output_level`) |
+| IMD | two tones whose peak is full scale: 2 and 16 kHz against 18 kHz for equal tones at 18 and 20 kHz (`difference_frequency`), and 7952 and 8034 Hz against 7993 Hz for 41 and 7993 Hz at 4:1 (`modulation`) |
 | dynamic range | the output level at 0 dBFS over the noise beside a 997 Hz tone at -60 dBFS, which the notch takes out |
 | idle noise | the noise of the output in dBFS when the input holds dither alone |
 
 Noise is weighted with CCIR-RMS, the curve of ITU-R BS.468-4 set 5.6 dB lower and read as an RMS level; the unweighted level is beside it. White noise up to 20 kHz reads 3.7 dB higher with CCIR-RMS than A-weighted, so do not compare the two.
 
-The test file has 32 bits with triangular dither. That dither is the floor: a reading less than 3 dB from what the test file reads by itself is printed with `<`, or `>` for the dynamic range, and has `at_floor` set. When 0 dBFS does not come through, because the output is more than 0.3 dB short or THD+N is above -40 dB, a line says so: a clipper or limiter then sets these figures. A constant offset is not counted. In the JSON file all of it is in `filtered`.
+The test file has 32 bits with triangular dither. That dither is the floor: a reading less than 3 dB from what the test file reads by itself is printed with `<`, or `>` for the dynamic range, and has `at_floor` set. When 0 dBFS does not come through, because the output is more than 0.3 dB short or THD+N is above -40 dB, a line says so: a clipper or limiter then sets these figures, and the converter gets up to three more short files for each channel to find the maximum level. The floor of IMD is the noise beside each product in the output, and a reading less than 12 dB above it has a `<`. A constant offset is not counted. In the JSON file all of it is in `filtered`.
 
-Both rates have to be 44100 Hz or more; otherwise the figures are **not tested**. With `--channels 2` both channels play the same tones at the same time. **These are not AES17 figures**: [the conditions](aes17.md#the-figures-through-filters) say how they were made.
+Both rates have to be 44100 Hz or more; otherwise the figures are **not tested**. With `--channels 2` both channels play the same tones at the same time, and each has its own maximum level. **These are not AES17 figures**: [the conditions](aes17.md#the-figures-through-filters) say how they were made.
 
 ## The gate
 

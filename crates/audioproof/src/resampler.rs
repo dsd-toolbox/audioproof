@@ -21,7 +21,7 @@
 //! time 6 dB lower: twice that output is what the loud one has to be. An output that wraps round is a fault. A third signal, after
 //! AES17-2020 clause 6.6.8, is a 997 Hz sine 3 dB above full scale, in a floating-point file.
 //!
-//! **Filters.** THD+N, dynamic range and idle noise as an analyser reads them come from a file of their own ([`crate::filtered`]).
+//! **Filters.** THD+N, dynamic range, idle noise, maximum level and intermodulation as an analyser reads them come from a file of their own ([`crate::filtered`]).
 //!
 //! **Proof.** Before a converter is measured, a linear interpolation goes the same way. Its images are strong and known in closed
 //! form: the lines have to agree with the formula in level and phase, or the pair is not measured.
@@ -705,19 +705,27 @@ pub(crate) fn octaves(top: f64) -> Vec<f64> {
     f
 }
 
+/// The level of the tone `hz` in `other` against its level in `driven`; `None` when that one is silent.
+pub fn crosstalk_db(driven: &[f64], other: &[f64], hz: f64, rate: u32) -> Option<f64> {
+    let own = fit(driven, hz, rate).amp;
+    (own > 0.0).then(|| amp_to_db(fit(other, hz, rate).amp / own))
+}
+
 /// Crosstalk at each tone, both ways: one channel plays it at -20 dBFS and the other holds dither alone. The figure is
 /// the level in the other channel relative to the level in the driven one: minus infinity where the other one is silent, `null`
-/// where the driven one is.
-fn crosstalk(with_converter: &Convert, from: u32, to: u32) -> Result<Value> {
+/// where the driven one is. The output comes `delay` seconds late.
+pub(crate) fn crosstalk(with_converter: &Convert, from: u32, to: u32, delay: f64) -> Result<Value> {
     let tones = octaves((0.9 * f64::from(from.min(to)) / 2.0).min(20_000.0));
     let n = (STEP_S * f64::from(from)) as usize;
     let amp = 10f64.powf(CROSSTALK_DBFS / 20.0);
-    let played: Vec<f64> = tones
+    let mut played: Vec<f64> = tones
         .iter()
         .flat_map(|&hz| {
             (0..n).map(move |k| amp * (2.0 * PI * hz * k as f64 / f64::from(from)).sin())
         })
         .collect();
+    let late = (delay.max(0.0) * f64::from(from)).ceil() as usize;
+    played.resize(played.len() + late, 0.0);
     let quiet = crate::measure::tpdf(played.len(), &mut Pcg64::seed(17));
     let mut ways = vec![];
     for driven in 0..2 {
@@ -726,18 +734,13 @@ fn crosstalk(with_converter: &Convert, from: u32, to: u32) -> Result<Value> {
         let (y, _) = convert_channels(&x, from, to, with_converter, &mut Work::new(None)?)?;
         let mut levels = vec![];
         for (step, &hz) in tones.iter().enumerate() {
-            let at = |s: f64| ((step as f64 * STEP_S + s) * f64::from(to)) as usize;
+            let at = |s: f64| ((step as f64 * STEP_S + s + delay) * f64::from(to)) as usize;
             let (a, b) = (at(STEP_READ_S.0), at(STEP_READ_S.1));
             if y.iter().any(|c| c.len() < b) {
                 return Err(Error::Format("the output ends before the tones do".into()));
             }
-            let own = fit(&y[driven][a..b], hz, to).amp;
-            let other = fit(&y[1 - driven][a..b], hz, to).amp;
-            levels.push(if own > 0.0 {
-                db_value(amp_to_db(other / own))
-            } else {
-                Value::Null
-            });
+            let level = crosstalk_db(&y[driven][a..b], &y[1 - driven][a..b], hz, to);
+            levels.push(level.map_or(Value::Null, db_value));
         }
         ways.push(levels);
     }
@@ -765,7 +768,7 @@ fn check_channels(with_converter: &Convert, from: u32, to: u32) -> Result<Value>
         convert_channels(&x, from, to, with_converter, &mut Work::new(None)?).and_then(|(y, _)| {
             let mut c = stereo::check_outputs(&y, to)?;
             if c["order"] == "as_given" {
-                c["crosstalk"] = crosstalk(with_converter, from, to)?;
+                c["crosstalk"] = crosstalk(with_converter, from, to, 0.0)?;
             }
             Ok(c)
         });
@@ -962,7 +965,7 @@ fn full_scale(with_converter: &Convert, from: u32, to: u32) -> Result<Value> {
 }
 
 /// The strongest crosstalk of any tone and direction.
-fn strongest_crosstalk(channels: &Value) -> Option<f64> {
+pub(crate) fn strongest_crosstalk(channels: &Value) -> Option<f64> {
     let rows = channels["crosstalk"]["rows"].as_array()?;
     rows.iter()
         .flat_map(|r| [&r["left_to_right_db"], &r["right_to_left_db"]])

@@ -201,6 +201,11 @@ The tests are in [`filtered.rs`](../crates/audioproof/tests/filtered.rs). The co
 | Dynamic range, idle noise | a stage that dithers to 16 bits | 0.06 dB; weighted 0.12 dB |
 | THD+N down to -60 dBFS | the same stage | 0.2 dB: only 0.5 s of noise is read |
 | Full scale that does not come through | a stage that clips at half of full scale | 0.02 dB |
+| Maximum level | the same stage: THD+N by the Fourier series of a clipped sine reaches -40 dB between -5.8 and -5.7 dBFS; and a limiter without distortion, 0.3 dB short at -5.72 dBFS | the step of 0.1 dB; output 0.001 dB |
+| THD+N against output level | the stage that clips | 0.02 dB |
+| Products of two tones in a record | each product at a known level, with tones beside them that do not count, 44.1 to 192 kHz | 0.001 dB |
+| Difference-frequency and modulation distortion | y = x + 0.001 x² + 0.002 x³, the stage and the rate converter above | 0.01 dB |
+| Crosstalk of a stage | 0.01 % of the left channel in the right one, both 0.3 s late | 0.05 dB |
 
 ## What the allowed error covers
 

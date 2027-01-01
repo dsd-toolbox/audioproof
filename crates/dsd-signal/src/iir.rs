@@ -86,23 +86,14 @@ fn cplxreal(z: &[C]) -> (Vec<C>, Vec<f64>) {
             .unwrap()
             .then(a.im.abs().partial_cmp(&b.im.abs()).unwrap())
     });
-    let mut neg: Vec<C> = vec![];
+    // both lists keep the order of `v`, so they need no sort of their own
     for c in v {
         if c.im.abs() <= tol * c.norm() {
             zr.push(c.re);
         } else if c.im > 0.0 {
             zc.push(c);
-        } else {
-            neg.push(c);
         }
     }
-    let _ = neg;
-    zc.sort_by(|a, b| {
-        a.re.partial_cmp(&b.re)
-            .unwrap()
-            .then(a.im.partial_cmp(&b.im).unwrap())
-    });
-    zr.sort_by(|a, b| a.partial_cmp(b).unwrap());
     (zc, zr)
 }
 
@@ -111,19 +102,11 @@ fn is_real(c: C) -> bool {
 }
 
 fn nearest(fro: &[C], to: C, real: Option<bool>) -> usize {
-    let mut order: Vec<usize> = (0..fro.len()).collect();
-    order.sort_by(|&a, &b| {
-        (fro[a] - to)
-            .norm()
-            .partial_cmp(&(fro[b] - to).norm())
-            .unwrap()
-    });
-    *order
-        .iter()
-        .find(|&&i| match real {
-            None => true,
-            Some(r) => is_real(fro[i]) == r,
-        })
+    let away = |i: usize| (fro[i] - to).norm();
+    // the first of several that are equally near
+    (0..fro.len())
+        .filter(|&i| real.is_none_or(|r| is_real(fro[i]) == r))
+        .min_by(|&a, &b| away(a).partial_cmp(&away(b)).unwrap())
         .expect("no candidate")
 }
 

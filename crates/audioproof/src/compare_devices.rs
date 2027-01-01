@@ -348,9 +348,14 @@ pub fn run(entries: &[Entry], s: &Settings, ctl: &dyn Control) -> Result<Value> 
         let floor = floor_rows.iter().find(|f| f.0 == files(e));
         row["floor"] = json!(false);
         row["at_floor"] = json!(floor.map_or(vec![], |f| at_floor(&row, &f.1)));
-        rows.push((group(c), row));
+        // each in its place: a sort of its own for so few would be 7 kB of program
+        let group = group(c);
+        let before = |r: &(Group, Value)| {
+            let by_group = r.0.cmp(&group);
+            by_group.then_with(|| order(&r.1, &row, s.sort)).is_le()
+        };
+        rows.insert(rows.partition_point(before), (group, row));
     }
-    rows.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| order(&a.1, &b.1, s.sort)));
     let mut groups: Vec<Group> = rows.iter().map(|r| r.0).collect();
     groups.dedup();
     let mut all: Vec<Value> = vec![];
