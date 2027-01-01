@@ -40,8 +40,9 @@ Use the release build: the tests analyse minutes of DSD, and the memory tests me
 | Check | When | What it does |
 |---|---|---|
 | `rust-lint` | pull request, main | public-text audit (the published files also against the names only the public repository's list has), `cargo fmt`, `clippy` (also with the feature `visqol`) and `cargo doc` without warnings, `cargo deny` (licences, advisories, sources, duplicate versions) for the workspace and for `examples/flac-decoder` |
-| `rust-test` | pull request | the library without the command line, then every test in a release build except those of `rust-profile`: known answers, peak memory, program size and number of crates, hostile files, cancelling |
+| `rust-test` | pull request | the library without the command line, then every test in a release build except those of `rust-profile` and `rust-devices`: known answers, peak memory, program size and number of crates, hostile files, cancelling |
 | `rust-profile` | pull request | the two longest test files: whole measurements with converters of known faults, and the quick profile against the recorded reference results |
+| `rust-devices` | pull request | the next longest test files: bad converters through every command that takes one, `compare-devices`, the decoders, the measurement floors and the look-ahead modulator |
 | `rust-checked` | pull request, main | the tests of the library's rules and of the command line in a build with overflow checks; then the [audio-verify action](docs/audio-verify/README.md#as-a-github-action) on a Rust FLAC decoder, and on a command that has to fail |
 | `rust-fuzz` | pull request that changes a file reader; weekly | 60 seconds of fuzzing for each reader, and 10 minutes for each once a week. It does not block the merge; read a red run before merging |
 | `compare-tools` | pull request that changes the analysers or the comparison; weekly | [the same files read by audioproof, SoX and ffmpeg](docs/tool-comparison.md). It does not block the merge; read a red run before merging |
@@ -56,15 +57,15 @@ Use the release build: the tests analyse minutes of DSD, and the memory tests me
 | ARM check | release candidate, by hand | `modcheck --reference` at DSD64 to DSD1024 on aarch64 hardware. It blocks nothing: a red run on a candidate opens an issue. The run keeps `modcheck.json` to [compare the bits with x86-64](docs/options.md#the-modulator-check) |
 | CodeQL | GitHub pull request, tag, nightly | security analysis |
 
-`fast-ok` is green only when `rust-lint`, `rust-test`, `rust-profile`, `rust-checked`, `workflows` and `docs` are. A new check goes into that list. The tests of peak memory and of the number of threads read `/proc`, so they run on Linux only.
+`fast-ok` is green only when `rust-lint`, `rust-test`, `rust-profile`, `rust-devices`, `rust-checked`, `workflows` and `docs` are. A new check goes into that list. The tests of peak memory and of the number of threads read `/proc`, so they run on Linux only.
 
 ### After a merge
 
-A merge does not repeat `rust-test`, `rust-profile` and `docs`: GitHub runs their checks on the same commit, and the [release gate](#before-the-tag) runs them again before a release.
+A merge does not repeat `rust-test`, `rust-profile`, `rust-devices` and `docs`: GitHub runs their checks on the same commit, and the [release gate](#before-the-tag) runs them again before a release.
 
 | Check | After a merge | Release gate |
 |---|---|---|
-| every test of `rust-test` and `rust-profile` | `CI` on GitHub | yes |
+| every test of `rust-test`, `rust-profile` and `rust-devices` | `CI` on GitHub | yes |
 | the library without the command line | `CI` on GitHub | yes |
 | program size | the limit of 6 MB, in `CI` on GitHub | the limit, and 4.8 MB for the Linux program, because the Windows one is 20 to 27 % larger |
 | page layout, links, facts, markers of the command blocks | `docs` on GitHub | yes |
