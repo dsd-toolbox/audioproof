@@ -287,6 +287,7 @@ fn several_sounds_are_ranked_and_held_against_limits() {
 }
 
 /// A stand-in for Seabass that ends only when a second one runs, and gives 90 points to a file that is the original, else 10.
+/// The second one starts only with about 1.5 GB of free memory; with less, `jobs` in the message of a failure says so.
 #[cfg(unix)]
 #[test]
 fn seabass_runs_side_by_side_and_each_sound_keeps_its_score() {
@@ -298,7 +299,7 @@ fn seabass_runs_side_by_side_and_each_sound_keeps_its_score() {
     let here = f.path("here");
     std::fs::create_dir(&here).unwrap();
     let stand_in = format!(
-        r#"sh -c 'touch {0}/$$; i=0; while [ $(ls {0} | wc -l) -lt 2 ]; do i=$((i+1)); [ $i -lt 600 ] || exit 1; sleep 0.1; done; n=10; cmp -s "$2" "$4" && n=90; echo "{{\"estimated_mean_mushra_score\": $n}}" > "$6"' x"#,
+        r#"sh -c 'touch {0}/$$; i=0; while [ $(ls {0} | wc -l) -lt 2 ]; do i=$((i+1)); [ $i -lt 600 ] || exit 1; sleep 0.1; done; n=10; [ "$(cksum < "$2")" = "$(cksum < "$4")" ] && n=90; echo "{{\"estimated_mean_mushra_score\": $n}}" > "$6"' x"#,
         here.display()
     );
     let ctl = audioproof::control::NoControl;
