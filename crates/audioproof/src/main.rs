@@ -16,6 +16,7 @@ use audioproof::wav::Subtype;
 use audioproof::{
     compare_devices, fileanalysis, floors, gate, identical, listener, matrix, measure, modcheck,
     nulltest, pcm, pcm_stage, plots, repeat, resampler, stereo, stimuli, verify, verify_encoder,
+    voice,
 };
 use clap::{Arg, ArgAction, Command};
 use serde_json::{json, Value};
@@ -26,7 +27,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Argument ids that name an input file or folder: must be non-empty and exist (a usage error otherwise).
 const PATH_ARGS: &[&str] = &[
-    "path", "input", "suite", "track_a", "track_b", "old", "new", "compare", "check", "target",
+    "path",
+    "input",
+    "suite",
+    "track_a",
+    "track_b",
+    "old",
+    "new",
+    "compare",
+    "check",
+    "target",
+    "bed",
+    "own-voice",
+    "own-bed",
 ];
 /// Other free-text arguments: must not be empty.
 const TEXT_ARGS: &[&str] = &[
@@ -382,6 +395,16 @@ fn cli_base() -> Command {
                 .arg(Arg::new("seabass").long("seabass").value_name("COMMAND").help("Command that starts Seabass, for the score of the 2f model"))
                 .arg(Arg::new("command-timeout").long("timeout").value_name("SECONDS").value_parser(clap::value_parser!(u64).range(1..)).help("Longest time Seabass may take for one file [default: 3600]"))
                 .arg(jobs_arg().help("Files Seabass scores at a time (default: one for each processor core, at most 4), or fewer when memory is short; the scores do not depend on it"))
+                .arg(Arg::new("json").long("json").value_name("FILE").help("Write the result to this file")),
+        )
+        .subcommand(
+            Command::new("voice")
+                .about("What is wrong with a separated or borrowed voice, and where: cuts, sharp sounds, level")
+                .long_about(format!("Looks at a voice (WAV, AIFF, FLAC) without its original: is it cut at the start or the end, is there a left-over after the last word, are there sharp sounds, is it too quiet or does it go under. Each finding has its time in the file. With --bed it also names the places where the music stops and the voice goes on.\n{}\nStatus 0: nothing found. 1: something found. 2: a file cannot be used.", voice::NOTE))
+                .arg(Arg::new("voice").required(true).value_parser(existing_path))
+                .arg(Arg::new("bed").long("bed").value_name("FILE").help("What plays below the voice, from the same moment on"))
+                .arg(Arg::new("own-voice").long("own-voice").value_name("FILE").help("The same voice in its own song, to compare sharpness and level with"))
+                .arg(Arg::new("own-bed").long("own-bed").value_name("FILE").requires("own-voice").help("What plays below the voice in its own song"))
                 .arg(Arg::new("json").long("json").value_name("FILE").help("Write the result to this file")),
         )
         .subcommand(
@@ -1203,6 +1226,29 @@ fn cmd_listener(s: &clap::ArgMatches) -> Result<ExitCode> {
     } else {
         u8::from(r["pass"] == false)
     }))
+}
+
+fn cmd_voice(s: &clap::ArgMatches) -> Result<ExitCode> {
+    let path = |name: &str| s.get_one::<String>(name).map(Path::new);
+    let files = voice::Files {
+        voice: path("voice").unwrap(),
+        bed: path("bed"),
+        own_voice: path("own-voice"),
+        own_bed: path("own-bed"),
+    };
+    let r = match voice::check(&files, &NoControl) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return Ok(ExitCode::from(2));
+        }
+    };
+    println!("{}", voice::table(&r));
+    if let Some(p) = s.get_one::<String>("json") {
+        std::fs::write(p, serde_json::to_string_pretty(&r).unwrap() + "\n")?;
+    }
+    let found = r["findings"].as_array().is_some_and(|f| !f.is_empty());
+    Ok(ExitCode::from(u8::from(found)))
 }
 
 fn cmd_stimuli(s: &clap::ArgMatches) -> Result<ExitCode> {
@@ -2062,6 +2108,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             Ok(ExitCode::from(!pass as u8))
         }
         Some(("listener", s)) => cmd_listener(s),
+        Some(("voice", s)) => cmd_voice(s),
         Some(("stimuli", s)) => cmd_stimuli(s),
         Some(("matrix", s)) => cmd_matrix(s),
         Some(("compare-devices", s)) => cmd_compare_devices(s),

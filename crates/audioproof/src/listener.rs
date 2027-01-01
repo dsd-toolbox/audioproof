@@ -1,15 +1,18 @@
 //! `listener`: how good a changed sound seems to a listener who knows the original, beside what is measured.
 //!
-//! Two scores: the audio mode of ViSQOL, with the feature `visqol`, and the 2f model for separated voices, by the program
-//! `seabass`, which is started like any other outside program. Both learned from listening tests with lossy codecs and separated
-//! sources. They say nothing at the level of a good converter, and no verdict of this program uses them.
+//! The audio mode of ViSQOL, with the feature `visqol`, and the 2f model for separated voices, by the program `seabass`, which is
+//! started like any other outside program, learned from listening tests with lossy codecs and separated sources. Bleedless and
+//! Fullness say what was added to a separated voice and what is missing. None of them says anything at the level of a good
+//! converter, and no verdict of this program uses them.
 
 use crate::control::Control;
 use crate::device::{run_words, split_command, Work};
 use crate::error::{Error, Result};
+use crate::fileanalysis::round2;
 use crate::identical::load_with_rate;
 use crate::memory::{peak_kib, Gate};
 use crate::nulltest::{self, ArrayTrack};
+use crate::split::split;
 use crate::wav::{write_wav, Subtype};
 use dsd_signal::resample::{default_filter, resample_poly};
 use serde_json::{json, Value};
@@ -42,7 +45,7 @@ const UNKNOWN_DELAY: &str =
 /// stretched and not damaged: at 2 % the score is up to 0.24 too low, at 6 % up to 0.64, and when the pitch moves with the speed
 /// up to 1.2.
 pub const MAX_SPEED_CHANGE: f64 = 0.025;
-/// The largest difference in length the 2f model gives a score for, in seconds. It compares frame by frame: 0.1 % of speed or a
+/// The largest difference in length the 2f model, Bleedless and Fullness give a score for, in seconds. They compare frame by frame. For the 2f model 0.1 % of speed or a
 /// delay of 5 ms cost an undamaged sound 30 to 47 of its 100 points.
 pub const MAX_LENGTH_DIFFERENCE: f64 = 0.005;
 
@@ -87,6 +90,7 @@ fn score(
         return Err(Error::Cancelled);
     }
     let delay_us = out["measured"]["delay_us"].as_f64();
+    out["split"] = or_reason(added_and_missing(&r, &c, delay_us, ctl))?;
     let (r, c) = (at_rate(r), at_rate(c));
     out["visqol"] = or_reason(visqol(&r, &c, ctl))?;
     if let Some(command) = seabass {
@@ -238,7 +242,11 @@ pub fn rank(
 
 /// Did a sound of a result of [`rank`] get a score?
 pub fn scored(v: &Value) -> bool {
-    let of = |s: &Value| s["visqol"]["score"].is_number() || s["two_f"]["score"].is_number();
+    let of = |s: &Value| {
+        s["visqol"]["score"].is_number()
+            || s["two_f"]["score"].is_number()
+            || s["split"]["bleedless"].is_number()
+    };
     v["sounds"].as_array().is_some_and(|a| a.iter().any(of))
 }
 
@@ -321,6 +329,57 @@ fn other_speed(found: Option<f64>, by_length: f64) -> bool {
     found.is_some_and(|s| (s - by_length).abs() < (s - 1.0).abs())
 }
 
+/// An error when `c` is longer or shorter than a comparison piece by piece allows.
+fn same_length(r: &ArrayTrack, c: &ArrayTrack, who_needs: &str) -> Result<()> {
+    let longer = seconds(c) - seconds(r);
+    if longer.abs() > MAX_LENGTH_DIFFERENCE {
+        return Err(Error::Invalid(format!(
+            "{who_needs} files of the same length and the same speed, and the changed one is {:.3} s {}",
+            longer.abs(),
+            if longer > 0.0 { "longer" } else { "shorter" }
+        )));
+    }
+    Ok(())
+}
+
+/// Shifts `c` by the delay that was measured, and gives it `length` samples.
+fn take_delay_away(c: &mut ArrayTrack, length: usize, delay_us: Option<f64>) {
+    let late = (delay_us.unwrap_or(0.0) * 1e-6 * f64::from(c.rate)).round() as isize;
+    for x in &mut c.data {
+        *x = (0..length as isize)
+            .map(|i| x.get((i + late) as usize).copied().unwrap_or(0.0))
+            .collect();
+    }
+}
+
+/// Bleedless and Fullness, with the places where the most was added and the most is missing.
+fn added_and_missing(
+    r: &ArrayTrack,
+    c: &ArrayTrack,
+    delay_us: Option<f64>,
+    ctl: &dyn Control,
+) -> Result<Value> {
+    if r.channels() != c.channels() {
+        return Err(Error::Invalid(format!(
+            "Bleedless and Fullness need as many channels in both files; these have {} and {}",
+            r.channels(),
+            c.channels()
+        )));
+    }
+    same_length(r, c, "Bleedless and Fullness need")?;
+    let mut c = ArrayTrack {
+        data: c.data.clone(),
+        rate: c.rate,
+    };
+    take_delay_away(&mut c, r.length(), delay_us);
+    let s = split(&r.data, &c.data, r.rate, ctl)?;
+    let place = |at: Option<f64>| at.map(round2);
+    Ok(
+        json!({"bleedless": s.bleedless, "fullness": s.fullness, "best": 100.0, "most_added_at_s": place(s.added_at),
+        "most_missing_at_s": place(s.missing_at), "delay_removed": delay_us.is_some()}),
+    )
+}
+
 /// The two files Seabass gets, in a folder of their own.
 struct Pair {
     work: Work,
@@ -339,20 +398,8 @@ impl Pair {
                 c.channels()
             )));
         }
-        let longer = seconds(&c) - seconds(r);
-        if longer.abs() > MAX_LENGTH_DIFFERENCE {
-            return Err(Error::Invalid(format!(
-                "the 2f model needs files of the same length and the same speed, and the changed one is {:.3} s {}",
-                longer.abs(),
-                if longer > 0.0 { "longer" } else { "shorter" }
-            )));
-        }
-        let late = (delay_us.unwrap_or(0.0) * 1e-6 * RATE as f64).round() as isize;
-        for x in &mut c.data {
-            *x = (0..r.length() as isize)
-                .map(|i| x.get((i + late) as usize).copied().unwrap_or(0.0))
-                .collect();
-        }
+        same_length(r, &c, "the 2f model needs")?;
+        take_delay_away(&mut c, r.length(), delay_us);
         let mut work = Work::new(None)?;
         let [reference, changed] = ["reference.wav", "changed.wav"].map(|n| work.path(n));
         write_wav(&reference, &r.data, RATE, Subtype::Float32)?;
@@ -440,9 +487,9 @@ fn rows(all: &[Value]) -> String {
     let two_f = all.iter().any(|v| v["two_f"].is_object());
     let mut s = String::from("| Sound | ViSQOL (1 to 4.73) |");
     s += if two_f { " 2f model (0 to 100) |" } else { "" };
-    s += " Null depth | Level | Delay |\n|---|---|";
+    s += " Bleedless, Fullness (0 to 100) | Null depth | Level | Delay |\n|---|---|";
     s += if two_f { "---|" } else { "" };
-    s += "---|---|---|\n";
+    s += "---|---|---|---|\n";
     let mut reasons = String::new();
     for v in all {
         let (file, m) = (v["file"].as_str().unwrap_or(""), &v["measured"]);
@@ -455,7 +502,9 @@ fn rows(all: &[Value]) -> String {
             s += &format!(" {} |", number(&v["two_f"]["score"], 1));
         }
         s += &format!(
-            " {} dB | {} dB | {} us |\n",
+            " {}, {} | {} dB | {} dB | {} us |\n",
+            number(&v["split"]["bleedless"], 1),
+            number(&v["split"]["fullness"], 1),
             number(&m["null_depth_db"], 1),
             number(&m["gain_db"], 2),
             number(&m["delay_us"], 1)
@@ -463,6 +512,7 @@ fn rows(all: &[Value]) -> String {
         for (key, name) in [
             ("visqol", "ViSQOL"),
             ("two_f", "2f model"),
+            ("split", "Bleedless, Fullness"),
             ("measured", "Null depth"),
         ] {
             if let Some(why) = v[key]["reason"].as_str() {
@@ -522,6 +572,17 @@ fn in_words(v: &Value) -> String {
         s += &part("2f model:  ", &v["two_f"], &|q| {
             let note = unknown_delay(v).map_or_else(String::new, |n| format!("; {n}"));
             format!("{} of 100 (0 is bad){note}", f(&q["score"], 1))
+        });
+    }
+    for (name, score, place, what) in [
+        ("Bleedless: ", "bleedless", "most_added_at_s", "added"),
+        ("Fullness:  ", "fullness", "most_missing_at_s", "missing"),
+    ] {
+        s += &part(name, &v["split"], &|q| {
+            let at = q[place].as_f64().map_or_else(String::new, |t| {
+                format!("; the most is {what} in the second from {t:.2} s on")
+            });
+            format!("{} of 100 (0 is bad){at}", f(&q[score], 1))
         });
     }
     s

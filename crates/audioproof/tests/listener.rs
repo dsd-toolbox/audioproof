@@ -94,6 +94,11 @@ fn the_report_has_the_measurement_and_says_what_the_scores_are_not() {
         "{r}"
     );
     assert!(r["measured"]["null_depth_db"].as_f64().unwrap() > 100.0);
+    // half the level: nothing was added, and 6.02 dB are missing everywhere
+    assert!(r["split"]["bleedless"].as_f64().unwrap() > 99.9, "{r}");
+    let full = r["split"]["fullness"].as_f64().unwrap();
+    assert!((full - 100.0 / 7.0206).abs() < 0.01, "{r}");
+    assert!(text.contains("Fullness:  14.2 of 100"), "{text}");
     if cfg!(feature = "visqol") {
         assert_eq!(status, 0, "{text}");
         assert!(
@@ -102,8 +107,8 @@ fn the_report_has_the_measurement_and_says_what_the_scores_are_not() {
         );
         assert!(text.contains("4.73 of 4.73"), "{text}");
     } else {
-        // nothing was scored
-        assert_eq!(status, 2, "{text}");
+        // Bleedless and Fullness are in every program
+        assert_eq!(status, 0, "{text}");
         let why = r["visqol"]["reason"].as_str().unwrap();
         assert!(why.contains("--features visqol"), "{why}");
     }
@@ -146,6 +151,42 @@ fn files_at_44100_hz_are_brought_to_48000_hz() {
         "{r}"
     );
     assert_eq!(r["reference"]["rate"], 44_100);
+}
+
+#[test]
+fn bleedless_and_fullness_take_the_delay_away_and_name_the_place() {
+    let (f, x) = (Files::new(), music(RATE));
+    let a = f.wav("a.wav", &x, RATE);
+    let late = each(&x, |c| [&[0.0; 4800][..], &c[..c.len() - 4800]].concat());
+    let (status, text, r) = f.run(&a, &f.wav("b.wav", &late, RATE), &[]);
+    assert_eq!(status, 0, "{text}");
+    let s = &r["split"];
+    assert_eq!(s["delay_removed"], true, "{r}");
+    assert!(s["bleedless"].as_f64().unwrap() > 90.0, "{r}");
+    // the last 0.1 s is not in the late file
+    assert!(s["most_missing_at_s"].as_f64().unwrap() > 4.5, "{r}");
+
+    let mut rng = Pcg64::seed(8);
+    let mut noisy = x.clone();
+    for v in noisy.iter_mut().flat_map(|c| &mut c[3 * RATE as usize..]) {
+        *v += 0.05 * (rng.random() - 0.5);
+    }
+    let (_, text, r) = f.run(&a, &f.wav("c.wav", &noisy, RATE), &[]);
+    assert!(r["split"]["bleedless"].as_f64().unwrap() < 20.0, "{r}");
+    assert!(r["split"]["most_added_at_s"].as_f64().unwrap() > 2.5);
+    assert!(
+        text.contains("the most is added in the second from"),
+        "{text}"
+    );
+
+    // another length: no score, and the reason
+    let (status, text, r) = f.run(&a, &f.wav("d.wav", &each(&x, |c| faster(c, 26)), RATE), &[]);
+    assert_eq!(status, 2, "{text}");
+    let why = r["split"]["reason"].as_str().unwrap();
+    assert!(
+        why.starts_with("Bleedless and Fullness need files"),
+        "{why}"
+    );
 }
 
 #[test]

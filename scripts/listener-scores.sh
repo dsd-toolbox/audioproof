@@ -6,8 +6,6 @@
 # further from the published one than its limit.
 set -eu
 VISQOL=a1598b143e73441b19d7ca054f55cd8f920565bf
-UV_VERSION=0.14.0
-UV_SHA256=5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
 SASSEC_URL=https://www.audiolabs-erlangen.de/content/resources/00_2019-WASPAA-SEBASS/SASSEC.zip
 SASSEC_SHA256=775de730c19f325043748a87db518d4385433238a5d5a9fd3b017efbc957d865
 
@@ -33,15 +31,7 @@ audiolabs() {
     mkdir -p "$files/2f"
     curl -fsSL --retry 3 -o "$work/sassec.zip" "$SASSEC_URL"
     echo "$SASSEC_SHA256  $work/sassec.zip" | sha256sum -c - >&2
-    curl -fsSL --retry 3 -o "$work/uv.tar.gz" \
-        "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/uv-x86_64-unknown-linux-gnu.tar.gz"
-    echo "$UV_SHA256  $work/uv.tar.gz" | sha256sum -c - >&2
-    tar xzf "$work/uv.tar.gz" -C "$work"
-    uv=$work/uv-x86_64-unknown-linux-gnu/uv
-    export UV_CACHE_DIR="$work/cache" UV_PYTHON_INSTALL_DIR="$files/2f/python"
-    "$uv" venv -q -p 3.13 "$files/2f/venv"
-    # the packages Seabass asks for, as they were on this day. runez needs pkg_resources, which newer setuptools do not have
-    "$uv" pip install -q -p "$files/2f/venv" --exclude-newer 2026-12-31 seabass-2f==0.1.0 'setuptools<81'
+    sh scripts/install-seabass.sh "$files/2f"
     "$files/2f/venv/bin/python" -I -m zipfile -e "$work/sassec.zip" "$files/2f"
     touch "$files/2f/done"
 }
