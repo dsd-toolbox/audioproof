@@ -335,26 +335,25 @@ pub fn check(files: &Files, ctl: &dyn Control) -> Result<Value> {
     }
     let given = [Some(files.voice), files.own_voice, files.bed, files.own_bed];
     let count = given.iter().flatten().count() as f64;
-    let mut read = 0.0;
-    let [voice, own, bed, own_bed] = given.map(|p| -> Result<Option<Sound>> {
-        let Some(p) = p else { return Ok(None) };
-        ctl.progress(read / count, "files");
-        read += 1.0;
-        Sound::read(p, ctl)
-    });
-    let silent = |s: Result<Option<Sound>>, what: &str| {
-        s?.ok_or_else(|| Error::Invalid(format!("{what} is silent")))
-    };
-    let voice = silent(voice, "the voice")?;
-    let own = match files.own_voice {
-        Some(_) => Some(silent(own, "the voice of the own song")?),
-        None => None,
-    };
-    let (bed, own_bed) = (bed?, own_bed?);
+    let mut sounds = vec![];
+    for p in given {
+        ctl.progress(sounds.iter().flatten().count() as f64 / count, "files");
+        sounds.push(p.map(|p| Sound::read(p, ctl)).transpose()?);
+    }
+    let mut next = || sounds.remove(0);
+    let (voice, own, bed, own_bed) = (next(), next(), next().flatten(), next().flatten());
+    let silent = |what: &str| Error::Invalid(format!("{what} is silent"));
+    let voice = voice.flatten().ok_or_else(|| silent("the voice"))?;
+    // not given is no fault, and given but silent is one
+    let own = own
+        .map(|o| o.ok_or_else(|| silent("the voice of the own song")))
+        .transpose()?;
 
     let mut found: Vec<Value> = vec![];
     let mut add = |kind: &str, from: f64, to: f64, value: Option<f64>, text: String| {
-        found.push(json!({"kind": kind, "from_s": round2(from), "to_s": round2(to), "value_db": value.map(round2), "text": text}));
+        // in the order of their places
+        let at = found.partition_point(|f| f["from_s"].as_f64() <= Some(round2(from)));
+        found.insert(at, json!({"kind": kind, "from_s": round2(from), "to_s": round2(to), "value_db": value.map(round2), "text": text}));
     };
 
     let [(first, starts), (last, ends)] = voice.edges;
@@ -461,12 +460,6 @@ pub fn check(files: &Files, ctl: &dyn Control) -> Result<Value> {
             }
         }
     }
-    found.sort_by(|a, b| {
-        a["from_s"]
-            .as_f64()
-            .unwrap()
-            .total_cmp(&b["from_s"].as_f64().unwrap())
-    });
 
     let softest = voice.softest();
     let sharpness = |s: &(Vec<(usize, usize, f64)>, f64)| json!({"share": s.1, "loudest_db": loudest(&s.0).map(round2)});

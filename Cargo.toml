@@ -32,6 +32,9 @@ toml_parser = { opt-level = "s" }
 winnow = { opt-level = "s" }
 plotters = { opt-level = "s" }
 plotters-svg = { opt-level = "s" }
+zmij = { opt-level = "s" }
+toml_datetime = { opt-level = "s" }
+tempfile = { opt-level = "s" }
 
 [profile.dev]
 opt-level = 2

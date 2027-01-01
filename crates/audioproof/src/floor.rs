@@ -39,7 +39,7 @@ pub struct Reference {
 
 /// Median of a non-empty slice (sorts the slice in place).
 pub fn median(vals: &mut [f64]) -> f64 {
-    vals.sort_by(|a, b| a.total_cmp(b));
+    vals.sort_by(f64::total_cmp);
     let n = vals.len();
     if n % 2 == 1 {
         vals[n / 2]

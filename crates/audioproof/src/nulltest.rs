@@ -347,7 +347,7 @@ fn fine_delay(
 
 fn median(vals: &[f64]) -> f64 {
     let mut v = vals.to_vec();
-    v.sort_by(|a, b| a.total_cmp(b));
+    v.sort_by(f64::total_cmp);
     let n = v.len();
     if n == 0 {
         0.0

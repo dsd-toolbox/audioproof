@@ -180,7 +180,7 @@ pub fn range_from_blocks(ms: &[f64]) -> Option<f64> {
     if lv.is_empty() {
         return None;
     }
-    lv.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    lv.sort_by(f64::total_cmp);
     Some(percentile(&lv, 95.0) - percentile(&lv, 10.0))
 }
 
@@ -301,11 +301,11 @@ impl Acc {
             }
             let k = ((0.2 * nb as f64).ceil() as usize).max(1);
             let mut r = rms.to_vec();
-            r.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            r.sort_by(f64::total_cmp);
             let top = &r[r.len() - k..];
             let rms20 = (top.iter().map(|v| v * v).sum::<f64>() / k as f64).sqrt();
             let mut p = peak.to_vec();
-            p.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            p.sort_by(f64::total_cmp);
             let pk = p[p.len() - 2];
             per.push(if rms20 <= 0.0 || pk <= 0.0 {
                 None

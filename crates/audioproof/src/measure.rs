@@ -351,7 +351,7 @@ fn unwrap(ph: &[f64]) -> Vec<f64> {
 /// Median of a slice.
 fn median_f64(vals: &[f64]) -> f64 {
     let mut v = vals.to_vec();
-    v.sort_by(|a, b| a.total_cmp(b));
+    v.sort_by(f64::total_cmp);
     let n = v.len();
     if n == 0 {
         f64::NAN
@@ -1083,7 +1083,7 @@ impl Ctx<'_, '_> {
             freqs.retain(|&v| v < 22050.0 * 0.99);
         }
         freqs.push(1000.0);
-        freqs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        freqs.sort_by(f64::total_cmp);
         freqs.dedup();
         let seg = 2 * nfft_for(ir as f64, REF_NFFT);
         let mut x = vec![];

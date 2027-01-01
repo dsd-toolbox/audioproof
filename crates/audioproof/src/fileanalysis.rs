@@ -125,10 +125,12 @@ impl StreamStats {
         for (rms, peak) in self.rms.iter().zip(&self.peak) {
             let k = ((self.top * nblocks as f64).ceil() as usize).max(1);
             let mut r = rms.clone();
-            r.sort_by(|a, b| b.partial_cmp(a).unwrap());
+            r.sort_by(f64::total_cmp);
+            r.reverse();
             let top_rms = (r[..k].iter().map(|v| v * v).sum::<f64>() / k as f64).sqrt();
             let mut p = peak.clone();
-            p.sort_by(|a, b| b.partial_cmp(a).unwrap());
+            p.sort_by(f64::total_cmp);
+            p.reverse();
             let p2 = p[if nblocks > 1 { 1 } else { 0 }];
             // silence has no range; sound in one block only has none that is a number, and gives null
             let d = if top_rms > 0.0 {
