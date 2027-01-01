@@ -11,6 +11,7 @@ Made on 2026-12-30 with the code after audioproof 0.4.0, SoX 14.4.2 and ffmpeg 8
 - **Pure tones and an offset:** all three give the known answer within 0.001 dB, down to harmonics at -140 dB.
 - **White noise:** all three are within 0.035 dB of the known answer. Part of that is chance.
 - **Through a notch, and with CCIR-RMS weighting:** all are within 0.01 dB and 0.042 dB of the known answer. SoX has no such weighting.
+- **Two tones, and crosstalk:** all three give the known answer within 0.002 dB, down to products at -116 dB.
 - **The built-in chain:** the three agree within 0.06 dB.
 - **Loudness and true peak:** audioproof and ffmpeg are within 0.021 of the known answer, in LU and dB.
 - **One short record is less exact.** A report takes THD+N from one record of 0.74 s. For a tone at -60 dB SACD through the built-in chain, such a record is up to 0.43 dB off.
@@ -49,10 +50,16 @@ The last three columns are the reading minus the known answer, in dB. THD+N is a
 | white noise, rms 1e-7 | noise, 20 Hz to 20 kHz | -140.428 | -0.009 | -0.005 | -0.004 |
 | white noise, rms 1e-7 | noise, 20 to 40 kHz | -140.424 | +0.001 | -0.021 | -0.022 |
 | white noise, rms 1e-7 | noise, CCIR-RMS | -138.726 | -0.012 | - | -0.026 |
+| 18 and 20 kHz, products -80 and -86 dB | difference-frequency distortion | -79.027 | +0.000 | +0.000 | -0.000 |
+| 18 and 20 kHz, products -110 and -116 dB | difference-frequency distortion | -109.027 | +0.000 | -0.000 | -0.000 |
+| 41 and 7993 Hz, sidebands -80 and -86 dB | modulation distortion | -79.027 | +0.000 | -0.001 | -0.001 |
+| 41 and 7993 Hz, sidebands -110 and -116 dB | modulation distortion | -109.027 | +0.000 | +0.001 | +0.002 |
 | offset 0.001 under a tone | offset | -60.000 | -0.000 | +0.000 | +0.000 |
+| 997 Hz, -100 dB of it in the other channel | crosstalk | -100.000 | -0.000 | -0.000 | -0.000 |
 
 - **Noise has a part of chance.** The known answer is that of endless noise. The power of 5.9 s of it varies by 0.013 dB (one standard deviation).
 - **THD+N, notch** is [the reading of `resampler` and `pcm-stage` through filters](options.md#thdn-dynamic-range-and-idle-noise-through-filters): a notch with a Q of 2, and a low-pass that falls from 20 to 24 kHz. ffmpeg's low-pass is steep, so it is set to 21 653 Hz, where it lets the same noise through.
+- **Two tones:** the two products together, against the tone at 18 kHz or 7993 Hz, as in the IMD line of `resampler` and `pcm-stage`. The sidebands beat 82 times a second, so they are read over whole seconds, which hold whole beats: 5 s by SoX and ffmpeg, 4 s by audioproof, whose low-pass needs the rest.
 - **CCIR-RMS:** ffmpeg gets the curve as the table of ITU-R BS.468-4, which is rounded to 0.1 dB. audioproof calculates it from the formula of the network.
 - **SoX reads the band of 20 to 40 kHz slightly low.** Its filters need 150 Hz at each end of the band. By calculation that takes about 0.01 dB of white noise.
 - **audioproof differs from the other two by up to 0.03 dB in noise.** Its window counts some parts of the stretch more than others. SoX and ffmpeg count every sample the same.
@@ -117,7 +124,7 @@ All read the same samples of the same 64-bit WAV file at 88.2 kHz: 5.9 s, starti
 | SoX | `sinc` | `sinc`, 60 Hz wide, twice | `stat` |
 | ffmpeg | `asubcut` and `firequalizer` | `bandreject`, 20 Hz wide | `astats` |
 
-For the readings through a notch, audioproof uses its own low-pass, notch and weighting, SoX `sinc` and `bandreject`, and ffmpeg `bandreject` and `firequalizer`.
+For the readings through a notch, audioproof uses its own low-pass, notch and weighting, SoX `sinc` and `bandreject`, and ffmpeg `bandreject` and `firequalizer`. For two tones and for crosstalk, audioproof reads single lines or fits a sine; the other two use the same filters as above.
 
 Two traps for your own comparison:
 
@@ -135,7 +142,7 @@ It downloads the source of both programs, checks the SHA-256, builds them, and p
 
 | What | Limit |
 |---|---:|
-| tones and offset | 0.002 dB |
+| tones, offset and crosstalk | 0.002 dB |
 | files with white noise | 0.05 dB |
 | CCIR-RMS weighting | 0.1 dB |
 | the chain | 0.1 dB |
@@ -148,7 +155,7 @@ It runs once a week, and with every change to the analysers ([continuous integra
 
 ## What it does not show
 
-- **Other figures.** Intermodulation, jitter, A-weighting and the filter figures are not compared here. [Known answers](known-answers.md) has their tests.
+- **Other figures.** Intermodulation of class A, B and C, jitter, A-weighting and the filter figures are not compared here. [Known answers](known-answers.md) has their tests.
 - **A professional analyser.** None has read these files.
 
 ## See also
