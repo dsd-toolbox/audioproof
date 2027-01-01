@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const RATE: u32 = 48_000;
+/// In a report without a score of the 2f model.
+const NOT_ALONE: &str = "ViSQOL does not notice music that is left in";
 
 /// Six seconds of two channels: notes with overtones and a little noise.
 fn music(rate: u32) -> Vec<Vec<f64>> {
@@ -86,6 +88,7 @@ fn the_report_has_the_measurement_and_says_what_the_scores_are_not() {
     );
     let (status, text, r) = f.run(&a, &b, &[]);
     assert!(text.contains("do not replace a measurement"), "{text}");
+    assert!(text.contains(NOT_ALONE), "{text}");
     assert!(
         (r["measured"]["gain_db"].as_f64().unwrap().abs() - 6.0206).abs() < 0.001,
         "{r}"
@@ -178,6 +181,7 @@ fn the_2f_model_gets_files_without_the_delay() {
         (&42.5.into(), &true.into())
     );
     assert!(text.contains("2f model:  42.5 of 100"), "{text}");
+    assert!(!text.contains(NOT_ALONE), "{text}");
     let (got, _) = audioproof::pcm::PcmStream::open(&keep)
         .unwrap()
         .read_all()
@@ -234,7 +238,7 @@ fn several_sounds_are_ranked_and_held_against_limits() {
             .arg("listener")
             .arg(&a)
             .args(&paths)
-            .args(["--seabass", &stand_in, "--json"])
+            .args(["--jobs", "1", "--seabass", &stand_in, "--json"])
             .arg(&json)
             .args(more)
             .output()
@@ -280,6 +284,49 @@ fn several_sounds_are_ranked_and_held_against_limits() {
     assert_eq!(status, 2, "{text}");
     let (status, _, _) = run(&["--min-2f", "nan"]);
     assert_eq!(status, 2);
+}
+
+/// A stand-in for Seabass that ends only when a second one runs, and gives 90 points to a file that is the original, else 10.
+/// The second one starts only with about 1.5 GB of free memory; with less, `jobs` in the message of a failure says so.
+#[cfg(unix)]
+#[test]
+fn seabass_runs_side_by_side_and_each_sound_keeps_its_score() {
+    use audioproof::listener::{rank, Limits};
+    let (f, x) = (Files::new(), music(RATE));
+    let a = f.wav("a.wav", &x, RATE);
+    let quiet = each(&x, |c| c.iter().map(|v| v * 0.5).collect());
+    let b = f.wav("b.wav", &quiet, RATE);
+    let here = f.path("here");
+    std::fs::create_dir(&here).unwrap();
+    let stand_in = format!(
+        r#"sh -c 'touch {0}/$$; i=0; while [ $(ls {0} | wc -l) -lt 2 ]; do i=$((i+1)); [ $i -lt 600 ] || exit 1; sleep 0.1; done; n=10; [ "$(cksum < "$2")" = "$(cksum < "$4")" ] && n=90; echo "{{\"estimated_mean_mushra_score\": $n}}" > "$6"' x"#,
+        here.display()
+    );
+    let ctl = audioproof::control::NoControl;
+    let r = rank(&a, &[&b, &a], Some(&stand_in), &Limits::default(), 2, &ctl).unwrap();
+    let got = [0, 1].map(|i| {
+        let s = &r["sounds"][i];
+        let file = Path::new(s["file"].as_str().unwrap()).to_path_buf();
+        (file, s["two_f"]["score"].as_f64())
+    });
+    assert_eq!(got, [(a, Some(90.0)), (b, Some(10.0))], "{r}");
+}
+
+/// The other sounds are not waited for: this stand-in would take a minute.
+#[cfg(unix)]
+#[test]
+fn a_file_that_cannot_be_read_stops_the_others_and_is_named() {
+    use audioproof::listener::{rank, Limits};
+    let (f, x) = (Files::new(), music(RATE));
+    let a = f.wav("a.wav", &x, RATE);
+    let junk = f.path("junk.wav");
+    std::fs::write(&junk, b"no sound").unwrap();
+    let ctl = audioproof::control::NoControl;
+    let slow = Some("sh -c 'exec sleep 60' x");
+    let t0 = std::time::Instant::now();
+    let e = rank(&a, &[&a, &junk], slow, &Limits::default(), 2, &ctl).unwrap_err();
+    assert!(e.to_string().contains("junk.wav: "), "{e}");
+    assert!(t0.elapsed().as_secs() < 50, "{:?}", t0.elapsed());
 }
 
 #[test]
@@ -402,7 +449,7 @@ fn a_2f_score_without_a_known_delay_says_so() {
     // in the table, only for the sound it is about
     let score = |command: &str| {
         let ctl = audioproof::control::NoControl;
-        rank(&a, &[&a, &b], Some(command), &Limits::default(), &ctl).unwrap()
+        rank(&a, &[&a, &b], Some(command), &Limits::default(), 1, &ctl).unwrap()
     };
     let text = table(&score(&stand_in));
     assert!(text.contains(&format!("b.wav: 2f model: {note}")), "{text}");
