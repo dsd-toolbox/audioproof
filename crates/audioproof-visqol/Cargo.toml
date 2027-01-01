@@ -8,4 +8,4 @@ license = "Apache-2.0"
 rust-version.workspace = true
 
 [dependencies]
-dsd-signal = { version = "0.4.0", path = "../dsd-signal" }
+dsd-signal = { version = "0.5.0", path = "../dsd-signal" }

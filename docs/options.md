@@ -2,7 +2,7 @@
 
 # Command line options
 
-Every command and option of the `audioproof` program, version 0.4.0 and `main` after it. A test compares this page with the help text of the program.
+Every command and option of the `audioproof` program, version 0.5.0 and `main` after it. A test compares this page with the help text of the program.
 
 | Command | What it does |
 |---|---|
