@@ -147,7 +147,7 @@ For Bleedless and Fullness, three sounds that the test makes have to get [the sc
 
 ### Agreement with listeners
 
-How well the scores order separated voices as people do. In [a listening test by Bereuter and others](https://doi.org/10.5281/zenodo.15911723), people rated 250 passages of 5 s: 50 songs, each through five separators. The table has Spearman's rank correlation of each score with the mean rating, where 1 is the same order and 0 is none. In brackets is the 95 % interval, from draws of whole songs. Measured on 1 January 2027.
+How well the scores order separated voices as people do. In [a listening test by Bereuter and others](https://doi.org/10.5281/zenodo.15911723), people rated 250 passages of 5 s: 50 songs, each through five separators. The table has Spearman's rank correlation of each score with the mean rating, where 1 is the same order and 0 is none. In brackets is the 95 % interval, from draws of whole songs. Measured on 2027-01-01.
 
 | Score | All 250 | 150 from separators that filter | 100 from separators that make the voice anew |
 |---|---|---|---|

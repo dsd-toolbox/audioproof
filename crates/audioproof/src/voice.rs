@@ -33,7 +33,7 @@ const SAME_WORD: usize = 5;
 /// A left-over is shorter than this, and comes after a gap at least [`LEFT_OVER_GAP`] long.
 const LEFT_OVER: usize = 30;
 const LEFT_OVER_GAP: usize = 20;
-/// "Sharp": the part above this frequency is within [`SHARP_DB`] of the whole.
+/// "Sharp": the part above this frequency is within 3 dB of the whole.
 pub const SHARP_HZ: f64 = 5000.0;
 const SHARP_DB: f64 = -3.0;
 /// Pieces below this, against the level of the voice, do not count in the share of sharp sound.
