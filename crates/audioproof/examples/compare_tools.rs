@@ -598,7 +598,8 @@ fn ffmpeg(program: &str, path: &Path, what: Reading) -> Res<f64> {
             Ok(rms(&format!("{rest}{}", pass(1000, 17_000)))? - rms(&pass(17_000, 19_000))?)
         }
         Reading::Modulation => {
-            let band = pass(7700, 8286);
+            // firequalizer calculates with 32 bits, so the loud low tone goes first
+            let band = format!("bandreject=f=41:t=h:w=20:r=f64,{}", pass(7700, 8286));
             Ok(rms(&format!("bandreject=f=7993:t=h:w=1:r=f64,{band}"))? - rms(&band)?)
         }
         Reading::Crosstalk => {
