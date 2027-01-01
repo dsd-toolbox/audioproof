@@ -143,6 +143,41 @@ The `listener` command. The authors of both models publish scores for sound file
 
 Without these files, the tests check for ViSQOL that a sound against itself gets the best score, that level and delay do not count, and that more noise and a lower low-pass never give a better score. They are in [`tests.rs`](../crates/audioproof-visqol/src/tests.rs) and [`listener.rs`](../crates/audioproof/tests/listener.rs).
 
+For Bleedless and Fullness, three sounds that the test makes have to get [the scores of the authors' own program](https://github.com/ZFTurbo/Music-Source-Separation-Training/blob/main/utils/metrics.py), within 0.001. A sound against itself gets 100 and 100, more noise never gives a better Bleedless, and a lower level never a better Fullness. The tests are in [`split.rs`](../crates/audioproof/src/split.rs).
+
+### Agreement with listeners
+
+How well the scores order separated voices as people do. In [a listening test by Bereuter and others](https://doi.org/10.5281/zenodo.15911723), people rated 250 passages of 5 s: 50 songs, each through five separators. The table has Spearman's rank correlation of each score with the mean rating, where 1 is the same order and 0 is none. In brackets is the 95 % interval, from draws of whole songs. Measured on 1 January 2027.
+
+| Score | All 250 | 150 from separators that filter | 100 from separators that make the voice anew |
+|---|---|---|---|
+| 2f model | 0.73 (0.63 to 0.81) | 0.69 (0.57 to 0.78) | 0.75 (0.60 to 0.85) |
+| ViSQOL | 0.65 (0.54 to 0.75) | 0.64 (0.51 to 0.76) | 0.66 (0.50 to 0.78) |
+| Bleedless | 0.48 (0.37 to 0.57) | 0.61 (0.52 to 0.71) | 0.45 (0.26 to 0.60) |
+| Fullness | 0.43 (0.27 to 0.57) | 0.42 (0.26 to 0.55) | 0.42 (0.18 to 0.62) |
+
+So the 2f model is the one to rank separated voices with, and Bleedless and Fullness are not: they say what kind of fault a voice has. People were asked for one rating of the whole sound, and not for what was added or missing. The intervals of the 2f model and ViSQOL overlap.
+
+[`listener-agreement.sh`](../scripts/listener-agreement.sh) repeats it in about ten minutes. It fetches the passages, which are for non-commercial use (CC BY-NC-SA 4.0 in the archive); none of them is in this repository.
+
+## Faults of a voice
+
+The `voice` command. The test makes a voice of four notes with an "s" in each, puts one fault in, and asks for that finding and its place. The tests are in [`voice.rs`](../crates/audioproof/tests/voice.rs).
+
+| What is put in | What has to be found | Place within |
+|---|---|---|
+| nothing, alone and beside its own song | nothing | |
+| a cut in a note at the start and the end, bare, with a fade of 10 ms, and with silence around it | `cut_start` and `cut_end` | 0.01 s |
+| a cut in the gaps between the notes | nothing | |
+| the first 0.18 s of the next note after the last one | `left_over` | 0.02 s |
+| the "s" sounds 6, 10 and 16 dB louder, all or one of them | `sharp` for each | 0.02 s; 0.04 s for the one |
+| hiss in place of the last 0.3 s of a note | `sharper` | 0.02 s |
+| one note 20, 25 and 30 dB down; the whole voice 30 dB down over a silent bed | `quiet` | 0.2 s |
+| the bed 30 and 36 dB up during one note | `under_bed` | 0.25 s |
+| the bed 26 dB down, and silent, during one note | a break, and no finding | 0.25 s |
+
+A weaker form of each fault, such as an "s" 2 dB louder or a note 6 dB down, gives no finding, and more of a fault never gives less.
+
 ## Tools for AES17 measurements
 
 The filters and signals behind [THD+N, dynamic range and idle noise through filters](options.md#thdn-dynamic-range-and-idle-noise-through-filters). The tests are in [`aes17.rs`](../crates/audioproof/tests/aes17.rs).

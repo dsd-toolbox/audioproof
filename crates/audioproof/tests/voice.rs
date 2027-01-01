@@ -294,7 +294,8 @@ fn a_voice_that_is_too_quiet_is_found_at_its_place() {
         let low = r["softest"]["db"].as_f64().unwrap();
         assert!(low < lowest, "{db}: {low} after {lowest}");
         assert!((low - db).abs() < 4.0, "{db}: {low}");
-        near(&r["softest"]["from_s"], 2.3, 0.35);
+        // a window of 0.3 s touches the note from 1.8 s on, and a second of it starts at 2.4 s at the latest
+        near(&r["softest"]["from_s"], 2.1, 0.31);
         lowest = low;
     }
     // all of it, over a silent bed: only its own song tells

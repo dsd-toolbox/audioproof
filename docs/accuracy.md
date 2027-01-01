@@ -206,6 +206,8 @@ The set of measurements follows public practice. It copies no private test and n
 | [RMAA](http://audio.rightmark.org/) | noise level dB(A), dynamic range, THD, IMD (SMPTE), crosstalk, frequency response |
 | AES17 | the 20 kHz band and the dBFS reference |
 | [ViSQOL](https://github.com/google/visqol) by Google and Andrew Hines (Apache-2.0) | the ViSQOL score of `listener`: its audio mode, translated to Rust, and its trained model |
+| [Solovyev and others, "MVSep Quality Checker", TISMIR 2026](https://doi.org/10.5334/tismir.366) (CC BY 4.0) | the formula of Bleedless and Fullness in `listener`; the code is our own |
+| [Bereuter and others, listening test for separated voices, 2025](https://doi.org/10.5281/zenodo.15911723) (CC BY-NC-SA 4.0 in the archive) | the ratings behind [the agreement with listeners](known-answers.md#agreement-with-listeners); not part of audioproof |
 | [dsd2pcm quality tools](https://github.com/dsd-toolbox/dsd2pcm-rs) (MIT OR Apache-2.0) | the Legendre-zero modulator design that the reference modulator extends, and the SoX-DSD filter for each DSD rate |
 
 audioproof can run these programs beside a device. They are separate programs, not part of audioproof and not distributed with it:
