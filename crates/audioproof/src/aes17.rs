@@ -171,7 +171,7 @@ fn step(bits: u32) -> f64 {
 }
 
 /// The highest peak of a signal that leaves room for the dither: positive full scale is one step below 1, the dither takes another.
-fn highest_peak(bits: u32) -> Result<f64> {
+pub(crate) fn highest_peak(bits: u32) -> Result<f64> {
     if (8..=32).contains(&bits) {
         return Ok(1.0 - 2.0 * step(bits));
     }

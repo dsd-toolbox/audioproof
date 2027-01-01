@@ -1,23 +1,34 @@
-//! THD+N, dynamic range and idle noise of a PCM converter (class D and E), read through the filters of [`crate::aes17`] as an
-//! analyser does it: a low-pass for the band up to 20 kHz, a notch that takes the tone out, and CCIR-RMS weighting for noise.
+//! THD+N, dynamic range, idle noise, maximum level and intermodulation of a PCM converter (class D and E), read through the
+//! filters of [`crate::aes17`] as an analyser does it: a low-pass for the band up to 20 kHz, a notch that takes the tone out, and
+//! CCIR-RMS weighting for noise.
 //!
 //! These figures stand beside the ones of [`crate::resampler`] and [`crate::pcm_stage`], which are read from lines of a spectrum,
 //! and have names of their own. They carry no clause of AES17-2020: `docs/aes17.md` lists the conditions they were made with.
 //!
 //! **Signal.** One file with triangular dither of one step at 32 bits, the word length of the file: first the dither alone, then
 //! 997 Hz at -60 dBFS, then 997 Hz from -80 dBFS up to full scale in steps of 10 dB, then tones from 20 Hz to 20 kHz in steps of
-//! an octave at most, at -20 and at -1 dBFS. The converter settles before each part is read.
+//! an octave at most, at -20 and at -1 dBFS, then two pairs of tones whose peak is full scale. The converter settles before each
+//! part is read.
+//!
+//! **Maximum level.** When full scale does not come through, two more files of 997 Hz look for the highest level that does, in steps
+//! of 1 and then of 0.1 dB, and a third one goes down from there in steps of 10 dB.
+//!
+//! **Intermodulation** is read from single lines of a spectrum over whole seconds. All tones are whole numbers of Hz, so they fall
+//! on lines, and no window is needed. The floor of a line is the noise in the lines beside it.
 //!
 //! **Notch.** The sine that fits the tone best is taken out before the notch. A notch leaves nothing of a steady tone, so the
 //! reading is the same, but the filter need not settle on a tone that is 180 dB louder than the rest, nor calculate with it.
 //!
 //! **Floor.** The test signal is read in the same way before it is converted. No converter can read better than that.
 
-use crate::aes17::{ccir_weighted, dithered, low_pass, notch, undithered, TONE_HZ};
+use crate::aes17::{
+    ccir_weighted, dithered, highest_peak, low_pass, notch, undithered, TONE_HZ,
+};
 use crate::control::Control;
 use crate::error::{Error, Result};
 use crate::levels::{db_of, db_value, SILENT};
 use crate::resampler::{convert_channels, octaves, Convert};
+use dsd_signal::fft::rfft;
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
@@ -39,6 +50,8 @@ const LIMIT_THDN_DB: f64 = -40.0;
 const LIMIT_SHORT_DB: f64 = 0.3;
 /// A reading less than this above that of the test signal is an upper limit: twice its power.
 const FLOOR_MARGIN_DB: f64 = 3.0;
+/// The search for the highest level that comes through: nine levels in each of these steps.
+const SEARCH_STEPS_DB: [f64; 2] = [1.0, 0.1];
 
 /// Seconds before a part is read, after it, and after the last part.
 const LEAD_S: f64 = 0.3;
@@ -47,8 +60,35 @@ const END_S: f64 = 0.5;
 /// What is read of a noise part, and of a tone part once the notch has settled.
 const NOISE_S: f64 = 4.2;
 const TONE_S: f64 = 0.5;
+/// What is read of two tones: a whole second and what the low-pass needs.
+const PAIR_S: f64 = 1.1;
 /// The notch settles in this many periods of its tone.
 const SETTLE_PERIODS: f64 = 15.0;
+
+/// Two tones and what is read beside them, in Hz. Each tone has its part of full scale; together they peak there.
+struct Pair {
+    tones: [(u32, f64); 2],
+    /// The tone that the products are read against.
+    against: u32,
+    products: [u32; 2],
+}
+
+/// The difference and the lower third-order product. The upper one, 22 kHz, is outside the band.
+const DIFFERENCE: Pair = Pair {
+    tones: [(18_000, 0.5), (20_000, 0.5)],
+    against: 18_000,
+    products: [2_000, 16_000],
+};
+/// The first sideband on each side of the upper tone.
+const MODULATION: Pair = Pair {
+    tones: [(41, 0.8), (7_993, 0.2)],
+    against: 7_993,
+    products: [7_952, 8_034],
+};
+/// The floor of a line is the mean power of the lines this far from it on both sides, in Hz.
+const BESIDE_HZ: std::ops::RangeInclusive<usize> = 5..=20;
+/// A product less than this above its floor is an upper limit.
+const LINE_MARGIN_DB: f64 = 12.0;
 
 /// THD+N of a tone, read through low-pass and notch. Levels are in dBFS, 0 dB is the RMS of a full-scale sine.
 pub struct Thdn {
@@ -69,6 +109,38 @@ impl Thdn {
 pub struct Noise {
     pub unweighted_dbfs: f64,
     pub ccir_rms_dbfs: f64,
+}
+
+/// One product of two tones.
+pub struct Product {
+    pub hz: f64,
+    /// Against the reference tone.
+    pub db: f64,
+    /// The noise beside it, in the same unit.
+    pub floor_db: f64,
+}
+
+/// The products of two tones.
+pub struct Imd {
+    /// The level of the reference tone.
+    pub reference_dbfs: f64,
+    pub products: Vec<Product>,
+}
+
+impl Imd {
+    /// All products together, as the root of the sum of squares; not a number for silence.
+    pub fn sum_db(&self) -> f64 {
+        power_sum(self.products.iter().map(|p| p.db))
+    }
+
+    /// Their floors together.
+    pub fn floor_db(&self) -> f64 {
+        power_sum(self.products.iter().map(|p| p.floor_db))
+    }
+}
+
+fn power_sum(db: impl Iterator<Item = f64>) -> f64 {
+    10.0 * db.map(|v| 10f64.powf(v / 10.0)).sum::<f64>().log10()
 }
 
 fn mean_square(x: &[f64]) -> f64 {
@@ -158,9 +230,64 @@ pub fn noise(x: &[f64], fs: f64, hz: Option<f64>) -> Result<Noise> {
     })
 }
 
-/// One part of the test signal; no tone is dither alone. Times are in seconds.
+/// Difference-frequency distortion: 2 and 16 kHz against 18 kHz, for equal tones at 18 and 20 kHz. `x` holds a second or more.
+pub fn difference_frequency(x: &[f64], fs: f64) -> Result<Imd> {
+    intermodulation(x, fs, &DIFFERENCE)
+}
+
+/// Modulation distortion: 7952 and 8034 Hz against 7993 Hz, for 41 and 7993 Hz at 4:1. `x` holds a second or more.
+pub fn modulation(x: &[f64], fs: f64) -> Result<Imd> {
+    intermodulation(x, fs, &MODULATION)
+}
+
+fn intermodulation(x: &[f64], fs: f64, pair: &Pair) -> Result<Imd> {
+    let y = low_pass(x, fs)?;
+    let rate = fs as usize;
+    let seconds = y.len() / rate;
+    if seconds == 0 || rate as f64 != fs {
+        return Err(Error::Invalid(
+            "the products of two tones need a whole second at a rate of whole Hz".into(),
+        ));
+    }
+    let n = seconds * rate;
+    let spectrum = rfft(&y[y.len() - n..], n);
+    let power = |hz: usize| spectrum[hz * seconds].norm_sqr();
+    let reference = power(pair.against as usize);
+    let against = |p: f64| 10.0 * (p / reference).log10();
+    let products = pair
+        .products
+        .iter()
+        .map(|&hz| {
+            let line = hz as usize;
+            let beside: f64 = BESIDE_HZ
+                .map(|d| (power(line - d) + power(line + d)) / 2.0)
+                .sum();
+            Product {
+                hz: f64::from(hz),
+                db: against(power(line)),
+                floor_db: against(beside / BESIDE_HZ.count() as f64),
+            }
+        })
+        .collect();
+    // a sine has the amplitude 2 |X| / n
+    Ok(Imd {
+        reference_dbfs: 10.0 * (4.0 * reference).log10() - 20.0 * (n as f64).log10(),
+        products,
+    })
+}
+
+/// What a part of the test signal holds under its dither.
+#[derive(Clone, Copy)]
+enum Played {
+    Nothing,
+    /// Hz and dBFS.
+    Tone(f64, f64),
+    Two(&'static Pair),
+}
+
+/// One part of the test signal. Times are in seconds.
 struct Part {
-    tone: Option<(f64, f64)>,
+    played: Played,
     start: f64,
     read: f64,
 }
@@ -171,33 +298,63 @@ impl Part {
     }
 }
 
-/// Dither alone, the tone for the dynamic range, then the levels from the lowest up, then the tones of each of `TONES_DBFS`.
-fn parts() -> Vec<Part> {
-    let mut tones = vec![None, Some((TONE_HZ, RANGE_DBFS))];
-    tones.extend(levels().map(|l| Some((TONE_HZ, l))));
-    for l in TONES_DBFS {
-        tones.extend(octaves(20_000.0).into_iter().map(|hz| Some((hz, l))));
-    }
+/// These many seconds are read of each, one after the other.
+fn schedule(all: impl IntoIterator<Item = (Played, f64)>) -> Vec<Part> {
     let mut at = 0.0;
-    tones
-        .into_iter()
-        .enumerate()
-        .map(|(i, tone)| {
-            let read = match tone {
-                Some((hz, _)) if i > 1 => TONE_S + SETTLE_PERIODS / hz,
-                _ => NOISE_S,
-            };
+    all.into_iter()
+        .map(|(played, read)| {
             let start = at + LEAD_S;
-            let part = Part { tone, start, read };
+            let part = Part {
+                played,
+                start,
+                read,
+            };
             at = part.end();
             part
         })
         .collect()
 }
 
+fn tone(hz: f64, dbfs: f64) -> (Played, f64) {
+    (Played::Tone(hz, dbfs), TONE_S + SETTLE_PERIODS / hz)
+}
+
+/// Dither alone, the tone for the dynamic range, then the levels from the lowest up, then the tones of each of `TONES_DBFS`, then
+/// the two pairs.
+fn parts() -> Vec<Part> {
+    let mut all = vec![
+        (Played::Nothing, NOISE_S),
+        (Played::Tone(TONE_HZ, RANGE_DBFS), NOISE_S),
+    ];
+    all.extend(levels().map(|l| tone(TONE_HZ, l)));
+    for l in TONES_DBFS {
+        all.extend(octaves(20_000.0).into_iter().map(|hz| tone(hz, l)));
+    }
+    all.extend([&DIFFERENCE, &MODULATION].map(|p| (Played::Two(p), PAIR_S)));
+    schedule(all)
+}
+
 fn levels() -> impl Iterator<Item = f64> {
     let steps = (-LOWEST_DBFS / STEP_DB) as usize;
     (0..=steps).map(|i| LOWEST_DBFS + STEP_DB * i as f64)
+}
+
+/// Two tones that leave just the room for the dither at their peak.
+fn two(pair: &Pair, rate: u32, n: usize) -> Result<Vec<f64>> {
+    let most = highest_peak(BITS)?;
+    let turn = |hz: u32, k: usize| {
+        (u64::from(hz) * k as u64 % u64::from(rate)) as f64 / f64::from(rate)
+    };
+    Ok((0..n)
+        .map(|k| {
+            let sum: f64 = pair
+                .tones
+                .iter()
+                .map(|&(hz, share)| share * (2.0 * PI * turn(hz, k)).sin())
+                .sum();
+            (most * sum).clamp(-most, most)
+        })
+        .collect())
 }
 
 /// The test signal at `rate`. Another `seed` gives other dither. Made in pieces, so that the memory for it is its own size.
@@ -206,12 +363,13 @@ fn signal(parts: &[Part], rate: u32, seed: u64) -> Result<Vec<f64>> {
     let mut x = vec![];
     let ends = parts.iter().map(Part::end);
     let last = parts.last().map_or(0.0, Part::end) + END_S;
-    let tones = parts.iter().map(|p| p.tone).chain([None]);
-    for (i, (tone, end)) in tones.zip(ends.chain([last])).enumerate() {
+    let played = parts.iter().map(|p| p.played).chain([Played::Nothing]);
+    for (i, (played, end)) in played.zip(ends.chain([last])).enumerate() {
         let n = (end * fs).round() as usize - x.len();
-        let clean = match tone {
-            Some((hz, level)) => undithered(hz, level, BITS, fs, n)?,
-            None => vec![0.0; n],
+        let clean = match played {
+            Played::Tone(hz, level) => undithered(hz, level, BITS, fs, n)?,
+            Played::Two(pair) => two(pair, rate, n)?,
+            Played::Nothing => vec![0.0; n],
         };
         x.extend(dithered(&clean, BITS, seed + i as u64)?);
     }
@@ -222,33 +380,53 @@ fn signal(parts: &[Part], rate: u32, seed: u64) -> Result<Vec<f64>> {
 struct Readings {
     idle: Noise,
     beside_tone: Noise,
-    /// One for each part from the third on.
+    /// One for each part with one tone, from the third part on.
     tones: Vec<Thdn>,
+    difference: Imd,
+    modulation: Imd,
+}
+
+/// What is read of the part `p` in `y`, which comes `delay` seconds late.
+fn piece<'a>(y: &'a [f64], p: &Part, rate: u32, delay: f64) -> Result<&'a [f64]> {
+    let fs = f64::from(rate);
+    let at = ((p.start + delay) * fs).round();
+    let n = (p.read * fs) as usize;
+    let from = (at >= 0.0).then_some(at as usize);
+    from.and_then(|a| y.get(a..a + n))
+        .ok_or_else(|| Error::Format("the output ends before the last tone".into()))
+}
+
+/// THD+N of every part that holds one tone.
+fn read_tones(
+    parts: &[Part],
+    y: &[f64],
+    rate: u32,
+    delay: f64,
+    ctl: &dyn Control,
+) -> Result<Vec<Thdn>> {
+    let mut out = vec![];
+    for p in parts {
+        if ctl.cancelled() {
+            return Err(Error::Cancelled);
+        }
+        if let Played::Tone(hz, _) = p.played {
+            out.push(thdn(piece(y, p, rate, delay)?, f64::from(rate), hz)?);
+        }
+    }
+    Ok(out)
 }
 
 /// Reads the parts from `y`, which comes `delay` seconds late.
 fn read(parts: &[Part], y: &[f64], rate: u32, delay: f64, ctl: &dyn Control) -> Result<Readings> {
     let fs = f64::from(rate);
-    let piece = |p: &Part| {
-        let at = ((p.start + delay) * fs).round();
-        let n = (p.read * fs) as usize;
-        let from = (at >= 0.0).then_some(at as usize);
-        from.and_then(|a| y.get(a..a + n))
-            .ok_or_else(|| Error::Format("the output ends before the last tone".into()))
-    };
-    let tones = parts[2..]
-        .iter()
-        .map(|p| {
-            if ctl.cancelled() {
-                return Err(Error::Cancelled);
-            }
-            thdn(piece(p)?, fs, p.tone.map_or(TONE_HZ, |t| t.0))
-        })
-        .collect::<Result<_>>()?;
+    let part = |i: usize| piece(y, &parts[i], rate, delay);
+    let pairs = parts.len() - 2;
     Ok(Readings {
-        idle: noise(piece(&parts[0])?, fs, None)?,
-        beside_tone: noise(piece(&parts[1])?, fs, Some(TONE_HZ))?,
-        tones,
+        idle: noise(part(0)?, fs, None)?,
+        beside_tone: noise(part(1)?, fs, Some(TONE_HZ))?,
+        tones: read_tones(&parts[2..], y, rate, delay, ctl)?,
+        difference: difference_frequency(part(pairs)?, fs)?,
+        modulation: modulation(part(pairs + 1)?, fs)?,
     })
 }
 
@@ -257,35 +435,119 @@ fn above_floor(got: f64, floor: f64) -> bool {
     got > floor + FLOOR_MARGIN_DB
 }
 
+/// One row of THD+N: `got` of the output and `test` of the test signal.
+fn thdn_row(hz: f64, input: f64, got: &Thdn, test: &Thdn) -> Value {
+    let (ratio, floor) = (got.ratio_db(), test.ratio_db());
+    json!({
+        "hz": hz,
+        "input_dbfs": input,
+        "output_dbfs": db_value(got.total_dbfs),
+        "thdn_db": db_value(ratio),
+        "floor_db": db_value(floor),
+        "at_floor": !ratio.is_nan() && !above_floor(ratio, floor),
+    })
+}
+
+fn imd_figures(pair: &Pair, got: &Imd) -> Value {
+    let (sum, floor) = (got.sum_db(), got.floor_db());
+    let products: Vec<Value> = got
+        .products
+        .iter()
+        .map(|p| json!({"hz": p.hz, "db": db_value(p.db), "floor_db": db_value(p.floor_db)}))
+        .collect();
+    json!({
+        "tones_hz": pair.tones.map(|t| t.0),
+        "reference_hz": pair.against,
+        "reference_dbfs": db_value(got.reference_dbfs),
+        "imd_db": db_value(sum),
+        "floor_db": db_value(floor),
+        "at_floor": sum <= floor + LINE_MARGIN_DB,
+        "products": products,
+    })
+}
+
+/// The level of the output against that of the input, read at `GAIN_DBFS`.
+fn gain_db(got: &Readings) -> f64 {
+    let at = levels().position(|l| l == GAIN_DBFS);
+    at.map_or(f64::NAN, |i| got.tones[i].total_dbfs - GAIN_DBFS)
+}
+
+/// Does 997 Hz at `input` come through: is THD+N low enough, and the output not short of what the gain makes of it?
+fn comes_through(input: f64, got: &Thdn, gain: f64) -> bool {
+    got.ratio_db() <= LIMIT_THDN_DB && input + gain - got.total_dbfs <= LIMIT_SHORT_DB
+}
+
+/// The highest level at which 997 Hz comes through, and THD+N from there down in steps of `STEP_DB`, against the output level.
+/// `play` converts 997 Hz at some levels and reads the output and the test signal.
+fn maximum_level(
+    got: &Readings,
+    by_level: &Value,
+    play: impl Fn(&[f64]) -> Result<Vec<(Thdn, Thdn)>>,
+) -> Result<(Value, Value)> {
+    let gain = gain_db(got);
+    let first: Vec<(f64, f64)> = levels()
+        .zip(&got.tones)
+        .filter(|(l, t)| comes_through(*l, t, gain))
+        .map(|(l, t)| (l, t.total_dbfs))
+        .collect();
+    let Some(&(mut input, mut output)) = first.last() else {
+        let why = format!("997 Hz comes through at no level from {LOWEST_DBFS} to 0 dBFS");
+        return Ok((json!({"found": false, "why": why}), json!([])));
+    };
+    let at_full_scale = input == 0.0;
+    let mut rows = by_level.clone();
+    if !at_full_scale {
+        for step in SEARCH_STEPS_DB {
+            let tried: Vec<f64> = (1..10)
+                .map(|k| ((input + step * f64::from(k)) * 10.0).round() / 10.0)
+                .collect();
+            for (&l, (t, _)) in tried.iter().zip(&play(&tried)?) {
+                if comes_through(l, t, gain) {
+                    (input, output) = (l, t.total_dbfs);
+                }
+            }
+        }
+        let mut down: Vec<f64> = (0..)
+            .map(|k| input - STEP_DB * f64::from(k))
+            .take_while(|&l| l >= LOWEST_DBFS)
+            .collect();
+        down.reverse();
+        rows = down
+            .iter()
+            .zip(play(&down)?)
+            .map(|(&l, (g, t))| thdn_row(TONE_HZ, l, &g, &t))
+            .collect();
+    }
+    let level = json!({
+        "found": true,
+        "input_dbfs": input,
+        "output_dbfs": db_value(output),
+        "at_full_scale": at_full_scale,
+        "step_db": SEARCH_STEPS_DB[1],
+        "limit_thdn_db": LIMIT_THDN_DB,
+        "limit_short_db": LIMIT_SHORT_DB,
+    });
+    Ok((level, rows))
+}
+
 fn figures(parts: &[Part], got: &Readings, test: &Readings) -> Value {
     let rows: Vec<Value> = parts[2..]
         .iter()
-        .zip(got.tones.iter().zip(&test.tones))
-        .map(|(p, (g, t))| {
-            let (hz, input) = p.tone.unwrap_or_default();
-            let (ratio, floor) = (g.ratio_db(), t.ratio_db());
-            json!({
-                "hz": hz,
-                "input_dbfs": input,
-                "output_dbfs": db_value(g.total_dbfs),
-                "thdn_db": db_value(ratio),
-                "floor_db": db_value(floor),
-                "at_floor": !ratio.is_nan() && !above_floor(ratio, floor),
-            })
+        .filter_map(|p| match p.played {
+            Played::Tone(hz, input) => Some((hz, input)),
+            _ => None,
         })
+        .zip(got.tones.iter().zip(&test.tones))
+        .map(|((hz, input), (g, t))| thdn_row(hz, input, g, t))
         .collect();
     let steps = levels().count();
     let (by_level, by_frequency) = rows.split_at(steps);
-    let output = |dbfs: f64| levels().position(|l| l == dbfs).map(|i| &got.tones[i]);
-    let (full, reference) = (output(0.0), output(GAIN_DBFS));
-    let total = |t: Option<&Thdn>| t.map_or(f64::NAN, |t| t.total_dbfs);
-    let gain = total(reference) - GAIN_DBFS;
-    let short = gain - total(full);
-    let distortion = full.map_or(f64::NAN, Thdn::ratio_db);
+    let full = &got.tones[steps - 1];
+    let gain = gain_db(got);
 
     let range = |full: f64, noise: f64| full - noise;
     let (dr, dr_test) = (
-        range(total(full), got.beside_tone.ccir_rms_dbfs),
+        range(full.total_dbfs, got.beside_tone.ccir_rms_dbfs),
         range(0.0, test.beside_tone.ccir_rms_dbfs),
     );
     let idle_floor = test.idle.ccir_rms_dbfs + gain;
@@ -295,17 +557,17 @@ fn figures(parts: &[Part], got: &Readings, test: &Readings) -> Value {
         "notch_q": crate::aes17::NOTCH_Q,
         "input_bits": BITS,
         "full_scale": {
-            "output_dbfs": db_value(total(full)),
-            "short_by_db": db_value(short),
-            "thdn_db": db_value(distortion),
-            "comes_through": distortion <= LIMIT_THDN_DB && short <= LIMIT_SHORT_DB,
+            "output_dbfs": db_value(full.total_dbfs),
+            "short_by_db": db_value(gain - full.total_dbfs),
+            "thdn_db": db_value(full.ratio_db()),
+            "comes_through": comes_through(0.0, full, gain),
         },
         "thdn_against_level": by_level,
         "thdn_against_frequency": by_frequency,
         "dynamic_range": {
             "input_dbfs": RANGE_DBFS,
             "ccir_rms_db": db_value(dr),
-            "unweighted_db": db_value(range(total(full), got.beside_tone.unweighted_dbfs)),
+            "unweighted_db": db_value(range(full.total_dbfs, got.beside_tone.unweighted_dbfs)),
             "highest_that_can_be_read_db": db_value(dr_test),
             "at_floor": dr >= dr_test - FLOOR_MARGIN_DB,
         },
@@ -315,6 +577,8 @@ fn figures(parts: &[Part], got: &Readings, test: &Readings) -> Value {
             "floor_db": db_value(idle_floor),
             "at_floor": !above_floor(got.idle.ccir_rms_dbfs, idle_floor),
         },
+        "difference_frequency": imd_figures(&DIFFERENCE, &got.difference),
+        "modulation": imd_figures(&MODULATION, &got.modulation),
     })
 }
 
@@ -332,26 +596,67 @@ pub(crate) fn measure(
         return Ok(vec![not(why); delays.len()]);
     }
     let parts = parts();
-    let x = (0..delays.len() as u64)
-        .map(|c| signal(&parts, from, 1000 * (c + 1)))
-        .collect::<Result<Vec<_>>>()?;
-    let test = read(&parts, &x[0], from, 0.0, ctl)?;
-    let mut work = crate::device::Work::new(None)?;
-    let converted = convert_channels(&x, from, to, with, &mut work);
-    drop(x);
-    let y = match converted {
-        Ok((y, _)) => y,
+    let (x, y) = match play(with, (from, to), &parts, delays.len(), 0) {
+        Ok(v) => v,
         Err(Error::Cancelled) => return Err(Error::Cancelled),
         Err(e) => return Ok(vec![not(e.to_string()); delays.len()]),
     };
-    y.iter()
+    let test = read(&parts, &x[0], from, 0.0, ctl)?;
+    drop(x);
+    let readings: Vec<Result<Readings>> = y
+        .iter()
         .zip(delays)
-        .map(|(y, &delay)| match read(&parts, y, to, delay, ctl) {
-            Ok(r) => Ok(figures(&parts, &r, &test)),
-            Err(Error::Cancelled) => Err(Error::Cancelled),
-            Err(e) => Ok(not(e.to_string())),
+        .map(|(y, &delay)| read(&parts, y, to, delay, ctl))
+        .collect();
+    drop(y);
+    // all channels play the levels of the one that is read, as a limiter may act on all of them together
+    let at_levels = |channel: usize, inputs: &[f64]| -> Result<Vec<(Thdn, Thdn)>> {
+        let parts = schedule(inputs.iter().map(|&l| tone(TONE_HZ, l)));
+        let (x, y) = play(with, (from, to), &parts, delays.len(), 500)?;
+        let got = read_tones(&parts, &y[channel], to, delays[channel], ctl)?;
+        let test = read_tones(&parts, &x[channel], from, 0.0, ctl)?;
+        Ok(got.into_iter().zip(test).collect())
+    };
+    readings
+        .into_iter()
+        .enumerate()
+        .map(|(channel, r)| {
+            let r = match r {
+                Ok(r) => r,
+                Err(Error::Cancelled) => return Err(Error::Cancelled),
+                Err(e) => return Ok(not(e.to_string())),
+            };
+            let mut f = figures(&parts, &r, &test);
+            let found = maximum_level(&r, &f["thdn_against_level"], |l| at_levels(channel, l));
+            let (level, rows) = match found {
+                Err(Error::Cancelled) => return Err(Error::Cancelled),
+                Err(e) => (json!({"found": false, "why": e.to_string()}), json!([])),
+                Ok(v) => v,
+            };
+            f["maximum_level"] = level;
+            f["thdn_against_output_level"] = rows;
+            Ok(f)
         })
         .collect()
+}
+
+/// The channels of a file, each with its samples.
+type Channels = Vec<Vec<f64>>;
+
+/// The test signal of `parts` for every channel, each with its own dither, and what the converter makes of it.
+fn play(
+    with: &Convert,
+    (from, to): (u32, u32),
+    parts: &[Part],
+    channels: usize,
+    seed: u64,
+) -> Result<(Channels, Channels)> {
+    let x = (1..=channels as u64)
+        .map(|c| signal(parts, from, 1000 * c + seed))
+        .collect::<Result<Channels>>()?;
+    let mut work = crate::device::Work::new(None)?;
+    let (y, _) = convert_channels(&x, from, to, with, &mut work)?;
+    Ok((x, y))
 }
 
 /// The figures as lines of a table: name and text.
@@ -407,6 +712,26 @@ pub(crate) fn lines(r: &Value) -> Vec<(&'static str, String)> {
             ),
         ));
     }
+    let m = &r["maximum_level"];
+    out.push((
+        "maximum level",
+        match m["why"].as_str() {
+            Some(why) => format!("not found: {why}"),
+            None => format!(
+                "{} dBFS in, {} dBFS out, at 997 Hz",
+                num(&m["input_dbfs"]),
+                num(&m["output_dbfs"])
+            ),
+        },
+    ));
+    out.push((
+        "IMD",
+        format!(
+            "{} dB with 18 and 20 kHz, {} dB with 41 and 7993 Hz at 4:1",
+            limit(&r["difference_frequency"], "imd_db", "<"),
+            limit(&r["modulation"], "imd_db", "<")
+        ),
+    ));
     let d = &r["dynamic_range"];
     out.push((
         "dynamic range",

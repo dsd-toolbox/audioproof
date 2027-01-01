@@ -17,7 +17,7 @@
 //! `gcd(bin, fs)`-th bin; only those bins are counted. The rounding of the output file is a second floor. A level less than
 //! [`LINE_MARGIN_DB`] above its floor is an upper limit.
 //!
-//! **Filters.** THD+N, dynamic range and idle noise as an analyser reads them come from a file of their own ([`crate::filtered`]).
+//! **Filters.** THD+N, dynamic range, idle noise, maximum level and intermodulation as an analyser reads them come from a file of their own ([`crate::filtered`]).
 //!
 //! **Two channels.** With `--channels 2` both channels are measured at the same time, and each plays its tones in another order, so
 //! that no two tones of the same frequency meet. While one is silent the other plays 1 kHz at -1 dBFS.
@@ -36,7 +36,7 @@ use crate::filtered;
 use crate::levels::{db_of, db_value, SILENT};
 use crate::outformat::AudioFormat;
 use crate::pcm::PcmStream;
-use crate::resampler::{convert_channels, convert_signal, db, gcd, with, Convert};
+use crate::resampler::{self, convert_channels, convert_signal, db, gcd, with, Convert};
 use crate::stereo;
 use crate::wav::{write_wav, Subtype};
 use dsd_signal::fft::rfft;
@@ -878,6 +878,16 @@ fn compared() -> Vec<(String, String, &'static str)> {
             "filtered/idle_noise/ccir_rms_dbfs",
             "lower",
         ),
+        (
+            "Difference-frequency distortion",
+            "filtered/difference_frequency/imd_db",
+            "lower",
+        ),
+        (
+            "Modulation distortion",
+            "filtered/modulation/imd_db",
+            "lower",
+        ),
         ("Response, lowest", "response/lowest_db", "abs"),
         ("Response, highest", "response/highest_db", "abs"),
     ] {
@@ -934,6 +944,18 @@ fn check_channels(stage: &Convert, rate: u32) -> Result<Value> {
     stereo::check_outputs(&y, rate)
 }
 
+/// Adds the crosstalk to a check that found the channels in order.
+fn add_crosstalk(check: &mut Value, stage: &Convert, rate: u32, delay: f64) -> Result<()> {
+    if check["order"] == "as_given" {
+        check["crosstalk"] = match resampler::crosstalk(stage, rate, rate, delay) {
+            Err(Error::Cancelled) => return Err(Error::Cancelled),
+            Err(e) => json!({"tested": false, "why": e.to_string()}),
+            Ok(c) => c,
+        };
+    }
+    Ok(())
+}
+
 /// Does the stage convert a short file with two channels, and not one with one?
 fn stereo_only(stage: &Convert, rate: u32) -> Result<bool> {
     let [x, _] = stereo::check_signal(rate);
@@ -957,12 +979,13 @@ fn measure_channels(
 ) -> Result<(Value, Option<String>)> {
     Plan::new(rate)?;
     if channels == 2 {
-        let check = check_channels(stage, rate)?;
+        let mut check = check_channels(stage, rate)?;
         let fault = stereo::problem(&check);
         if check["order"] != "as_given" {
             return Err(Error::Format(fault.unwrap_or_default()));
         }
         let mut r = measure_both(stage, rate, target, ctl)?;
+        add_crosstalk(&mut check, stage, rate, delay_s(&r))?;
         r["channels"] = check;
         return Ok((r, fault));
     }
@@ -979,7 +1002,7 @@ fn measure_channels(
         r => r?,
     };
     // a stage for one channel is measured all the same
-    let (check, fault) = match check_channels(stage, rate) {
+    let (mut check, fault) = match check_channels(stage, rate) {
         Err(Error::Cancelled) => return Err(Error::Cancelled),
         Err(e) => (json!({"not_checked": e.to_string()}), None),
         Ok(c) => {
@@ -987,6 +1010,7 @@ fn measure_channels(
             (c, fault)
         }
     };
+    add_crosstalk(&mut check, stage, rate, delay_s(&r))?;
     r["channels"] = check;
     Ok((r, fault))
 }
@@ -1081,6 +1105,11 @@ fn check_text(c: &Value) -> String {
     };
     let remarks = c["remarks"].as_array().into_iter().flatten();
     parts.extend(remarks.filter_map(|r| r.as_str().map(String::from)));
+    if let Some(why) = c["crosstalk"]["why"].as_str() {
+        parts.push(format!("crosstalk not tested: {why}"));
+    } else if let Some(x) = resampler::strongest_crosstalk(c) {
+        parts.push(format!("strongest crosstalk {x:.0} dB"));
+    }
     parts.join("; ")
 }
 
@@ -1349,6 +1378,37 @@ mod tests {
         let swapped = stage(|x| x.reverse());
         let e = measure_channels(&swapped, RATE, None, 2, &NoControl).unwrap_err();
         assert!(e.to_string().contains("swapped"), "{e}");
+    }
+
+    /// Both channels 0.3 s late, 0.01 % of the left one in the right one, which also clips at 0.9.
+    #[test]
+    fn crosstalk_and_the_maximum_level_are_those_of_each_channel() {
+        let bad = stage(|x| {
+            for c in x.iter_mut() {
+                let n = c.len();
+                c.splice(0..0, vec![0.0; 13_230]);
+                c.truncate(n);
+            }
+            if let [l, r] = &mut x[..] {
+                r.iter_mut()
+                    .zip(l)
+                    .for_each(|(r, l)| *r = (*r + 1e-4 * *l).clamp(-0.9, 0.9));
+            }
+        });
+        let (r, _) = measure_channels(&bad, RATE, None, 2, &NoControl).unwrap();
+        let rows = r["channels"]["crosstalk"]["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 12);
+        for row in rows {
+            let there = db_of(&row["left_to_right_db"]).unwrap();
+            assert!((there + 80.0).abs() < 0.05, "{row}");
+            assert!(db_of(&row["right_to_left_db"]).unwrap() < -120.0, "{row}");
+        }
+        // by the Fourier series of a clipped sine, THD+N is -41.4 dB at -0.7 dBFS and -37.6 dB at -0.6 dBFS
+        let level = |v: &Value| v["filtered"]["maximum_level"]["input_dbfs"].as_f64();
+        assert_eq!((level(&r), level(&r["right"])), (Some(0.0), Some(-0.7)));
+        let text = table(&json!({"rates": [r], "errors": []}));
+        assert!(text.contains("strongest crosstalk -80 dB"), "{text}");
+        assert!(text.contains("-0.7 dBFS in, -0.7 dBFS out"), "{text}");
     }
 
     #[test]

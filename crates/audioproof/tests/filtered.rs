@@ -1,10 +1,10 @@
-//! THD+N, dynamic range and idle noise through low-pass, notch and CCIR-RMS weighting: signals and converters whose answer is a
+//! THD+N, dynamic range, idle noise, maximum level and intermodulation of PCM converters: signals and converters whose answer is a
 //! formula. The signals, the notch and the sums over frequency are calculated here.
 
 use audioproof::aes17::{ccir_weight_db, NOTCH_Q};
 use audioproof::control::NoControl;
 use audioproof::device::Work;
-use audioproof::filtered::{noise, thdn};
+use audioproof::filtered::{difference_frequency, modulation, noise, thdn};
 use audioproof::levels::db_of;
 use audioproof::pcm::PcmStream;
 use audioproof::rng::Pcg64;
@@ -145,8 +145,70 @@ fn white_noise_reads_as_its_share_of_the_band() {
     }
 }
 
+fn add(x: &mut [f64], y: &[f64]) {
+    x.iter_mut().zip(y).for_each(|(a, b)| *a += b);
+}
+
+#[test]
+fn the_products_of_two_tones_read_as_they_are() {
+    for fs in [44_100.0, 48_000.0, 192_000.0] {
+        let n = (1.1 * fs) as usize;
+        let mut x = sine(0.3, 18_000.0, fs, n);
+        // the upper tone, an offset and the product at 22 kHz do not count
+        for (amp, hz) in [
+            (0.2, 20_000.0),
+            (3e-5, 2000.0),
+            (4e-5, 16_000.0),
+            (1e-3, 22_000.0),
+        ] {
+            add(&mut x, &sine(amp, hz, fs, n));
+        }
+        x.iter_mut().for_each(|v| *v += 0.01);
+        let r = difference_frequency(&x, fs).unwrap();
+        near("18 kHz", r.reference_dbfs, db(0.3), 0.001);
+        near("2 kHz", r.products[0].db, db(1e-4), 0.001);
+        near("16 kHz", r.products[1].db, db(4e-5 / 0.3), 0.001);
+        near("both", r.sum_db(), db(5e-5 / 0.3), 0.001);
+        assert!(r.floor_db() < -200.0, "{}", r.floor_db());
+
+        let mut x = sine(0.4, 41.0, fs, n);
+        // the second pair of sidebands does not count
+        for (amp, hz) in [
+            (0.1, 7993.0),
+            (3e-5, 7952.0),
+            (4e-5, 8034.0),
+            (1e-3, 7911.0),
+            (1e-3, 8075.0),
+        ] {
+            add(&mut x, &sine(amp, hz, fs, n));
+        }
+        let r = modulation(&x, fs).unwrap();
+        near("7993 Hz", r.reference_dbfs, db(0.1), 0.001);
+        near("sidebands", r.sum_db(), db(5e-4), 0.001);
+        assert!(r.floor_db() < -200.0, "{}", r.floor_db());
+    }
+}
+
+/// A line of white noise holds its share of the power: 1 Hz of half the rate.
+#[test]
+fn the_floor_of_a_product_is_the_noise_beside_it() {
+    let (fs, rms) = (48_000.0, 1e-4);
+    let mut x = sine(0.5, 18_000.0, fs, 48_000);
+    add(&mut x, &white(rms, 48_000, 3));
+    let r = difference_frequency(&x, fs).unwrap();
+    let want = dbfs(rms) - 10.0 * (fs / 2.0).log10() - db(0.5);
+    for p in &r.products {
+        // the mean of 32 lines: one standard deviation is 0.8 dB
+        near("floor", p.floor_db, want, 2.5);
+        assert!(p.db < p.floor_db + 12.0);
+    }
+}
+
 #[test]
 fn what_cannot_be_read_is_an_error() {
+    assert!(modulation(&[0.0; 47_999], 48_000.0).is_err(), "no second");
+    let silent = difference_frequency(&[0.0; 48_000], 48_000.0).unwrap();
+    assert!(silent.sum_db().is_nan(), "silence has no distortion");
     assert!(thdn(&[0.0; 100], 48_000.0, 997.0).is_err(), "too short");
     assert!(noise(&[0.0; 100], 48_000.0, None).is_err(), "too short");
     assert!(noise(&[0.0; 40_000], 32_000.0, None).is_err(), "no band");
@@ -215,6 +277,23 @@ fn reads_the_polynomial(r: &Value, fs: f64) {
     assert_eq!(read, 5 + 2 * 10);
 }
 
+/// The products of [`polynomial`] against the upper or lower tone, for two tones of amplitude `a` and `b`.
+fn reads_the_products(r: &Value) {
+    // what the square and the cube of two sines give at the tone with amplitude `a`, and at the products
+    let at_tone = |a: f64, b: f64| a + B * (0.75 * a.powi(3) + 1.5 * a * b * b);
+    let (second, third) = (A * 0.25, 0.75 * B * 0.125);
+    let d = &r["difference_frequency"];
+    assert_eq!(d["tones_hz"], serde_json::json!([18_000, 20_000]));
+    let want = db(second.hypot(third) / at_tone(0.5, 0.5));
+    near("difference-frequency", num(&d["imd_db"]), want, 0.01);
+    let want = db(third / at_tone(0.5, 0.5));
+    near("third order", num(&d["products"][1]["db"]), want, 0.01);
+    let m = &r["modulation"];
+    let want = db(A * 0.8 * 0.2 * 2f64.sqrt() / at_tone(0.2, 0.8));
+    near("modulation", num(&m["imd_db"]), want, 0.01);
+    assert_eq!((&d["at_floor"], &m["at_floor"]), (&false.into(), &false.into()));
+}
+
 #[test]
 fn a_stage_with_two_harmonics_reads_as_its_formula() {
     for rate in [48_000, 96_000] {
@@ -226,6 +305,7 @@ fn a_stage_with_two_harmonics_reads_as_its_formula() {
                 .collect()
         });
         reads_the_polynomial(&r, f64::from(rate));
+        reads_the_products(&r);
         assert_eq!(r["full_scale"]["comes_through"], true);
     }
 }
@@ -250,6 +330,7 @@ fn a_converter_with_two_harmonics_reads_as_its_formula() {
     let r = resampler::measure_pair(&converter, from, to, &NoControl).unwrap();
     assert_eq!(r["filtered"]["tested"], true, "{}", r["filtered"]);
     reads_the_polynomial(&r["filtered"], f64::from(to));
+    reads_the_products(&r["filtered"]);
 }
 
 #[test]
@@ -314,6 +395,13 @@ fn a_stage_that_changes_nothing_reads_the_floor() {
     assert_eq!(r["idle_noise"]["at_floor"], true);
     assert_eq!(r["full_scale"]["comes_through"], true);
     near("level", num(&r["full_scale"]["output_dbfs"]), 0.0, 1e-4);
+    for key in ["difference_frequency", "modulation"] {
+        assert_eq!(r[key]["at_floor"], true, "{}", r[key]);
+        assert!(num(&r[key]["imd_db"]) < -200.0, "{}", r[key]);
+    }
+    assert_eq!(r["maximum_level"]["at_full_scale"], true);
+    assert_eq!(r["maximum_level"]["input_dbfs"], 0.0);
+    assert_eq!(r["thdn_against_output_level"], r["thdn_against_level"]);
 }
 
 #[test]
@@ -342,6 +430,49 @@ fn full_scale_that_is_clipped_is_named() {
         0.02,
     );
     assert!(num(&full["thdn_db"]) > -40.0);
+    // by the Fourier series of a clipped sine, THD+N is -41.37 dB at -5.8 dBFS and -37.63 dB at -5.7 dBFS
+    let level = &r["maximum_level"];
+    assert_eq!(level["input_dbfs"], -5.8, "{level}");
+    near("out", num(&level["output_dbfs"]), -5.841, 0.001);
+    let rows = r["thdn_against_output_level"].as_array().unwrap();
+    assert_eq!(rows.len(), 8);
+    assert_eq!(rows[0]["input_dbfs"], -75.8);
+    near("top", num(&rows[7]["thdn_db"]), -41.37, 0.02);
+    near("next", num(&rows[6]["output_dbfs"]), -15.8, 1e-4);
+    assert_eq!(rows[6]["at_floor"], true);
+}
+
+/// A limiter without distortion: above half of full scale only the level falls behind, by 0.3 dB at -5.72 dBFS.
+#[test]
+fn a_level_that_falls_behind_ends_the_range() {
+    let r = stage(48_000, |x| {
+        let block = 960;
+        let peaks: Vec<f64> = x
+            .chunks(block)
+            .map(|c| c.iter().fold(0.0, |m: f64, v| m.max(v.abs())))
+            .collect();
+        x.iter()
+            .enumerate()
+            .map(|(k, v)| {
+                let at = k / block;
+                let near = &peaks[at.saturating_sub(1)..(at + 2).min(peaks.len())];
+                v * (0.5 / near.iter().fold(0.5, |m: f64, v| m.max(*v)))
+            })
+            .collect()
+    });
+    let level = &r["maximum_level"];
+    assert_eq!(level["input_dbfs"], -5.8, "{level}");
+    near("out", num(&level["output_dbfs"]), db(0.5), 0.001);
+    assert_eq!(r["full_scale"]["comes_through"], false);
+}
+
+#[test]
+fn a_stage_that_lets_no_level_through_has_no_maximum() {
+    let r = stage(48_000, |x| x.iter().map(|v| v.signum() * 0.5).collect());
+    let level = &r["maximum_level"];
+    assert_eq!(level["found"], false, "{level}");
+    assert!(level["why"].as_str().unwrap().contains("at no level"));
+    assert_eq!(r["thdn_against_output_level"], serde_json::json!([]));
 }
 
 #[test]
@@ -364,7 +495,13 @@ fn a_rate_without_the_band_is_not_tested_and_the_table_says_it() {
         text.contains("not tested: the band up to 20 kHz needs rates of 44100 Hz or more"),
         "{text}"
     );
-    for name in ["THD+N, notch", "dynamic range", "idle noise"] {
+    for name in [
+        "THD+N, notch",
+        "maximum level",
+        "IMD",
+        "dynamic range",
+        "idle noise",
+    ] {
         assert_eq!(text.matches(name).count(), 1, "{name}: {text}");
     }
     let r = pcm_stage::run_channels(None, &[48_000], None, 2, &NoControl).unwrap();
