@@ -367,13 +367,22 @@ fn added_and_missing(
         )));
     }
     same_length(r, c, "Bleedless and Fullness need")?;
-    let mut c = ArrayTrack {
-        data: c.data.clone(),
-        rate: c.rate,
+    // only what both files have: silence in place of the rest would count as damage
+    let late = (delay_us.unwrap_or(0.0) * 1e-6 * f64::from(r.rate)).round() as isize;
+    let (skip_r, skip_c) = ((-late).max(0) as usize, late.max(0) as usize);
+    let n = r.length().saturating_sub(skip_r);
+    let n = n.min(c.length().saturating_sub(skip_c));
+    if n == 0 {
+        return Err(Error::Invalid(
+            "the two sounds have no part in common".into(),
+        ));
+    }
+    let part = |t: &ArrayTrack, skip: usize| -> Vec<Vec<f64>> {
+        t.data.iter().map(|x| x[skip..skip + n].to_vec()).collect()
     };
-    take_delay_away(&mut c, r.length(), delay_us);
-    let s = split(&r.data, &c.data, r.rate, ctl)?;
-    let place = |at: Option<f64>| at.map(round2);
+    let s = split(&part(r, skip_r), &part(c, skip_c), r.rate, ctl)?;
+    let skipped = skip_r as f64 / f64::from(r.rate);
+    let place = |at: Option<f64>| at.map(|t| round2(t + skipped));
     Ok(
         json!({"bleedless": s.bleedless, "fullness": s.fullness, "best": 100.0, "most_added_at_s": place(s.added_at),
         "most_missing_at_s": place(s.missing_at), "delay_removed": delay_us.is_some()}),

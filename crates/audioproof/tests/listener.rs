@@ -162,9 +162,12 @@ fn bleedless_and_fullness_take_the_delay_away_and_name_the_place() {
     assert_eq!(status, 0, "{text}");
     let s = &r["split"];
     assert_eq!(s["delay_removed"], true, "{r}");
-    assert!(s["bleedless"].as_f64().unwrap() > 90.0, "{r}");
-    // the last 0.1 s is not in the late file
-    assert!(s["most_missing_at_s"].as_f64().unwrap() > 4.5, "{r}");
+    // the last 0.1 s is not in the late file, and is not counted
+    assert!(s["bleedless"].as_f64().unwrap() > 99.9, "{r}");
+    assert!(s["fullness"].as_f64().unwrap() > 99.9, "{r}");
+    let early = each(&x, |c| [&c[4800..], &[0.0; 4800][..]].concat());
+    let (_, _, r) = f.run(&a, &f.wav("e.wav", &early, RATE), &[]);
+    assert!(r["split"]["fullness"].as_f64().unwrap() > 99.9, "{r}");
 
     let mut rng = Pcg64::seed(8);
     let mut noisy = x.clone();

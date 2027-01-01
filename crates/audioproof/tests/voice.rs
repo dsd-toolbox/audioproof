@@ -290,8 +290,11 @@ fn a_voice_that_is_too_quiet_is_found_at_its_place() {
             near(&q["from_s"], 2.1, 0.2);
             near(&q["to_s"], 3.4, 0.2);
         }
-        let low = r["lowest_level"]["db"].as_f64().unwrap();
-        assert!(low <= lowest + 0.5, "{db}: {low} after {lowest}");
+        // the softest second is in that note, and is as far down as it was put
+        let low = r["softest"]["db"].as_f64().unwrap();
+        assert!(low < lowest, "{db}: {low} after {lowest}");
+        assert!((low - db).abs() < 4.0, "{db}: {low}");
+        near(&r["softest"]["from_s"], 2.3, 0.35);
         lowest = low;
     }
     // all of it, over a silent bed: only its own song tells

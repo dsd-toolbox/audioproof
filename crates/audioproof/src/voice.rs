@@ -245,6 +245,18 @@ impl Sound {
         (found, sharp as f64 / all.max(1) as f64)
     }
 
+    /// The second of singing without a gap that is the softest: where it starts, and its loudest window in dB. So the end of a note,
+    /// which is always soft, does not count. `None` when the voice never sings for a second.
+    fn softest(&self) -> Option<(usize, f64)> {
+        let k: Vec<f64> = windows(&self.heard).into_iter().map(db).collect();
+        let n = PIECES - WINDOW + 1;
+        k.windows(n)
+            .enumerate()
+            .filter(|(_, w)| w.iter().all(|k| k - self.loudness > GAP_DB))
+            .map(|(i, w)| (i, w.iter().copied().fold(f64::NEG_INFINITY, f64::max)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
     /// Windows in which the voice is heard, but at least 15 dB below `usual`. A gap is no quiet voice.
     fn quiet(&self, usual: f64) -> Vec<(usize, usize, f64)> {
         let k: Vec<f64> = windows(&self.heard).into_iter().map(db).collect();
@@ -456,20 +468,13 @@ pub fn check(files: &Files, ctl: &dyn Control) -> Result<Value> {
             .total_cmp(&b["from_s"].as_f64().unwrap())
     });
 
-    let heard: Vec<f64> = windows(&voice.heard)
-        .into_iter()
-        .map(|p| match db(p) - voice.loudness {
-            d if d > GAP_DB => db(p) - usual,
-            _ => f64::INFINITY,
-        })
-        .collect();
-    let (low_at, low) = lowest(&heard);
+    let softest = voice.softest();
     let sharpness = |s: &(Vec<(usize, usize, f64)>, f64)| json!({"share": s.1, "loudest_db": loudest(&s.0).map(round2)});
     let mut out = json!({
         "file": files.voice.to_string_lossy(), "note": NOTE, "seconds": round2(voice.seconds), "rate": voice.rate,
         "channels": voice.channels, "level_db": round2(voice.level), "loudness_db": round2(voice.loudness),
         "starts": {"at_s": round2(first), "db": round2(starts)}, "ends": {"at_s": round2(last), "db": round2(ends)},
-        "lowest_level": {"db": round2(low), "at_s": round2(middle(low_at)), "against": if own.is_some() { "own_voice" } else { "voice" }},
+        "softest": {"db": softest.map(|s| round2(s.1 - usual)), "from_s": softest.map(|s| round2(seconds(s.0))), "against": if own.is_some() { "own_voice" } else { "voice" }},
     });
     if voice.high.is_empty() {
         out["sharpness"] = json!({"reason": "the sample rate is below 15000 Hz"});
@@ -498,10 +503,10 @@ pub fn table(v: &Value) -> String {
         None => "-".into(),
     };
     let mut s = format!(
-        "Voice:      {} s, loudness {} dB; lowest {} dB against its level{}, at {} s\nEnds:       begins at {} dB, ends at {} dB against its level; {GAP_DB:.0} dB is a gap\n",
-        n(&v["seconds"], 2), n(&v["loudness_db"], 1), n(&v["lowest_level"]["db"], 1),
-        if v["lowest_level"]["against"] == "own_voice" { " in its own song" } else { "" },
-        n(&v["lowest_level"]["at_s"], 2), n(&v["starts"]["db"], 0), n(&v["ends"]["db"], 0),
+        "Voice:      {} s, loudness {} dB; softest second {} dB against its level{}, from {} s\nEnds:       begins at {} dB, ends at {} dB against its level; {GAP_DB:.0} dB is a gap\n",
+        n(&v["seconds"], 2), n(&v["loudness_db"], 1), n(&v["softest"]["db"], 1),
+        if v["softest"]["against"] == "own_voice" { " in its own song" } else { "" },
+        n(&v["softest"]["from_s"], 2), n(&v["starts"]["db"], 0), n(&v["ends"]["db"], 0),
     );
     let sharp = |v: &Value| match v["share"].as_f64() {
         Some(x) => format!(
