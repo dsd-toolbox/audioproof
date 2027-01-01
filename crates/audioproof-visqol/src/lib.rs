@@ -604,7 +604,12 @@ fn finely_aligned(bank: &FilterBank, reference: &[f64], changed: &[f64], f: &Fou
 
 /// The support vector regression of `model/libsvm_nu_svr_model.txt`.
 fn predict(bands: &Frame) -> f64 {
-    let (head, vectors) = MODEL.split_once("\nSV\n").expect("the model file");
+    predict_by(MODEL, bands)
+}
+
+/// The line ends of `model` may be those of Windows.
+fn predict_by(model: &str, bands: &Frame) -> f64 {
+    let (head, vectors) = model.split_once("\nSV").expect("the model file");
     let named = |name: &str| -> f64 {
         let line = head.lines().find_map(|l| l.strip_prefix(name));
         line.and_then(|v| v.trim().parse().ok())
@@ -612,7 +617,7 @@ fn predict(bands: &Frame) -> f64 {
     };
     let gamma = named("gamma ");
     let mut sum = -named("rho ");
-    for line in vectors.lines() {
+    for line in vectors.trim_start().lines() {
         let mut words = line.split_ascii_whitespace();
         let weight: f64 = words
             .next()

@@ -54,6 +54,15 @@ fn the_model_gives_the_published_answer() {
     assert!((got - 4.30533).abs() < 1e-5, "{got}");
 }
 
+/// Git on Windows can write the model file with other line ends.
+#[test]
+fn the_line_ends_of_the_model_do_not_count() {
+    let unix = MODEL.replace("\r\n", "\n");
+    let windows = unix.replace('\n', "\r\n");
+    let bands = [0.9; BANDS];
+    assert_eq!(predict_by(&windows, &bands), predict_by(&unix, &bands));
+}
+
 /// Google's `kConformanceCastanetsIdentity`: the score of every file against itself.
 #[test]
 fn the_same_sound_gets_the_best_score() {
