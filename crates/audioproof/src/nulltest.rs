@@ -381,7 +381,7 @@ pub fn estimate_delay(
     }
     let n = n as usize;
     let span = (n1 as isize - n0 as isize - n as isize - 2 * max_lag).max(0) as usize;
-    let mut reads: Vec<(isize, Vec<f64>, f64)> = (0..8)
+    let reads: Vec<(isize, Vec<f64>, f64)> = (0..8)
         .map(|i| {
             let s = n0 as isize + max_lag + (span as f64 * (i as f64 + 0.5) / 8.0) as isize;
             let seg = a.read(ch, s, s + n as isize);
@@ -389,9 +389,9 @@ pub fn estimate_delay(
             (s, seg, e)
         })
         .collect();
-    reads.sort_by(|x, y| y.2.total_cmp(&x.2));
+    let mut reads = crate::levels::in_order(reads, |x| -x.2);
     reads.truncate(4);
-    reads.sort_by_key(|x| x.0);
+    let reads = crate::levels::in_order(reads, |x| x.0 as f64);
     let mut ds = Vec::new();
     let mut pols = Vec::new();
     let mut peaks = Vec::new();

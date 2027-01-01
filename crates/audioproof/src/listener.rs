@@ -227,13 +227,7 @@ pub fn rank(
     }
     let by = if seabass.is_some() { "two_f" } else { "visqol" };
     let score = |v: &Value| v[by]["score"].as_f64().unwrap_or(f64::NEG_INFINITY);
-    // each in its place: a sort of its own for so few would be 7 kB of program
-    let mut ranked: Vec<Value> = vec![];
-    for one in all {
-        let at = ranked.partition_point(|r| score(r) >= score(&one));
-        ranked.insert(at, one);
-    }
-    let all = ranked;
+    let all = crate::levels::in_order(all, |v| -score(v));
     let mut out = json!({"reference": reference.to_string_lossy(), "note": NOTE, "sorted_by": by});
     if judged {
         out["limits"] = json!({"visqol": limits.visqol, "two_f": limits.two_f});

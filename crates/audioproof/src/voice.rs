@@ -351,9 +351,7 @@ pub fn check(files: &Files, ctl: &dyn Control) -> Result<Value> {
 
     let mut found: Vec<Value> = vec![];
     let mut add = |kind: &str, from: f64, to: f64, value: Option<f64>, text: String| {
-        // in the order of their places
-        let at = found.partition_point(|f| f["from_s"].as_f64() <= Some(round2(from)));
-        found.insert(at, json!({"kind": kind, "from_s": round2(from), "to_s": round2(to), "value_db": value.map(round2), "text": text}));
+        found.push(json!({"kind": kind, "from_s": round2(from), "to_s": round2(to), "value_db": value.map(round2), "text": text}));
     };
 
     let [(first, starts), (last, ends)] = voice.edges;
@@ -461,6 +459,7 @@ pub fn check(files: &Files, ctl: &dyn Control) -> Result<Value> {
         }
     }
 
+    let found = crate::levels::in_order(found, |f| f["from_s"].as_f64().unwrap_or(0.0));
     let softest = voice.softest();
     let sharpness = |s: &(Vec<(usize, usize, f64)>, f64)| json!({"share": s.1, "loudest_db": loudest(&s.0).map(round2)});
     let mut out = json!({

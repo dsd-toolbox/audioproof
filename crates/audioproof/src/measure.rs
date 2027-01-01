@@ -2720,8 +2720,8 @@ pub(crate) fn measure_once(
     };
     let list: Vec<&str> = STEPS.iter().cloned().filter(|s| want(s)).collect();
     // the longest tests first, so that none is left alone at the end
-    let mut order: Vec<usize> = (0..list.len()).collect();
-    order.sort_by_key(|&i| LONGEST.iter().position(|n| *n == list[i]).unwrap_or(99));
+    let place = |&i: &usize| LONGEST.iter().position(|n| *n == list[i]).unwrap_or(99) as f64;
+    let order = crate::levels::in_order((0..list.len()).collect(), place);
     let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let (lat, levels) = (Arc::default(), Levels::default());
     let gate = Arc::new(Gate::new());

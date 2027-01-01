@@ -68,3 +68,28 @@ pub(crate) fn sacd_text(db_sacd: f64) -> String {
 pub fn sacd_to_dbfs(db_sacd: f64) -> f64 {
     db_sacd + ref_dbfs()
 }
+
+/// `list` in the order of `key`, the lowest first; equal ones stay as they were. For short lists: each `sort_by` with a closure of
+/// its own adds 7 kB to the program.
+pub(crate) fn in_order<T>(list: Vec<T>, key: impl Fn(&T) -> f64) -> Vec<T> {
+    let mut out: Vec<T> = Vec::with_capacity(list.len());
+    for one in list {
+        let k = key(&one);
+        let at = out.partition_point(|o| key(o).total_cmp(&k).is_le());
+        out.insert(at, one);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn in_order_sorts_and_keeps_equal_ones_as_they_were() {
+        let list = vec![(3.0, 'a'), (1.0, 'b'), (3.0, 'c'), (-1.0, 'd'), (1.0, 'e')];
+        let names: String = in_order(list, |x| x.0).iter().map(|x| x.1).collect();
+        assert_eq!(names, "dbeac");
+        assert!(in_order(Vec::<f64>::new(), |x| *x).is_empty());
+    }
+}
