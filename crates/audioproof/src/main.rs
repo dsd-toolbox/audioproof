@@ -2,6 +2,8 @@
 
 use audioproof::content;
 use audioproof::control::{CancelOnly, Control, Flag, NoControl};
+use audioproof::converter::{Container, Converter, Engine, Program};
+use audioproof::decode::StopBand;
 use audioproof::decoders::{self, Decoder};
 use audioproof::device::{
     preset_command, CliDevice, CliDeviceA, CliDeviceC, Device, DeviceClass, ReferenceDevice,
@@ -9,9 +11,12 @@ use audioproof::device::{
 };
 use audioproof::dsd::Kind;
 use audioproof::error::{Error, Result};
+use audioproof::modulator::{Modulator, DSD_BASE};
+use audioproof::wav::Subtype;
 use audioproof::{
-    fileanalysis, gate, identical, matrix, measure, modcheck, nulltest, pcm, pcm_stage, plots,
-    repeat, resampler, stimuli, verify,
+    compare_devices, fileanalysis, floors, gate, identical, listener, matrix, measure, modcheck,
+    nulltest, pcm, pcm_stage, plots, repeat, resampler, stereo, stimuli, verify, verify_encoder,
+    voice,
 };
 use clap::{Arg, ArgAction, Command};
 use serde_json::{json, Value};
@@ -22,7 +27,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Argument ids that name an input file or folder: must be non-empty and exist (a usage error otherwise).
 const PATH_ARGS: &[&str] = &[
-    "path", "input", "suite", "track_a", "track_b", "old", "new", "compare", "check", "target",
+    "path",
+    "input",
+    "suite",
+    "track_a",
+    "track_b",
+    "old",
+    "new",
+    "compare",
+    "check",
+    "target",
+    "bed",
+    "own-voice",
+    "own-bed",
 ];
 /// Other free-text arguments: must not be empty.
 const TEXT_ARGS: &[&str] = &[
@@ -30,6 +47,7 @@ const TEXT_ARGS: &[&str] = &[
     "output",
     "device",
     "converter",
+    "flac",
     "command",
     "only",
     "rates",
@@ -41,6 +59,7 @@ const TEXT_ARGS: &[&str] = &[
     "modulator",
     "sox",
     "ffmpeg",
+    "seabass",
 ];
 
 fn existing_path(s: &str) -> std::result::Result<String, String> {
@@ -86,8 +105,18 @@ fn with_checks(mut c: Command) -> Command {
 fn cli() -> Command {
     let mut c = cli_base();
     for name in [
-        "file", "stimulus", "modulate", "measure", "quick", "run", "null", "modcheck", "dr",
-        "stimuli", "matrix",
+        "file",
+        "stimulus",
+        "modulate",
+        "measure",
+        "quick",
+        "run",
+        "null",
+        "modcheck",
+        "dr",
+        "stimuli",
+        "matrix",
+        "compare-devices",
     ] {
         c = c.mut_subcommand(name, |s| s.arg(progress_json_arg()));
     }
@@ -100,6 +129,7 @@ fn cli() -> Command {
         "modcheck",
         "resampler",
         "pcm-stage",
+        "compare-devices",
     ] {
         c = c.mut_subcommand(name, |s| {
             s.arg(
@@ -152,11 +182,15 @@ fn cli_base() -> Command {
                 .arg(Arg::new("class").long("class").value_parser(["A", "B", "C"]).default_value("B"))
                 .arg(Arg::new("rate").long("rate").value_parser(clap::value_parser!(u32)).default_value("2822400"))
                 .arg(Arg::new("out-rate").long("out-rate").value_parser(clap::value_parser!(u32)).default_value("352800"))
-                .arg(Arg::new("source").long("source").value_parser(["pcm", "dsd64"]).help("Class B: dsd64 gives the converter DSD64 made by the reference modulator instead of PCM"))
+                .arg(Arg::new("source").long("source").value_parser(["pcm", "dsd64", "dsd128", "dsd256"]).help("Class B: a DSD rate gives the converter DSD made by the reference modulator instead of PCM"))
                 .arg(Arg::new("target-rate").long("target-rate").value_parser(clap::value_parser!(u32)).default_value("11289600"))
                 .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]).default_value("quick"))
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
                 .arg(only_arg())
+                .arg(channels_arg())
+                .arg(input_format_arg())
+                .arg(stop_band_arg())
+                .arg(modulator_arg())
                 .arg(Arg::new("rates").long("rates").help("Comma-separated extra DSD rates for the rate table"))
                 .arg(Arg::new("plots").long("plots").help("Directory to write SVG plots into"))
                 .arg(jobs_arg())
@@ -171,10 +205,14 @@ fn cli_base() -> Command {
                 .arg(Arg::new("class").long("class").value_parser(["A", "B", "C"]).default_value("A"))
                 .arg(Arg::new("rate").long("rate").value_parser(clap::value_parser!(u32)).default_value("2822400"))
                 .arg(Arg::new("out-rate").long("out-rate").value_parser(clap::value_parser!(u32)).default_value("352800"))
-                .arg(Arg::new("source").long("source").value_parser(["pcm", "dsd64"]).help("Class B: dsd64 gives the converter DSD64 made by the reference modulator instead of PCM"))
+                .arg(Arg::new("source").long("source").value_parser(["pcm", "dsd64", "dsd128", "dsd256"]).help("Class B: a DSD rate gives the converter DSD made by the reference modulator instead of PCM"))
                 .arg(Arg::new("target-rate").long("target-rate").value_parser(clap::value_parser!(u32)).default_value("11289600"))
                 .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]).default_value("quick"))
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
+                .arg(channels_arg())
+                .arg(input_format_arg())
+                .arg(stop_band_arg())
+                .arg(modulator_arg())
                 .arg(jobs_arg())
                 .arg(repeat_arg())
                 .arg(Arg::new("out").short('o').long("out").default_value("report")),
@@ -188,6 +226,18 @@ fn cli_base() -> Command {
                 .arg(Arg::new("out").short('o').long("out"))
                 .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]))
                 .arg(only_arg()),
+        )
+        .subcommand(
+            Command::new("compare-devices")
+                .about("Measure every converter of a suite file with the same signals and make one table of them")
+                .long_about("Every [[device]] of the suite file is a row, and one more for each of its `rates`. The built-in converter of the class, measured with the same files, is the floor of the method and stands below them. The level of each converter, its speed and its memory have their own columns.\nStatus 0: every row has its figures. 1: one does not.")
+                .arg(Arg::new("suite").required(true))
+                .arg(Arg::new("sort").long("sort").value_parser(compare_devices::SORT_KEYS).default_value("sinad").help("The column to sort by, best first"))
+                .arg(Arg::new("format").long("format").value_parser(["markdown", "csv", "json"]).default_value("markdown").help("What is printed"))
+                .arg(Arg::new("profile").long("profile").value_parser(["tiny", "quick", "full", "gate"]))
+                .arg(jobs_arg())
+                .arg(repeat_arg())
+                .arg(Arg::new("out").short('o').long("out").value_name("FOLDER").help("Write comparison.md, comparison.csv and comparison.json into this folder as well")),
         )
         .subcommand(
             Command::new("null")
@@ -239,6 +289,8 @@ fn cli_base() -> Command {
                 .arg(Arg::new("decoder").long("decoder").action(ArgAction::Append).help("A class A device: ffmpeg, dsd2pcm, sox-dsd or NAME=COMMAND with {input} and {output}; may be given more than once"))
                 .arg(Arg::new("modulator").long("modulator").action(ArgAction::Append).help("A class B device: NAME=COMMAND with {input} and {output}; may be given more than once"))
                 .arg(Arg::new("rate").long("rate").value_parser(clap::value_parser!(u32)).default_value("2822400").help("DSD rate"))
+                .arg(Arg::new("in-rate").long("in-rate").value_name("HZ").value_parser(["44100", "88200", "176400", "352800"]).default_value("88200").help("PCM rate the class B devices are fed with"))
+                .arg(Arg::new("channels").long("channels").value_name("N").value_parser(clap::value_parser!(u32).range(1..=2)).default_value("1").help("2: feed every device stereo, with the same signal in both channels, and measure the left one"))
                 .arg(Arg::new("sox").long("sox").default_value("sox").help("The SoX-DSD program"))
                 .arg(Arg::new("ffmpeg").long("ffmpeg").default_value("ffmpeg").help("The ffmpeg program"))
                 .arg(Arg::new("without").long("without").action(ArgAction::Append).value_delimiter(',').value_parser(["sox", "ffmpeg"]).help("Leave the rows of this tool out; may be given more than once"))
@@ -249,19 +301,24 @@ fn cli_base() -> Command {
                 .about("Judge a PCM-to-DSD modulator at DSD512 and DSD1024 against fixed limits")
                 .arg(Arg::new("command").long("command").conflicts_with("reference"))
                 .arg(Arg::new("reference").long("reference").action(ArgAction::SetTrue))
-                .arg(Arg::new("source").long("source").value_parser(["pcm", "dsd64"]).default_value("pcm").help("What {input} is: a WAV file, or a DSD64 file made by the reference modulator"))
+                .arg(Arg::new("source").long("source").value_parser(["pcm", "dsd64", "dsd128", "dsd256"]).default_value("pcm").help("What {input} is: a WAV file, or a DSD file made by the reference modulator"))
                 .arg(Arg::new("rates").long("rates").num_args(1..).default_values(["512", "1024"]))
                 .arg(Arg::new("gain-db").long("gain-db").value_parser(clap::value_parser!(f64)).allow_hyphen_values(true).default_value("0").help("Level the converter takes away on purpose, to be added again: 6.0206 for one that writes half the level"))
+                .arg(Arg::new("at-loop").long("at-loop").action(ArgAction::SetTrue).conflicts_with("reference").help("Raise the test signals by --gain-db instead of the output, so that 0 dB SACD is the level at the modulator's loop; the input files are 64-bit float then"))
+                .arg(Arg::new("input-format").long("input-format").value_name("FORMAT").value_parser(["pcm32", "float64"]).conflicts_with("reference").help("The samples of the WAV files the command reads [default: pcm32, with --at-loop float64]. A 32-bit file ends at 192 dB, float64 beyond 250 dB"))
+                .arg(stop_band_arg())
                 .arg(Arg::new("form").long("form").value_parser(["gate", "full"]).default_value("gate"))
                 .arg(Arg::new("in-rate").long("in-rate").value_parser(clap::value_parser!(u32)).default_value("88200"))
                 .arg(Arg::new("stimuli").long("stimuli").value_name("DIR").conflicts_with("reference").help("Keep the input files in this folder, and use the ones already there"))
-                .arg(Arg::new("compare").long("compare").num_args(2).value_names(["A.json", "B.json"]).conflicts_with_all(["command", "reference", "stimuli", "source", "rates", "form", "in-rate", "out"]).help("Compare the output bits recorded in two results. Status 0: all the same. 1: one differs. 2: not all could be compared"))
+                .arg(Arg::new("no-floor").long("no-floor").action(ArgAction::SetTrue).conflicts_with("reference").help("Leave out the floors beside the figures, which take one more run of the built-in modulator for each rate"))
+                .arg(Arg::new("noise-modulation").long("noise-modulation").action(ArgAction::SetTrue).help("Read the noise beside a 1 kHz tone too, at silence and from -100 to 0 dB SACD, in eight runs each. Takes about four times as long again"))
+                .arg(Arg::new("compare").long("compare").num_args(2).value_names(["A.json", "B.json"]).conflicts_with_all(["command", "reference", "no-floor", "noise-modulation", "at-loop", "input-format", "stop-band", "stimuli", "source", "rates", "form", "in-rate", "out"]).help("Compare the output bits recorded in two results. Status 0: all the same. 1: one differs. 2: not all could be compared"))
                 .arg(Arg::new("out").short('o').long("out").default_value("modcheck")),
         )
         .subcommand(
             Command::new("resampler")
                 .about("Measure a PCM to PCM rate converter (class D)")
-                .long_about("Pass band, stop band, images, aliases, impulse response and group delay for each pair of rates, each with its measurement floor. Nothing is judged.\nStatus 0: every pair was measured. 1: at least one was not.")
+                .long_about("Pass band, stop band, images, aliases, impulse response and group delay for each pair of rates, each with its measurement floor. Also two channels and signals at full scale. The levels are not judged.\nStatus 0: every pair was measured, without a fault. 1: a pair was not measured, two channels came out wrong, or the output wrapped round.")
                 .arg(Arg::new("command").long("command").required_unless_present("reference").conflicts_with("reference").help("The converter, with {input}, {output} and {rate}; run without a shell"))
                 .arg(Arg::new("reference").long("reference").action(ArgAction::SetTrue).help("Measure the built-in converter"))
                 .arg(Arg::new("pairs").long("pairs").num_args(1..).value_delimiter(',').value_name("FROM:TO").value_parser(resampler::parse_pair).help("Pairs of rates in Hz [default: 44100:48000 48000:44100 44100:96000 96000:44100]"))
@@ -274,16 +331,20 @@ fn cli_base() -> Command {
                 .arg(Arg::new("command").long("command").required_unless_present("reference").conflicts_with("reference").help("The stage, with {input} and {output}; run without a shell"))
                 .arg(Arg::new("reference").long("reference").action(ArgAction::SetTrue).help("Measure the built-in stage that changes nothing"))
                 .arg(Arg::new("rate-list").long("rates").num_args(1..).value_delimiter(',').value_name("HZ").value_parser(pcm_stage::parse_rate).help("Sample rates in Hz, from 32000 to 768000 [default: 44100 96000]"))
+                .arg(channels_arg())
                 .arg(Arg::new("target").long("target").value_name("FILE").help("Lines HZ,DB (# starts a comment): report the largest deviation of the response from this curve"))
                 .arg(Arg::new("out").short('o').long("out").help("Write every figure and curve to this JSON file")),
         )
         .subcommand(
             Command::new("audio-verify")
-                .about("Check that a FLAC decoder is bit-exact, and that damaged files do not crash it")
-                .long_about("Runs the decoder on a built-in set of FLAC files, on damaged copies and on random damage, and compares its WAV output with the built-in reference reader.\nStatus 0: pass. 1: a mismatch or a crash. 2: the check could not run.")
-                .arg(Arg::new("command").long("command").required(true).help("The decoder, with {input} and {output}; run without a shell"))
+                .about("Check that a FLAC decoder is bit-exact or an encoder lossless, and that damaged files do not crash it")
+                .long_about("Runs the decoder on a built-in set of FLAC files, on damaged copies and on random damage, and compares its WAV output with the built-in reference reader. With --encoder the command is an encoder: it gets WAV files, and what it writes is read by the built-in reader and by the official FLAC program where that is installed.\nStatus 0: pass. 1: a mismatch or a crash. 2: the check could not run.")
+                .arg(Arg::new("command").long("command").required(true).help("The decoder or encoder, with {input} and {output}; run without a shell"))
+                .arg(Arg::new("encoder").long("encoder").action(ArgAction::SetTrue).help("The command is an encoder: {input} is a WAV file, {output} the FLAC file"))
+                .arg(Arg::new("flac").long("flac").value_name("COMMAND").requires("encoder").help("The official FLAC program, 1.4.0 or newer, the second reader [default: flac, if it is there]"))
+                .arg(Arg::new("level").long("level").requires("encoder").value_parser(clap::value_parser!(u32).range(0..=8)).default_value("5").help("Setting of the official program for size and time, compared on the files of --corpus"))
                 .arg(Arg::new("codec").long("codec").value_parser(["flac"]).default_value("flac"))
-                .arg(Arg::new("corpus").long("corpus").help("Folder with more .flac files, all of them valid"))
+                .arg(Arg::new("corpus").long("corpus").help("Folder with more .flac files (.wav with --encoder), all of them valid"))
                 .arg(Arg::new("fuzz").long("fuzz").value_parser(clap::value_parser!(usize)).default_value("200").help("Number of files with random damage"))
                 .arg(Arg::new("seed").long("seed").value_parser(clap::value_parser!(u64)).default_value("1"))
                 .arg(Arg::new("corrupt-per-file").long("corrupt-per-file").value_parser(clap::value_parser!(usize)).default_value("24").help("Flipped bits for each file"))
@@ -312,7 +373,7 @@ fn cli_base() -> Command {
                 .arg(Arg::new("old").required(true))
                 .arg(Arg::new("new").required(true))
                 .arg(Arg::new("scale").long("scale").value_parser(clap::value_parser!(f64)).default_value("1").help("Widen (above 1) or narrow the repeatability of every figure"))
-                .arg(Arg::new("accept").long("accept").action(ArgAction::Append).value_name("FIGURE").help("A figure that may be missing, for example alias_tones.worst_image_db; may be given more than once"))
+                .arg(Arg::new("accept").long("accept").action(ArgAction::Append).value_name("FIGURE").help("A figure that may be missing, or a noise figure that may be silent, for example alias_tones.worst_image_db; may be given more than once"))
                 .arg(Arg::new("json").long("json")),
         )
         .subcommand(
@@ -322,6 +383,29 @@ fn cli_base() -> Command {
                 .arg(Arg::new("old").required(true))
                 .arg(Arg::new("new").required(true))
                 .arg(Arg::new("json").long("json").help("Write the rows as JSON to this file")),
+        )
+        .subcommand(
+            Command::new("listener")
+                .about("How good a changed sound seems to a listener who knows the original, beside what is measured")
+                .long_about(format!("Scores one or more changed files (WAV, AIFF, FLAC) against their original: ViSQOL in audio mode, if this program was built with it, and the 2f model for separated voices with --seabass. More than one file gives a table, the best first.\n{}\nStatus 0: at least one score, and no limit missed. 1: a limit is missed. 2: no score.", listener::NOTE))
+                .arg(Arg::new("reference").required(true).value_parser(existing_path))
+                .arg(Arg::new("changed").required(true).num_args(1..).value_parser(existing_path))
+                .arg(Arg::new("min-visqol").long("min-visqol").value_name("SCORE").value_parser(clap::value_parser!(f64)).help("Status 1 when a file gets less from ViSQOL, at most 4.73"))
+                .arg(Arg::new("min-2f").long("min-2f").value_name("SCORE").requires("seabass").value_parser(clap::value_parser!(f64)).help("Status 1 when a file gets less from the 2f model, 0 to 100"))
+                .arg(Arg::new("seabass").long("seabass").value_name("COMMAND").help("Command that starts Seabass, for the score of the 2f model"))
+                .arg(Arg::new("command-timeout").long("timeout").value_name("SECONDS").value_parser(clap::value_parser!(u64).range(1..)).help("Longest time Seabass may take for one file [default: 3600]"))
+                .arg(jobs_arg().help("Files Seabass scores at a time (default: one for each processor core, at most 4), or fewer when memory is short; the scores do not depend on it"))
+                .arg(Arg::new("json").long("json").value_name("FILE").help("Write the result to this file")),
+        )
+        .subcommand(
+            Command::new("voice")
+                .about("What is wrong with a separated or borrowed voice, and where: cuts, sharp sounds, level")
+                .long_about(format!("Looks at a voice (WAV, AIFF, FLAC) without its original: is it cut at the start or the end, is there a left-over after the last word, are there sharp sounds, is it too quiet or does it go under. Each finding has its time in the file. With --bed it also names the places where the music stops and the voice goes on.\n{}\nStatus 0: nothing found. 1: something found. 2: a file cannot be used.", voice::NOTE))
+                .arg(Arg::new("voice").required(true).value_parser(existing_path))
+                .arg(Arg::new("bed").long("bed").value_name("FILE").help("What plays below the voice, from the same moment on"))
+                .arg(Arg::new("own-voice").long("own-voice").value_name("FILE").help("The same voice in its own song, to compare sharpness and level with"))
+                .arg(Arg::new("own-bed").long("own-bed").value_name("FILE").requires("own-voice").help("What plays below the voice in its own song"))
+                .arg(Arg::new("json").long("json").value_name("FILE").help("Write the result to this file")),
         )
         .subcommand(
             Command::new("dr")
@@ -373,13 +457,90 @@ fn repeats(m: &clap::ArgMatches) -> Option<usize> {
     m.get_one::<usize>("repeat").copied()
 }
 
+/// `--channels 2`: feed the converter stereo and measure both channels.
+fn channels_arg() -> Arg {
+    Arg::new("channels")
+        .long("channels")
+        .value_name("N")
+        .value_parser(clap::value_parser!(u32).range(1..=2))
+        .default_value("1")
+        .help("2: feed the converter stereo, with another signal in each channel, measure both and report the less good one")
+}
+
+/// `--input-format FORMAT` of `measure` and `quick`: the PCM file a class B converter reads.
+fn input_format_arg() -> Arg {
+    Arg::new("input-format")
+        .long("input-format")
+        .value_name("FORMAT")
+        .value_parser(["pcm16", "pcm24", "pcm32", "float32", "float64"])
+        .help("Class B: the samples of the WAV files the converter reads [default: pcm32]. A 32-bit file ends at 192 dB SINAD, float64 beyond 250 dB; 16 and 24 bits are dithered")
+}
+
+fn input_format(m: &clap::ArgMatches, klass: DeviceClass) -> Result<Subtype> {
+    let Some(name) = m.get_one::<String>("input-format") else {
+        return Ok(Subtype::Pcm32);
+    };
+    let dsd = m.get_one::<String>("source").is_some_and(|s| s != "pcm");
+    if klass != DeviceClass::B || dsd {
+        return Err(Error::Invalid(
+            "--input-format is for a class B converter that reads PCM".into(),
+        ));
+    }
+    Subtype::parse(name)
+}
+
+/// `--stop-band DB` of `measure`, `quick` and `modcheck`: the decoder that reads what a class B or C converter writes.
+fn stop_band_arg() -> Arg {
+    Arg::new("stop-band")
+        .long("stop-band")
+        .value_name("DB")
+        .value_parser(["160", "220"])
+        .default_value("160")
+        .help("Stop band of the reference decoder that reads the DSD a converter writes. From DSD256 on 160 dB are the floor of the figures; 220 dB take longer. Compare only figures with the same one")
+}
+
+fn stop_band(m: &clap::ArgMatches) -> Result<StopBand> {
+    StopBand::parse(m.get_one::<String>("stop-band").unwrap())
+}
+
+/// `--reference-modulator NAME` of `measure` and `quick`: what writes the DSD that a class A converter reads.
+fn modulator_arg() -> Arg {
+    Arg::new("reference-modulator")
+        .long("reference-modulator")
+        .value_name("NAME")
+        .value_parser(["usual", "look-ahead"])
+        .default_value("usual")
+        .help("What writes the DSD64 a class A converter reads. look-ahead has about 25 dB less noise and distortion, so it shows more of a very good converter, and takes longer. Compare only figures with the same one")
+}
+
+fn modulator(m: &clap::ArgMatches) -> Result<Modulator> {
+    Modulator::parse(m.get_one::<String>("reference-modulator").unwrap())
+}
+
+/// Record the format of the PCM input where it is not the usual one, the decoder that read the DSD of a converter, and the modulator
+/// that wrote the DSD for one: `gate` and `compare` refuse results that differ in them.
+fn record_conditions(res: &mut Value, dev: &Converter) {
+    if dev.format() != Subtype::Pcm32 {
+        res["run"]["input_format"] = json!(dev.format().name());
+    }
+    if dev.klass() != DeviceClass::A {
+        res["run"]["decoder_stop_band_db"] = json!(dev.stop_band().db());
+    } else {
+        res["run"]["reference_modulator"] = json!(dev.modulator().name());
+    }
+}
+
+fn channels(m: &clap::ArgMatches) -> u32 {
+    *m.get_one::<u32>("channels").unwrap()
+}
+
 /// `--jobs N`: tests that run side by side.
 fn jobs_arg() -> Arg {
     Arg::new("jobs")
         .long("jobs")
         .short('j')
         .value_parser(clap::value_parser!(u16).range(1..))
-        .help("Tests at a time (default: one for each processor core, at most 4); the figures do not depend on it")
+        .help("Tests at a time (default: one for each processor core, at most 4), or fewer when memory is short; the figures do not depend on it")
 }
 
 fn jobs(m: &clap::ArgMatches) -> usize {
@@ -461,18 +622,22 @@ fn parse_u32_list(s: &str) -> Result<Vec<u32>> {
         .collect()
 }
 
-/// What a class B converter is fed: PCM, or DSD64 from the reference modulator.
+/// What a class B converter is fed: PCM, or DSD from the reference modulator.
 fn source_dsd(name: Option<&str>, klass: DeviceClass) -> Result<Option<u32>> {
-    match (name, klass) {
-        (None | Some("pcm"), _) => Ok(None),
-        (Some("dsd64"), DeviceClass::B) => Ok(Some(2_822_400)),
-        (Some("dsd64"), _) => Err(Error::Invalid(
-            "source = \"dsd64\" is for class B: class A and C devices are fed DSD anyway".into(),
-        )),
-        (Some(other), _) => Err(Error::Invalid(format!(
-            "unknown source {other:?}: use pcm or dsd64"
-        ))),
+    let Some(name) = name.filter(|n| *n != "pcm") else {
+        return Ok(None);
+    };
+    let Some((_, rate)) = modcheck::SOURCE_RATES.iter().find(|(n, _)| *n == name) else {
+        return Err(Error::Invalid(format!(
+            "unknown source {name:?}: use pcm, dsd64, dsd128 or dsd256"
+        )));
+    };
+    if klass != DeviceClass::B {
+        return Err(Error::Invalid(format!(
+            "source = {name:?} is for class B: class A and C devices are fed DSD anyway"
+        )));
     }
+    Ok(Some(*rate))
 }
 
 /// Was this option on the command line (and not only its default)?
@@ -480,7 +645,14 @@ fn given(m: &clap::ArgMatches, id: &str) -> bool {
     m.value_source(id) == Some(clap::parser::ValueSource::CommandLine)
 }
 
-/// The exit status of a run: 1 when a test failed, for example because the converter did not start; when tests were asked for by name
+/// The faults of the converter in plain words, before anything else that is printed.
+fn print_faults(name: &str, v: &Value) {
+    for f in v["FAIL"].as_array().into_iter().flatten() {
+        eprintln!("FAIL {name}: {}", f.as_str().unwrap_or(""));
+    }
+}
+
+/// The exit status of a run: 1 when the converter has a fault ([`print_faults`]); when a test failed, for example because the converter did not start; when tests were asked for by name
 /// and one of them could not be measured; and when nothing was measured at all.
 fn run_status(name: &str, v: &Value, asked: bool) -> ExitCode {
     let list = |k: &str| -> Vec<&str> {
@@ -502,7 +674,23 @@ fn run_status(name: &str, v: &Value, asked: bool) -> ExitCode {
             eprintln!("{name}: the converter changes the level by {m:+.3} dB ({as_said}); every figure is referred to the level of the input");
         }
     }
-    let mut bad = false;
+    for r in v["metrics"]["channels"]["remarks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        eprintln!("{name}: {}", r.as_str().unwrap_or(""));
+    }
+    for (v, side) in [(v, ""), (&v["right"], " (right channel)")] {
+        let list = &v["metrics"]["stress"]["not_back"];
+        for t in list.as_array().into_iter().flatten() {
+            eprintln!("{name}: {}{side}", t.as_str().unwrap_or(""));
+        }
+    }
+    if let (Some(asked), Some(n)) = (v["jobs"]["asked"].as_u64(), v["jobs"]["at_once"].as_u64()) {
+        eprintln!("{name}: not enough memory for {asked} tests at a time, so at most {n} converted side by side");
+    }
+    let mut bad = v["FAIL"].as_array().is_some_and(|f| !f.is_empty());
     for (test, why) in v["not_run"].as_object().into_iter().flatten() {
         let failed = errors.contains(&test.as_str());
         let missed = asked && !not_for.contains(&test.as_str());
@@ -536,6 +724,21 @@ fn check_device_options(m: &clap::ArgMatches, built_in: bool, klass: DeviceClass
     }
     if given(m, "target-rate") && klass != DeviceClass::C {
         return wrong("target-rate", "is for class C");
+    }
+    if given(m, "stop-band") && klass == DeviceClass::A {
+        return wrong(
+            "stop-band",
+            "is for a converter that writes DSD (class B and C)",
+        );
+    }
+    if modulator(m)? != Modulator::Usual {
+        if klass != DeviceClass::A {
+            return wrong("reference-modulator", "is for class A");
+        }
+        let other = m.get_one::<u32>("rate").is_some_and(|r| *r != DSD_BASE);
+        if other || m.try_contains_id("rates").unwrap_or(false) {
+            return wrong("reference-modulator look-ahead", "is for DSD64 alone");
+        }
     }
     if m.try_contains_id("rates").unwrap_or(false) && klass == DeviceClass::C {
         return wrong("rates", "is for class A and B");
@@ -624,6 +827,12 @@ struct SuiteDevice<'a> {
     gain_db: f64,
     rates: Vec<u32>,
     source: Option<u32>,
+    channels: u32,
+    /// Class B: the PCM rate and format the converter reads.
+    in_rate: Option<u32>,
+    format: Subtype,
+    /// The image its command runs in.
+    container: Option<&'a str>,
 }
 
 fn suite_device(t: &toml::Table) -> Result<SuiteDevice<'_>> {
@@ -684,6 +893,20 @@ fn suite_device(t: &toml::Table) -> Result<SuiteDevice<'_>> {
             })?
             .unwrap_or_default(),
         source: source_dsd(k.text("source")?, klass)?,
+        channels: k
+            .get("channels", "1 or 2", |v| {
+                as_rate(v).filter(|n| (1..=2).contains(n))
+            })?
+            .unwrap_or(1),
+        in_rate: k.rate("in_rate")?,
+        format: k
+            .get(
+                "input_format",
+                "pcm16, pcm24, pcm32, float32 or float64",
+                |v| Subtype::parse(v.as_str()?).ok(),
+            )?
+            .unwrap_or(Subtype::Pcm32),
+        container: k.text("container")?,
     };
     if command.is_some() {
         k.refuse("out_rate", "is for the built-in class A decoder")?;
@@ -691,6 +914,17 @@ fn suite_device(t: &toml::Table) -> Result<SuiteDevice<'_>> {
         k.refuse("gain_db", "is for a converter with a command")?;
         k.refuse("version", "is for a converter with a command")?;
         k.refuse("source", "is for a converter with a command")?;
+        k.refuse("container", "is for a converter with a command")?;
+    }
+    if klass != DeviceClass::B || d.source.is_some() {
+        k.refuse("in_rate", "is for a class B converter that reads PCM")?;
+        k.refuse("input_format", "is for a class B converter that reads PCM")?;
+    }
+    if d.container.is_some() {
+        k.refuse(
+            "version",
+            "is for a command without a container: the result names the image",
+        )?;
     }
     if klass != DeviceClass::A {
         k.refuse("out_rate", "is for the built-in class A decoder")?;
@@ -721,6 +955,7 @@ struct Suite<'a> {
     out: Option<&'a str>,
     in_rate: u32,
     repeat: usize,
+    engine: Engine,
     devices: Vec<SuiteDevice<'a>>,
 }
 
@@ -734,7 +969,7 @@ fn read_suite(doc: &toml::Table) -> Result<Suite<'_>> {
         .ok_or_else(|| Error::Format("suite has no [[device]] tables".into()))?;
     top.finish()?;
     let (mut name, mut profile, mut out, mut in_rate) = (None, None, None, None);
-    let mut repeat = None;
+    let (mut repeat, mut engine) = (None, Engine::Podman);
     if let Some(t) = settings {
         let mut k = Keys::new("[suite]", t);
         (name, profile) = (k.text("name")?, k.text("profile")?);
@@ -742,6 +977,9 @@ fn read_suite(doc: &toml::Table) -> Result<Suite<'_>> {
         repeat = k.get("repeat", "1, or a whole number of at least 8", |v| {
             repeat_count(&v.as_integer()?.to_string()).ok()
         })?;
+        if let Some(e) = k.text("engine")? {
+            engine = Engine::parse(e)?;
+        }
         k.finish()?;
     }
     Ok(Suite {
@@ -750,6 +988,7 @@ fn read_suite(doc: &toml::Table) -> Result<Suite<'_>> {
         out,
         in_rate: in_rate.unwrap_or(88_200),
         repeat: repeat.unwrap_or(1),
+        engine,
         devices: tables
             .into_iter()
             .map(suite_device)
@@ -757,8 +996,50 @@ fn read_suite(doc: &toml::Table) -> Result<Suite<'_>> {
     })
 }
 
+/// A suite file as TOML.
+fn read_toml(path: &Path) -> Result<toml::Table> {
+    toml::from_str(&std::fs::read_to_string(path)?)
+        .map_err(|e| Error::Format(format!("{}: {e}", path.display())))
+}
+
+/// A device of a suite file at one DSD rate, ready to be measured. Its container image is looked up here.
+fn suite_converter(d: &SuiteDevice, dsd_rate: u32, engine: Engine) -> Result<Converter> {
+    let container = d
+        .container
+        .map(|image| Container::new(engine, image))
+        .transpose()
+        .map_err(|e| Error::Invalid(format!("device {:?}: {e}", d.name)))?;
+    let program = build_program(
+        if d.command.is_some() {
+            d.name
+        } else {
+            "reference"
+        },
+        d.klass,
+        dsd_rate,
+        d.out_rate,
+        d.target_rate,
+        d.gain_db,
+        d.rates.clone(),
+        d.command,
+        d.source,
+        d.input,
+    );
+    let c = Converter::new(program)
+        .with_format(d.format)
+        .in_container(container);
+    measure::check_dsd_rates(&c)?;
+    Ok(c)
+}
+
 /// A device of a suite file as a decoder for the null test.
 fn suite_decoder(d: &SuiteDevice) -> Result<Decoder> {
+    if d.container.is_some() {
+        return Err(Error::Invalid(format!(
+            "device {:?}: the null test runs no containers",
+            d.name
+        )));
+    }
     match d.command {
         None => Ok(Decoder::reference(Some(d.name), d.out_rate, d.gain_db)),
         Some(cmd) => Decoder::command(d.name, cmd, d.input, d.gain_db),
@@ -773,8 +1054,7 @@ fn cmd_null_dsd(
     opts: &nulltest::NullOptions,
 ) -> Result<ExitCode> {
     let doc: toml::Table = match s.get_one::<String>("suite") {
-        Some(p) => toml::from_str(&std::fs::read_to_string(p)?)
-            .map_err(|e| Error::Format(format!("{p}: {e}")))?,
+        Some(p) => read_toml(Path::new(p))?,
         None => toml::Table::new(),
     };
     let suite = match doc.is_empty() {
@@ -836,7 +1116,7 @@ fn null_status<'a>(results: impl Iterator<Item = (&'a str, &'a Value)>) -> ExitC
 }
 
 #[allow(clippy::too_many_arguments)] // one argument per CLI option
-fn build_device(
+fn build_program(
     spec: &str,
     klass: DeviceClass,
     rate: u32,
@@ -847,27 +1127,27 @@ fn build_device(
     cmd_override: Option<&str>,
     source_dsd: Option<u32>,
     input: Kind,
-) -> Result<Box<dyn Device>> {
+) -> Program {
     if spec == "reference" && cmd_override.is_none() {
         let dev = match klass {
             DeviceClass::A => ReferenceDevice::new_class_a(rate, out_rate),
             DeviceClass::B => ReferenceDevice::new(rate),
             DeviceClass::C => ReferenceDevice::new_class_c(rate, target_rate),
         };
-        return Ok(Box::new(dev.with_rates(extra_rates)));
+        return Program::BuiltIn(dev.with_rates(extra_rates));
     }
     let command = cmd_override
         .or_else(|| preset_command(spec))
         .unwrap_or(spec)
         .to_string();
-    Ok(match klass {
+    match klass {
         DeviceClass::A => {
             let mut dev = CliDeviceA::new(spec, command, rate, gain_db);
             dev.rates = extra_rates;
             dev.input_kind = input;
-            Box::new(dev)
+            Program::A(dev)
         }
-        DeviceClass::B => Box::new(CliDevice {
+        DeviceClass::B => Program::B(CliDevice {
             name: spec.into(),
             command,
             dsd_rate: rate,
@@ -875,8 +1155,8 @@ fn build_device(
             source_dsd,
             rates: extra_rates,
         }),
-        DeviceClass::C => Box::new(CliDeviceC::new(spec, command, rate, target_rate, gain_db)),
-    })
+        DeviceClass::C => Program::C(CliDeviceC::new(spec, command, rate, target_rate, gain_db)),
+    }
 }
 
 /// A device of the matrix as `null` writes decoders: a known tool or `NAME=COMMAND`.
@@ -898,7 +1178,7 @@ fn matrix_device(text: &str, klass: DeviceClass, rate: u32) -> Result<Box<dyn De
             command,
             input,
             ..
-        } => build_device(
+        } => Ok(Box::new(Converter::new(build_program(
             &name,
             klass,
             rate,
@@ -909,8 +1189,66 @@ fn matrix_device(text: &str, klass: DeviceClass, rate: u32) -> Result<Box<dyn De
             Some(&command),
             None,
             input,
-        ),
+        )))),
     }
+}
+
+fn cmd_listener(s: &clap::ArgMatches) -> Result<ExitCode> {
+    let changed: Vec<&Path> = s
+        .get_many::<String>("changed")
+        .unwrap()
+        .map(Path::new)
+        .collect();
+    let limits = listener::Limits {
+        visqol: s.get_one("min-visqol").copied(),
+        two_f: s.get_one("min-2f").copied(),
+    };
+    let seabass = s.get_one::<String>("seabass").map(String::as_str);
+    let original = Path::new(s.get_one::<String>("reference").unwrap());
+    let r = match listener::rank(original, &changed, seabass, &limits, jobs(s), &NoControl) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("error: nothing was scored: {e}");
+            return Ok(ExitCode::from(2));
+        }
+    };
+    println!("{}", listener::table(&r));
+    if let (Some(asked), Some(n)) = (r["jobs"]["asked"].as_u64(), r["jobs"]["at_once"].as_u64()) {
+        eprintln!(
+            "not enough memory to score {asked} files at a time, so at most {n} ran side by side"
+        );
+    }
+    if let Some(p) = s.get_one::<String>("json") {
+        std::fs::write(p, serde_json::to_string_pretty(&r).unwrap() + "\n")?;
+    }
+    Ok(ExitCode::from(if !listener::scored(&r) {
+        2
+    } else {
+        u8::from(r["pass"] == false)
+    }))
+}
+
+fn cmd_voice(s: &clap::ArgMatches) -> Result<ExitCode> {
+    let path = |name: &str| s.get_one::<String>(name).map(Path::new);
+    let files = voice::Files {
+        voice: path("voice").unwrap(),
+        bed: path("bed"),
+        own_voice: path("own-voice"),
+        own_bed: path("own-bed"),
+    };
+    let r = match voice::check(&files, &NoControl) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return Ok(ExitCode::from(2));
+        }
+    };
+    println!("{}", voice::table(&r));
+    if let Some(p) = s.get_one::<String>("json") {
+        std::fs::write(p, serde_json::to_string_pretty(&r).unwrap() + "\n")?;
+    }
+    let found = r["findings"].as_array().is_some_and(|f| !f.is_empty());
+    Ok(ExitCode::from(u8::from(found)))
 }
 
 fn cmd_stimuli(s: &clap::ArgMatches) -> Result<ExitCode> {
@@ -969,7 +1307,12 @@ fn cmd_matrix(s: &clap::ArgMatches) -> Result<ExitCode> {
         without_ffmpeg: without("ffmpeg"),
     };
     let ctl = progress_flag();
-    let r = matrix::run(&devices, &tools, &ctl)?;
+    let input = matrix::Input {
+        // the command line takes numbers only
+        rate: s.get_one::<String>("in-rate").unwrap().parse().unwrap(),
+        channels: channels(s),
+    };
+    let r = matrix::run_with(&devices, &tools, input, &ctl)?;
     end_progress();
     print!("{}", matrix::table(&r));
     if let Some(out) = s.get_one::<String>("out") {
@@ -1086,9 +1429,7 @@ fn cmd_run(
     repeat: Option<usize>,
     jobs: usize,
 ) -> Result<ExitCode> {
-    let text = std::fs::read_to_string(suite_path)?;
-    let doc: toml::Table = toml::from_str(&text)
-        .map_err(|e| Error::Format(format!("{}: {e}", suite_path.display())))?;
+    let doc = read_toml(suite_path)?;
     let suite = read_suite(&doc)?;
     let profile = prof_override
         .map(String::as_str)
@@ -1104,24 +1445,7 @@ fn cmd_run(
     // every device and every version before the first measurement, so that an error in the last one does not cost the others
     let mut devs = vec![];
     for d in &suite.devices {
-        let dev = build_device(
-            if d.command.is_some() {
-                d.name
-            } else {
-                "reference"
-            },
-            d.klass,
-            d.dsd_rate,
-            d.out_rate,
-            d.target_rate,
-            d.gain_db,
-            d.rates.clone(),
-            d.command,
-            d.source,
-            d.input,
-        )?;
-        measure::check_dsd_rates(dev.as_ref())?;
-        devs.push(dev);
+        devs.push(suite_converter(d, d.dsd_rate, suite.engine)?);
     }
     let versions = suite
         .devices
@@ -1142,16 +1466,38 @@ fn cmd_run(
                 klass.as_str()
             );
         }
-        let mut res = repeat::measure_repeated(
-            dev.as_ref(),
+        let measured = stereo::measure(
+            dev,
             profile,
-            suite.in_rate,
+            d.in_rate.unwrap_or(suite.in_rate),
             only.as_deref(),
             repeat.unwrap_or(suite.repeat),
             jobs,
+            d.channels,
             &ctl,
-        )?;
+        );
         end_progress();
+        let mut res = match measured {
+            // a setting of this device; the others are measured
+            Err(Error::StereoOnly(e)) => {
+                eprintln!("{e}");
+                had_error = true;
+                // one of an earlier run would pass for the result of this one
+                let old = out_dir.join(safe_name(name)).join("results.json");
+                match std::fs::remove_file(&old) {
+                    Ok(()) => eprintln!("{name}: removed the result of an earlier run"),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(e) => return Err(e.into()),
+                }
+                continue;
+            }
+            r => r?,
+        };
+        floors::add(&mut res, dev, d.in_rate.unwrap_or(suite.in_rate), &ctl)?;
+        print_faults(name, &res);
+        if let Some(t) = stereo::table(&res["metrics"]) {
+            println!("{name}\n{t}\n");
+        }
         if let Some(t) = repeat::table(&res["metrics"]) {
             println!("{name}\n{t}\n");
         }
@@ -1160,6 +1506,10 @@ fn cmd_run(
         }
         if let Some(v) = version {
             res["device_version"] = json!(v);
+        }
+        record_conditions(&mut res, dev);
+        if let Some(c) = dev.container() {
+            res["container"] = json!({"image": c.image(), "id": c.id()});
         }
         let dev_dir = out_dir.join(safe_name(name));
         std::fs::create_dir_all(&dev_dir)?;
@@ -1174,6 +1524,79 @@ fn cmd_run(
     } else {
         ExitCode::SUCCESS
     })
+}
+
+fn cmd_compare_devices(s: &clap::ArgMatches) -> Result<ExitCode> {
+    let doc = read_toml(Path::new(s.get_one::<String>("suite").unwrap()))?;
+    let suite = read_suite(&doc)?;
+    let mut entries = vec![];
+    let mut names = BTreeSet::new();
+    for d in &suite.devices {
+        if !names.insert(d.name) {
+            return Err(Error::Invalid(format!(
+                "two devices have the name {:?}: the table could not tell them apart",
+                d.name
+            )));
+        }
+        // every rate is fed to class A by us, and asked of class B in its command
+        let fixed = d.command.is_some_and(|c| !c.contains("{rate}"));
+        if d.klass == DeviceClass::B && !d.rates.is_empty() && fixed {
+            return Err(Error::Invalid(format!(
+                "device {:?}: rates needs {{rate}} in the command",
+                d.name
+            )));
+        }
+        let version = d.version.map(device_version).transpose()?;
+        let mut rates = vec![d.dsd_rate];
+        rates.extend(&d.rates);
+        rates.sort_unstable();
+        rates.dedup();
+        for rate in rates {
+            entries.push(compare_devices::Entry {
+                name: d.name.into(),
+                version: version.clone(),
+                converter: suite_converter(d, rate, suite.engine)?,
+                in_rate: d.in_rate.unwrap_or(suite.in_rate),
+                channels: d.channels,
+            });
+        }
+    }
+    let profile = s.get_one::<String>("profile").map(String::as_str);
+    let settings = compare_devices::Settings {
+        profile: profile.or(suite.profile).unwrap_or("quick"),
+        repeat: repeats(s).unwrap_or(suite.repeat),
+        jobs: jobs(s),
+        sort: s.get_one::<String>("sort").unwrap(),
+    };
+    // before the measurement, which is long
+    let out = s.get_one::<String>("out").map(String::as_str);
+    let out = out.or(suite.out).map(PathBuf::from);
+    if let Some(dir) = &out {
+        std::fs::create_dir_all(dir)?;
+    }
+    if let (Some(name), false) = (suite.name, JSON_PROGRESS.load(Ordering::Relaxed)) {
+        eprintln!("suite {name}");
+    }
+    let ctl = progress_flag();
+    let r = compare_devices::run(&entries, &settings, &ctl)?;
+    end_progress();
+    let json = serde_json::to_string_pretty(&r).unwrap() + "\n";
+    let (markdown, csv) = (compare_devices::markdown(&r), compare_devices::csv(&r));
+    if let Some(dir) = out {
+        for (name, text) in [
+            ("comparison.md", &markdown),
+            ("comparison.csv", &csv),
+            ("comparison.json", &json),
+        ] {
+            std::fs::write(dir.join(name), text)?;
+        }
+    }
+    match s.get_one::<String>("format").unwrap().as_str() {
+        "csv" => print!("{csv}"),
+        "json" => print!("{json}"),
+        _ => print!("{markdown}"),
+    }
+    Ok(ExitCode::from((r["complete"] != true) as u8))
 }
 
 fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
@@ -1326,7 +1749,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 Some(r) => parse_u32_list(r)?,
                 None => vec![],
             };
-            let dev = build_device(
+            let program = build_program(
                 spec,
                 klass,
                 rate,
@@ -1337,19 +1760,30 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 None,
                 source_dsd(s.get_one::<String>("source").map(String::as_str), klass)?,
                 Kind::Dsf,
-            )?;
+            );
+            let dev = Converter::new(program)
+                .with_format(input_format(s, klass)?)
+                .with_stop_band(stop_band(s)?)
+                .with_modulator(modulator(s)?);
             check_device_options(s, spec == "reference", klass)?;
             let ctl = progress_flag();
-            let v = repeat::measure_repeated(
-                dev.as_ref(),
+            let mut v = stereo::measure(
+                &dev,
                 profile,
                 in_rate,
                 only.as_deref(),
                 repeats(s).unwrap_or(1),
                 jobs(s),
+                channels(s),
                 &ctl,
             )?;
+            record_conditions(&mut v, &dev);
+            floors::add(&mut v, &dev, in_rate, &ctl)?;
             end_progress();
+            print_faults(spec, &v);
+            if let Some(t) = stereo::table(&v["metrics"]) {
+                eprintln!("{t}");
+            }
             // the result itself may go to stdout
             if let Some(t) = repeat::table(&v["metrics"]) {
                 eprintln!("{t}");
@@ -1375,7 +1809,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             let profile = s.get_one::<String>("profile").unwrap();
             let in_rate = *s.get_one::<u32>("in-rate").unwrap();
             let out_dir = PathBuf::from(s.get_one::<String>("out").unwrap());
-            let dev = build_device(
+            let program = build_program(
                 conv,
                 klass,
                 rate,
@@ -1386,20 +1820,31 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 cmd,
                 source_dsd(s.get_one::<String>("source").map(String::as_str), klass)?,
                 Kind::Dsf,
-            )?;
+            );
+            let dev = Converter::new(program)
+                .with_format(input_format(s, klass)?)
+                .with_stop_band(stop_band(s)?)
+                .with_modulator(modulator(s)?);
             check_device_options(s, conv == "reference" && cmd.is_none(), klass)?;
             let ctl = progress_flag();
             let runs = repeats(s).unwrap_or(1);
-            let v = repeat::measure_repeated(
-                dev.as_ref(),
+            let mut v = stereo::measure(
+                &dev,
                 profile,
                 in_rate,
                 None,
                 runs,
                 jobs(s),
+                channels(s),
                 &ctl,
             )?;
+            record_conditions(&mut v, &dev);
+            floors::add(&mut v, &dev, in_rate, &ctl)?;
             end_progress();
+            print_faults(conv, &v);
+            if let Some(t) = stereo::table(&v["metrics"]) {
+                println!("{t}\n");
+            }
             if let Some(t) = repeat::table(&v["metrics"]) {
                 println!("{t}\n");
             }
@@ -1559,7 +2004,7 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 .map(|t| pcm_stage::Target::load(Path::new(t)))
                 .transpose()?;
             let ctl = progress_flag();
-            let r = pcm_stage::run(command, &rates, target.as_ref(), &ctl)?;
+            let r = pcm_stage::run_channels(command, &rates, target.as_ref(), channels(s), &ctl)?;
             end_progress();
             print!("{}", pcm_stage::table(&r));
             if let Some(out) = s.get_one::<String>("out") {
@@ -1572,6 +2017,30 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             Ok(ExitCode::from(
                 (list("errors") > 0 || list("rates") == 0) as u8,
             ))
+        }
+        Some(("audio-verify", s)) if s.get_flag("encoder") => {
+            let opts = verify_encoder::EncoderOptions {
+                command: s.get_one::<String>("command").unwrap().clone(),
+                out: PathBuf::from(s.get_one::<String>("out").unwrap()),
+                corpus: s.get_one::<String>("corpus").map(PathBuf::from),
+                fuzz: *s.get_one::<usize>("fuzz").unwrap(),
+                seed: *s.get_one::<u64>("seed").unwrap(),
+                corrupt_per_file: *s.get_one::<usize>("corrupt-per-file").unwrap(),
+                timeout: *s.get_one::<std::time::Duration>("timeout").unwrap(),
+                flac: s.get_one::<String>("flac").cloned(),
+                level: *s.get_one::<u32>("level").unwrap(),
+            };
+            let r = verify_encoder::run(&opts, &progress_flag());
+            end_progress();
+            let r = match r {
+                Ok(r) => r,
+                Err(e) => {
+                    eprintln!("error: audio-verify could not run: {e}");
+                    return Ok(ExitCode::from(2));
+                }
+            };
+            print!("{}", verify_encoder::table(&r));
+            Ok(ExitCode::from((r["result"] != "pass") as u8))
         }
         Some(("audio-verify", s)) => {
             let opts = verify::VerifyOptions {
@@ -1638,8 +2107,11 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
             }
             Ok(ExitCode::from(!pass as u8))
         }
+        Some(("listener", s)) => cmd_listener(s),
+        Some(("voice", s)) => cmd_voice(s),
         Some(("stimuli", s)) => cmd_stimuli(s),
         Some(("matrix", s)) => cmd_matrix(s),
+        Some(("compare-devices", s)) => cmd_compare_devices(s),
         Some(("modcheck", s)) => {
             if let Some(files) = s.get_many::<String>("compare") {
                 let read = |p: &String| -> Result<serde_json::Value> {
@@ -1686,13 +2158,24 @@ fn dispatch(m: &clap::ArgMatches) -> Result<ExitCode> {
                 .collect::<Result<_>>()?;
             let opts = modcheck::ModcheckOptions {
                 command,
-                source_dsd64: s.get_one::<String>("source").unwrap() == "dsd64",
+                source_dsd: source_dsd(
+                    s.get_one::<String>("source").map(String::as_str),
+                    DeviceClass::B,
+                )?,
                 rates,
                 form: s.get_one::<String>("form").unwrap().clone(),
                 in_rate: *s.get_one::<u32>("in-rate").unwrap(),
                 gain_db: *s.get_one::<f64>("gain-db").unwrap(),
+                at_loop: s.get_flag("at-loop"),
+                input_format: s
+                    .get_one::<String>("input-format")
+                    .map(|f| Subtype::parse(f))
+                    .transpose()?,
                 out_dir: Some(PathBuf::from(s.get_one::<String>("out").unwrap())),
                 stimuli: s.get_one::<String>("stimuli").map(PathBuf::from),
+                floor: !s.get_flag("no-floor"),
+                noise_modulation: s.get_flag("noise-modulation"),
+                stop_band: stop_band(s)?,
             };
             let ctl = progress_flag();
             let res = modcheck::run(&opts, &ctl)?;

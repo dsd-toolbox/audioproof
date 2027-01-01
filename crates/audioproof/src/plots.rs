@@ -5,6 +5,7 @@
 //! no system font library dependency.
 
 use crate::error::{Error, Result};
+use crate::levels::db_of;
 use plotters::coord::ranged1d::Ranged;
 use plotters::prelude::*;
 use serde_json::Value;
@@ -64,13 +65,16 @@ fn err(msg: impl std::fmt::Display) -> Error {
 }
 
 /// The numbers of an array. A missing value (`null`) stays in its place as NaN, so that two arrays still belong together
-/// value by value; [`pairs`] leaves such a point out.
+/// value by value; [`pairs`] leaves such a point out. Exact silence is far below every axis.
 fn f64_vec(v: &Value, key: &str) -> Result<Vec<f64>> {
     let arr = v
         .get(key)
         .and_then(Value::as_array)
         .ok_or_else(|| err(format!("missing array `{key}`")))?;
-    Ok(arr.iter().map(|x| x.as_f64().unwrap_or(f64::NAN)).collect())
+    Ok(arr
+        .iter()
+        .map(|x| db_of(x).map_or(f64::NAN, |v| v.max(-3000.0)))
+        .collect())
 }
 
 fn pairs(xs: &[f64], ys: &[f64], positive_x: bool) -> Vec<(f64, f64)> {
@@ -1109,8 +1113,8 @@ pub fn plot_rate_table(rates: &Value) -> Result<String> {
     let obj = rates
         .as_object()
         .ok_or_else(|| err("rates must be an object"))?;
-    let mut keys: Vec<String> = obj.keys().cloned().collect();
-    keys.sort_by_key(|k| rate_sort_key(k));
+    let keys: Vec<String> =
+        crate::levels::in_order(obj.keys().cloned().collect(), |k| rate_sort_key(k) as f64);
     if keys.is_empty() {
         return Err(err("rates table is empty"));
     }

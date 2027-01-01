@@ -9,9 +9,11 @@
 use crate::control::Control;
 use crate::device::{Device, DeviceClass};
 use crate::error::{Error, Result};
-use crate::floor::{chain_range, limit_for, reference_floor_at, MARGIN_DB};
+use crate::floor::{chain_range_with, limit_for, reference_floor_with, MARGIN_DB};
 use crate::gate;
+use crate::levels::{db_of, db_value, noise_of, sacd_text};
 use crate::measure::{measure_once, profile_tests, DesignFloors, STEPS};
+use crate::memory::keep_fewest;
 use crate::signals as sg;
 use serde_json::{json, Map, Value};
 use std::f64::consts::PI;
@@ -74,7 +76,7 @@ impl Realisation {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Better {
+pub(crate) enum Better {
     Higher,
     Lower,
     /// An error with a sign: noise does not limit it, so it has no floor.
@@ -82,7 +84,7 @@ enum Better {
 }
 
 #[derive(Clone, Copy, Debug)]
-enum Floor {
+pub(crate) enum Floor {
     /// A figure of the reference chain (class A and C) or the reference decoder (class B).
     Chain(&'static str),
     /// SINAD at the peak level: the design the modulator used there.
@@ -96,9 +98,20 @@ enum Floor {
 /// One row of the tables.
 pub struct Figure {
     label: &'static str,
-    path: &'static [&'static str],
-    better: Better,
-    floor: Floor,
+    pub(crate) path: &'static [&'static str],
+    pub(crate) better: Better,
+    pub(crate) floor: Floor,
+}
+
+impl Figure {
+    /// The less good end of a range `[lowest, highest]`.
+    pub(crate) fn worse_end(&self) -> usize {
+        if self.better == Better::Higher {
+            0
+        } else {
+            1
+        }
+    }
 }
 
 const fn fig(
@@ -203,13 +216,26 @@ pub const FIGURES: &[Figure] = &[
     ),
 ];
 
-fn get(m: &Value, path: &[&str]) -> Option<f64> {
-    let v = path.iter().try_fold(m, |v, k| v.get(k))?.as_f64()?;
-    v.is_finite().then_some(v)
+/// Label, path and better direction of [`FIGURES`], the direction in the words of [`gate::GATE_METRICS`].
+pub(crate) fn figures(
+) -> impl Iterator<Item = (&'static str, &'static [&'static str], &'static str)> {
+    FIGURES.iter().map(|f| {
+        let better = match f.better {
+            Better::Higher => "higher",
+            Better::Lower => "lower",
+            Better::Zero => "abs",
+        };
+        (f.label, f.path, better)
+    })
+}
+
+pub(crate) fn get(m: &Value, path: &[&str]) -> Option<f64> {
+    db_of(path.iter().try_fold(m, |v, k| v.get(k))?).filter(|v| *v < f64::INFINITY)
 }
 
 /// The middle and the half width of the interval over `values`: the median, and the distance from it to the farthest value.
-/// Both have two decimals and the width is rounded up, so the printed interval holds every value.
+/// Both have two decimals and the width is rounded up, so the printed interval holds every value. Where only some values are minus
+/// infinity (exact silence) the width is infinite.
 pub fn interval(values: &[f64]) -> Option<(f64, f64)> {
     let mut v = values.to_vec();
     v.sort_by(f64::total_cmp);
@@ -223,7 +249,7 @@ pub fn interval(values: &[f64]) -> Option<(f64, f64)> {
 }
 
 /// True when any part of the values is within [`MARGIN_DB`] of the floor or beyond it.
-fn at_floor(better: Better, floor: f64, lo: f64, hi: f64) -> bool {
+pub(crate) fn at_floor(better: Better, floor: f64, lo: f64, hi: f64) -> bool {
     match better {
         Better::Higher => hi >= floor - MARGIN_DB,
         Better::Lower => lo <= floor + MARGIN_DB,
@@ -241,7 +267,7 @@ fn floor_of(
     ctl: &dyn Control,
 ) -> Result<Option<f64>> {
     let dsd_in = dev.klass().is_dsd_in();
-    let worse_end = if fig.better == Better::Higher { 0 } else { 1 };
+    let worse_end = fig.worse_end();
     let path = match fig.floor {
         Floor::None | Floor::Unknown => return Ok(None),
         Floor::Peak if dsd_in => {
@@ -252,7 +278,8 @@ fn floor_of(
         Floor::Peak => vec!["peak", "sinad_db"],
         Floor::Chain(key) => {
             if dsd_in {
-                if let Some(v) = chain_range(dev.dsd_rate())[key][worse_end].as_f64() {
+                let range = chain_range_with(dev.dsd_rate(), dev.reference());
+                if let Some(v) = range[key][worse_end].as_f64() {
                     return Ok(Some(v));
                 }
             }
@@ -262,7 +289,7 @@ fn floor_of(
     if reference.is_none() {
         *reference = Some(match metrics.get("reference_floor") {
             Some(v) if v.is_object() => v.clone(),
-            _ => reference_floor_at(dev.dsd_rate(), 88_200, ctl)?,
+            _ => reference_floor_with(dev.dsd_rate(), 88_200, dev.reference(), ctl)?,
         });
     }
     let klass = match dev.klass() {
@@ -275,10 +302,10 @@ fn floor_of(
 }
 
 /// The progress of one run as a part of the progress of all.
-struct Part<'a> {
-    inner: &'a dyn Control,
-    run: usize,
-    runs: usize,
+pub(crate) struct Part<'a> {
+    pub inner: &'a dyn Control,
+    pub run: usize,
+    pub runs: usize,
 }
 
 impl Control for Part<'_> {
@@ -363,6 +390,7 @@ pub fn measure_repeated(
                 all.push(n.clone());
             }
         }
+        keep_fewest(&mut first, &r);
         // a test that fails in a later run is an error of the whole measurement
         for name in r["errors"].as_array().into_iter().flatten() {
             let name = name.as_str().unwrap_or("");
@@ -401,7 +429,7 @@ pub fn measure_repeated(
         };
         figures.insert(
             fig.path.join("."),
-            json!({"mid_db": mid, "half_db": half, "values": v, "floor_db": floor, "at_floor": at}),
+            json!({"mid_db": db_value(mid), "half_db": half, "values": v.iter().copied().map(db_value).collect::<Vec<_>>(), "floor_db": floor, "at_floor": at}),
         );
     }
     // an interval that was asked for and is not there is no success
@@ -435,35 +463,101 @@ fn wholly_at_floor(better: Better, f: &Value) -> bool {
 }
 
 fn cell(v: &Value) -> Option<(f64, f64)> {
-    Some((v["mid_db"].as_f64()?, v["half_db"].as_f64()?))
+    Some((db_of(&v["mid_db"])?, v["half_db"].as_f64()?))
+}
+
+/// Exact silence in some of the runs only: there is a middle, and no width that is a number.
+fn partly_silent(v: &Value) -> bool {
+    !v["mid_db"].is_null() && v["half_db"].is_null()
 }
 
 fn print_cell(v: &Value) -> String {
-    cell(v).map_or("-".into(), |(m, h)| format!("{m:.2} +- {h:.2}"))
+    match cell(v) {
+        Some((m, h)) => format!("{m:.2} +- {h:.2}"),
+        None if partly_silent(v) => "partly silent".into(),
+        None => "-".into(),
+    }
 }
 
-/// The table of one result (its `metrics`), or None when it was not measured over several realisations.
+/// The table of one result (its `metrics`): the figures, as intervals when it was measured over several realisations, with the
+/// floors beside them when they are there ([`crate::floors::add`]). None when it has neither.
 pub fn table(metrics: &Value) -> Option<String> {
-    let rep = metrics.get("repeatability")?;
-    let mut lines = vec![format!("{:<38}  {:>18}  note", "Figure (dB)", "value")];
-    for fig in FIGURES {
-        let f = &rep["figures"][fig.path.join(".")];
-        if f.is_null() {
-            continue;
+    let (rep, floors) = (metrics.get("repeatability"), metrics.get("floors"));
+    if rep.is_none() && floors.is_none() {
+        return None;
+    }
+    let number = |v: &Value| db_of(v).map_or("-".into(), |x| format!("{x:.2}"));
+    // only a converter with a modulator has a loop
+    let level = |fig: &Figure| {
+        floors.map_or(Value::Null, |f| {
+            f["figures"][fig.path.join(".")]["loop_input_db_sacd"].clone()
+        })
+    };
+    let levels = FIGURES.iter().any(|f| !level(f).is_null());
+    let line = |label: &str, value: &str, input: &str, floor: [&str; 2], note: &str| {
+        let mut beside = String::new();
+        if levels {
+            beside += &format!("  {input:>10}");
         }
-        let note = match f["at_floor"].as_bool() {
+        if floors.is_some() {
+            beside += &format!("  {:>15}  {:>9}", floor[0], floor[1]);
+        }
+        let row = format!("{label:<38}  {value:>18}{beside}  {note}");
+        row.trim_end().to_string()
+    };
+    let mut lines = vec![line(
+        "Figure (dB)",
+        "value",
+        "loop input",
+        ["reference chain", "test file"],
+        "note",
+    )];
+    for fig in FIGURES {
+        let of = |all: Option<&Value>| -> Value {
+            all.map_or(Value::Null, |a| a["figures"][fig.path.join(".")].clone())
+        };
+        let (interval, floor) = (of(rep), of(floors));
+        let value = match (interval.is_null(), floor.is_null()) {
+            (false, _) => print_cell(&interval),
+            (true, false) => number(&floor["value_db"]),
+            (true, true) => continue,
+        };
+        let at = if floor.is_null() { &interval } else { &floor };
+        let note = match at["at_floor"].as_bool() {
             Some(true) => "at the floor",
             Some(false) => "",
             None => "floor not known",
         };
-        let row = format!("{:<38}  {:>18}  {note}", fig.label, print_cell(f));
-        lines.push(row.trim_end().to_string());
+        let (reference, signal) = (
+            number(&floor["reference_db"]),
+            number(&floor["test_signal_db"]),
+        );
+        let input = level(fig).as_f64().map_or("-".into(), sacd_text);
+        lines.push(line(fig.label, &value, &input, [&reference, &signal], note));
     }
     lines.push(String::new());
-    lines.push(format!(
-        "Median of {} realisations +- the distance to the farthest one.",
-        rep["runs"]
-    ));
+    if let Some(r) = rep {
+        lines.push(format!(
+            "Median of {} realisations +- the distance to the farthest one.",
+            r["runs"]
+        ));
+    }
+    if levels {
+        lines.push("Loop input: the level in dB SACD at which the test signal reaches the modulator's loop.".into());
+    }
+    if let Some(db) = floors.and_then(|f| f["decoder_stop_band_db"].as_u64()) {
+        lines.push(crate::decode::decoder_line(db));
+    }
+    if let Some(name) = floors.and_then(|f| f["reference_modulator"].as_str()) {
+        lines.push(format!(
+            "Test signals: DSD from the reference modulator ({name})."
+        ));
+    }
+    if floors.is_some() {
+        lines.push(format!(
+            "At the floor: within {MARGIN_DB} dB of the reference chain or of the test file, or beyond. The converter may be better than the figure says."
+        ));
+    }
     Some(lines.join("\n"))
 }
 
@@ -485,7 +579,8 @@ pub fn check_comparable(old: &Value, new: &Value) -> Vec<String> {
 /// Two results (their `metrics`) figure by figure. `better` or `worse`: the intervals do not overlap. With one of the two at the
 /// floor the true difference is at least that large (`at_least`), because the floor hides how good that one is. Otherwise the
 /// verdict says why nothing is marked: `not told apart`, `at the floor` (both are, the less good one with every run),
-/// `floor not known`, `too uneven` (the intervals are wider than [`MAX_WIDTH_DB`]) or `not in both`.
+/// `floor not known`, `silent` (a noise figure is exact silence in the new result only, which is no lower noise), `too uneven` (the
+/// intervals are wider than [`MAX_WIDTH_DB`]) or `not in both`.
 pub fn compare(old: &Value, new: &Value) -> Vec<Value> {
     let mut rows = vec![];
     for fig in FIGURES {
@@ -498,9 +593,18 @@ pub fn compare(old: &Value, new: &Value) -> Vec<Value> {
         }
         let (mut change, mut half) = (Value::Null, Value::Null);
         let mut at_least = false;
-        let verdict = match (cell(a), cell(b)) {
+        let noise = gate::is_noise(fig.path);
+        let read = |v: &Value| {
+            let (mid, half) = cell(v)?;
+            let mid = if noise { noise_of(&v["mid_db"])? } else { mid };
+            Some((mid, half))
+        };
+        let verdict = match (read(a), read(b)) {
+            (Some((ma, _)), Some((mb, _))) if noise && mb < ma && mb == f64::NEG_INFINITY => {
+                "silent"
+            }
             (Some((ma, ha)), Some((mb, hb))) => {
-                let d = mb - ma;
+                let d = if ma == mb { 0.0 } else { mb - ma };
                 (change, half) = (json!(d), json!(ha + hb));
                 // intervals that touch overlap; the small number is for the last bits of the sums
                 let apart = d.abs() > ha + hb + 1e-9;
@@ -531,6 +635,9 @@ pub fn compare(old: &Value, new: &Value) -> Vec<Value> {
                     }
                 }
             }
+            _ if !a.is_null() && !b.is_null() && (partly_silent(a) || partly_silent(b)) => {
+                "too uneven"
+            }
             _ => "not in both",
         };
         rows.push(
@@ -542,7 +649,7 @@ pub fn compare(old: &Value, new: &Value) -> Vec<Value> {
 }
 
 /// The verdicts that leave the question open.
-const NO_ANSWER: [&str; 3] = ["floor not known", "too uneven", "not in both"];
+const NO_ANSWER: [&str; 4] = ["floor not known", "silent", "too uneven", "not in both"];
 
 /// `Some(false)`: a figure of the new result is worse. `None`: none is, but one could not be compared, or there is none at all.
 /// `Some(true)`: every figure was compared and none is worse.
@@ -864,12 +971,44 @@ mod tests {
             json!(["noise (realisation 1)", "repeatability"])
         );
         assert!(!check_comparable(&error, &error).is_empty());
-        // silence is a figure, far away from the others: the interval becomes so wide that it says nothing
+        // silence is a figure, endlessly far away from the others: the interval says nothing
         let mute = measure(false);
         assert_eq!(mute["errors"], json!([]));
         let rows = compare(&mute["metrics"], &mute["metrics"]);
         println!("{}", format_comparison(&rows, "mute", "mute"));
         assert_ne!(verdict(&rows), Some(true));
+    }
+
+    /// A decoder that rounds to 24 bits gives exact silence for dithered silence: in every run that is a figure.
+    #[test]
+    fn exact_silence_has_an_interval() {
+        let inf = f64::NEG_INFINITY;
+        assert_eq!(interval(&[inf; 8]), Some((inf, 0.0)));
+        assert_eq!(
+            interval(&[inf, -140.0, -140.0]),
+            Some((-140.0, f64::INFINITY))
+        );
+        let of = |mid: Value, half: Value| {
+            json!({"repeatability": {"figures": {"noise.unweighted_dbfs":
+                {"mid_db": mid, "half_db": half, "floor_db": -170.0, "at_floor": false}}}})
+        };
+        let silent = of(json!("-inf"), json!(0.0));
+        let noisy = of(json!(-140.0), json!(0.1));
+        let partly = of(json!(-140.0), Value::Null);
+        let old_form = of(json!(-2997.1), json!(0.1));
+        let verdict = |a: &Value, b: &Value| {
+            let rows = compare(a, b);
+            println!("{}", format_comparison(&rows, "old", "new"));
+            rows[0]["verdict"].clone()
+        };
+        assert_eq!(verdict(&silent, &silent), "not told apart");
+        assert_eq!(verdict(&silent, &noisy), "worse");
+        // a converter that mutes its output is not a quieter one, and the question stays open
+        assert_eq!(verdict(&noisy, &silent), "silent");
+        assert_eq!(super::verdict(&compare(&noisy, &silent)), None);
+        assert_eq!(verdict(&noisy, &old_form), "silent");
+        assert_eq!(verdict(&old_form, &silent), "not told apart");
+        assert_eq!(verdict(&noisy, &partly), "too uneven");
     }
 
     #[test]

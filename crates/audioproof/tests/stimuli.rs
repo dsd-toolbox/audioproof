@@ -8,11 +8,8 @@ use std::collections::BTreeSet;
 fn published(class: &str) -> Table {
     let mut t = parse(PUBLISHED).unwrap();
     t.retain(|n, _| n.starts_with(class));
-    assert_eq!(
-        t.len(),
-        if class.starts_with('A') { 41 } else { 42 },
-        "{class}"
-    );
+    let files = if class.starts_with('A') { 43 } else { 56 };
+    assert_eq!(t.len(), files, "{class}");
     t
 }
 
@@ -52,8 +49,9 @@ fn the_pcm_files_are_those_of_the_python_version() {
         pcm.map(|(_, h)| h.clone()).collect()
     };
     let (old, new) = (hashes(&old), hashes(&parse(PUBLISHED).unwrap()));
-    // two more now: the tones that show the level of the converter, one for each input rate
-    assert_eq!((old.len(), new.len()), (40, 42));
+    // more now: the tones that show the level of the converter, one for each input rate, the check of the channels, and the 13
+    // files of the stress test
+    assert_eq!((old.len(), new.len()), (40, 56));
     assert!(old.is_subset(&new));
 }
 

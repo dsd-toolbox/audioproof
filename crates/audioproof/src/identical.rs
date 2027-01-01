@@ -10,6 +10,7 @@ use crate::flac;
 use crate::pcm::PcmStream;
 use serde_json::{json, Value};
 use std::io::Read;
+use std::ops::RangeInclusive;
 use std::path::Path;
 
 /// Frames read at a time.
@@ -95,8 +96,31 @@ impl Reader {
     }
 }
 
+/// All samples of a WAV, AIFF or FLAC file, one vector for each channel, and the rate. A rate outside `rates` is refused before the
+/// samples of a WAV or AIFF file are read.
+pub(crate) fn load_with_rate(
+    path: &Path,
+    rates: RangeInclusive<u32>,
+    ctl: &dyn Control,
+) -> Result<(Vec<Vec<f64>>, u32)> {
+    let r = Reader::open(path)?;
+    let rate = r.rate();
+    if !rates.contains(&rate) {
+        return Err(Error::Invalid(format!(
+            "{}: the sample rate is {rate} Hz, and it has to be from {} to {} Hz",
+            path.display(),
+            rates.start(),
+            rates.end()
+        )));
+    }
+    Ok((read_all(r, ctl)?, rate))
+}
+
 fn load(path: &Path, ctl: &dyn Control) -> Result<Vec<Vec<f64>>> {
-    let mut r = Reader::open(path)?;
+    read_all(Reader::open(path)?, ctl)
+}
+
+fn read_all(mut r: Reader, ctl: &dyn Control) -> Result<Vec<Vec<f64>>> {
     let mut out = vec![Vec::new(); r.channels()];
     loop {
         if ctl.cancelled() {

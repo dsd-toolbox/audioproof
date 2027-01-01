@@ -7,7 +7,7 @@ use audioproof::device::{
 };
 use audioproof::error::{Error, Result};
 use audioproof::gate;
-use audioproof::levels::{db_to_amp, peak_dbfs, ref_dbfs};
+use audioproof::levels::{db_of, db_to_amp, peak_dbfs, ref_dbfs};
 use audioproof::measure::{finish_result, measure_device, measure_device_jobs};
 use audioproof::modcheck;
 use audioproof::nulltest::{self, ArrayTrack, NullLimits, NullOptions};
@@ -143,6 +143,10 @@ fn the_gate_refuses_other_conditions_and_scales_that_turn_it_off() {
             "{key} not recorded"
         );
     }
+    // the gate uses no figure of the stress test, and older results do not have it
+    let mut b = a.clone();
+    b["run"]["tests"] = json!(["levels", "noise", "alias_tones", "stress"]);
+    assert!(gate::check_same_conditions(&a, &b).is_empty());
     let mut b = a.clone();
     b["errors"] = json!(["noise"]);
     assert_eq!(gate::check_same_conditions(&a, &b).len(), 1);
@@ -422,7 +426,7 @@ fn class_c_rate_null_runs() {
         res["not_run"]
     );
     assert_eq!(res["metrics"]["device_class"], json!("C"));
-    let ndb = res["metrics"]["rate_null"]["null_db"].as_f64().unwrap();
+    let ndb = db_of(&res["metrics"]["rate_null"]["null_db"]).unwrap();
     assert!(ndb < -100.0, "rate_null null_db {ndb}");
 }
 
@@ -633,7 +637,7 @@ fn the_rate_null_shows_a_converter_that_bends_the_signal() {
             "{}",
             r["not_run"]
         );
-        r["metrics"]["rate_null"]["null_db"].as_f64().unwrap()
+        db_of(&r["metrics"]["rate_null"]["null_db"]).unwrap()
     };
     let (good, bent, less) = (null(0.0), null(0.01), null(0.001));
     let (calc, calc_less) = (null_of_a_bend(0.01), null_of_a_bend(0.001));
@@ -1122,6 +1126,9 @@ impl Device for Turned {
     fn klass(&self) -> DeviceClass {
         self.inner.klass()
     }
+    fn takes_full_scale(&self) -> bool {
+        self.inner.takes_full_scale()
+    }
     fn target_rate(&self) -> Option<u32> {
         self.inner.target_rate()
     }
@@ -1178,7 +1185,7 @@ impl Device for Turned {
     }
 }
 
-/// Every number below `v`, with its place.
+/// Every number below `v`, with its place; the level of exact silence is one too.
 fn numbers(v: &Value, at: &str, out: &mut Vec<(String, f64)>) {
     match v {
         Value::Object(o) => o
@@ -1188,7 +1195,7 @@ fn numbers(v: &Value, at: &str, out: &mut Vec<(String, f64)>) {
             .iter()
             .enumerate()
             .for_each(|(i, v)| numbers(v, &format!("{at}/{i}"), out)),
-        _ => out.extend(v.as_f64().map(|x| (at.to_string(), x))),
+        _ => out.extend(db_of(v).map(|x| (at.to_string(), x))),
     }
 }
 
@@ -1583,11 +1590,11 @@ fn a_dsd_rate_of_the_48_khz_family_is_refused() {
     }
 }
 
-/// Every test needs the level first. A device that fails there is run once, not once more by each test: with one that hangs, every
-/// further run waits for the time limit.
+/// Every test needs the level first. A device that fails there is run once, not once more by each test. The only further run is the
+/// one with two channels, which finds a converter for stereo only; one that hangs does not get it (`a_hanging_converter_is_run_once` in bad_devices.rs).
 #[test]
 fn a_device_that_fails_at_the_level_is_run_once() {
-    struct Broken(ReferenceDevice, std::sync::atomic::AtomicUsize);
+    struct Broken(ReferenceDevice, std::sync::Mutex<Vec<usize>>);
     impl Device for Broken {
         fn name(&self) -> &str {
             "broken"
@@ -1600,13 +1607,13 @@ fn a_device_that_fails_at_the_level_is_run_once() {
         }
         fn dsd_to_pcm(
             &self,
-            _: &DsdOut,
+            d: &DsdOut,
             _: &str,
             _: &mut Work,
             _: &dyn Control,
         ) -> Result<(Vec<Vec<f64>>, u32)> {
-            self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Err(Error::Invalid("the converter ran out of time".into()))
+            self.1.lock().unwrap().push(d.channels());
+            Err(Error::Invalid("the converter is broken".into()))
         }
     }
     let dev = Broken(
@@ -1618,7 +1625,7 @@ fn a_device_that_fails_at_the_level_is_run_once() {
     assert_eq!(r["errors"], json!(["levels", "noise"]));
     for t in &only {
         let why = r["not_run"][t].as_str().unwrap();
-        assert!(why.contains("ran out of time"), "{t}: {why}");
+        assert!(why.contains("is broken"), "{t}: {why}");
     }
-    assert_eq!(dev.1.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(*dev.1.lock().unwrap(), [1, 2]);
 }

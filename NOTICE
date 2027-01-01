@@ -14,14 +14,19 @@ This product draws on a sister project of the DSD Toolbox:
   extends
   to higher order, and the table of SoX-DSD filters per DSD rate.
 
+The crate crates/audioproof-visqol is a translation to Rust of the audio mode of ViSQOL v3.3.3
+(https://github.com/google/visqol), Copyright 2019 Google LLC, Andrew Hines, with its trained
+model, and is licensed under Apache-2.0 only (crates/audioproof-visqol/LICENSE). It is built
+into the program only with the feature `visqol`; the release files do not contain it.
+
 Everything else (the reference decoder, the analysers, the modulator loop and the
 32-tone multitone, whose phases come from the seeded search in
 crates/audioproof/src/signals.rs) is written for this project.
 
 Methods and measurement practice that this product follows, without taking code from
-their authors, are credited in README.md and docs/footprint.md ("Sources and credit").
+their authors, are credited in README.md and docs/accuracy.md ("Sources and credit").
 
 Third-party tools that audioproof runs as separate programs are not part of this
-product and are not distributed with it: SoX-DSD (GPL-2.0-or-later), sacd_extract
-(GPL-2.0-or-later), ffmpeg (LGPL-2.1-or-later) and SoX (GPL-2.0-or-later).
-docs/reference-tools.md names their authors.
+product and are not distributed with it: SoX-DSD (GPL-2.0-or-later),
+ffmpeg (LGPL-2.1-or-later), SoX (GPL-2.0-or-later) and Seabass (Apache-2.0).
+docs/accuracy.md ("Sources and credit") names their authors.

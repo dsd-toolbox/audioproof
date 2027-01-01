@@ -184,6 +184,15 @@ fn every_command_rejects_bad_values_with_status_2() {
             ],
         ),
         (
+            "compare-devices",
+            vec![
+                vec!["compare-devices", OK, "--sort", "abc"],
+                vec!["compare-devices", MISSING],
+                vec!["compare-devices", OK, "--bogus"],
+                vec!["compare-devices", ""],
+            ],
+        ),
+        (
             "--repeat",
             vec![
                 vec!["quick", "reference", "--repeat", "0"],
@@ -211,6 +220,93 @@ fn every_command_rejects_bad_values_with_status_2() {
 }
 
 #[test]
+fn modcheck_refuses_no_floor_for_the_reference_run() {
+    assert_usage(&["modcheck", "--reference", "--no-floor"]);
+}
+
+/// The reference modulator has no gain, and a DSD64 source cannot be made louder.
+#[test]
+fn modcheck_refuses_at_loop_where_nothing_can_be_raised() {
+    assert_usage(&["modcheck", "--reference", "--at-loop"]);
+    assert_usage(&["modcheck", "--compare", OK, OK, "--at-loop"]);
+    let (code, err) = run(&[
+        "modcheck",
+        "--command",
+        "x",
+        "--source",
+        "dsd64",
+        "--at-loop",
+    ]);
+    assert_eq!(code, Some(1), "{err}");
+    assert!(err.contains("only PCM files"), "{err}");
+}
+
+/// A format is that of the PCM files a converter reads: refused where there are none, or where it cannot hold the signals.
+#[test]
+fn an_input_format_without_pcm_files_is_refused() {
+    let float = ["--input-format", "float64"];
+    let with = |args: &[&'static str], more: &[&'static str]| [args, more].concat();
+    assert_usage(&with(&["modcheck", "--reference"], &float));
+    assert_usage(&with(&["modcheck", "--compare", OK, OK], &float));
+    assert_usage(&["modcheck", "--command", "x", "--input-format", "pcm16"]);
+    assert_usage(&["quick", "x", "--class", "B", "--input-format", "pcm8"]);
+    let command = ["modcheck", "--command", "x"];
+    let class_b = "is for a class B converter";
+    for (args, why) in [
+        (with(&command, &["--source", "dsd64"]), "for the PCM files"),
+        (vec!["quick", "x", "--class", "A"], class_b),
+        (vec!["measure", "--device", "x", "--class", "C"], class_b),
+        (
+            vec!["measure", "--device", "x", "--source", "dsd64"],
+            class_b,
+        ),
+    ] {
+        let (code, err) = run(&with(&args, &float));
+        assert_eq!(code, Some(1), "{args:?}: {err}");
+        assert!(err.contains(why), "{args:?}: {err}");
+    }
+    let (code, err) = run(&with(&command, &["--at-loop", "--input-format", "pcm32"]));
+    assert_eq!(code, Some(1), "{err}");
+    assert!(err.contains("--at-loop needs float64"), "{err}");
+}
+
+/// The decoder reads what a class B or C converter writes. A class A converter is a decoder itself.
+#[test]
+fn a_stop_band_without_dsd_to_read_is_refused() {
+    let deep = ["--stop-band", "220"];
+    assert_usage(&["modcheck", "--reference", "--stop-band", "200"]);
+    assert_usage(&["modcheck", "--compare", OK, OK, "--stop-band", "220"]);
+    for start in [["quick", "x"], ["measure", "--device=x"]] {
+        let (code, err) = run(&[&start[..], &["--class", "A"], &deep].concat());
+        assert_eq!(code, Some(1), "{err}");
+        assert!(err.contains("--stop-band is for a converter"), "{err}");
+    }
+}
+
+/// The modulator that looks ahead writes DSD64 for a class A converter, and nothing else.
+#[test]
+fn a_look_ahead_modulator_with_nothing_to_write_is_refused() {
+    assert_usage(&["quick", "x", "--reference-modulator", "best"]);
+    let ahead = ["--reference-modulator", "look-ahead"];
+    for (more, why) in [
+        (&["--class", "B"][..], "is for class A"),
+        (&["--class", "C"], "is for class A"),
+        (&["--class", "A", "--rate", "5644800"], "is for DSD64"),
+        (&["--class", "A", "--rates", "5644800"], "is for DSD64"),
+    ] {
+        let (code, err) = run(&[&["measure", "--device=x"], more, &ahead].concat());
+        assert_eq!(code, Some(1), "{err}");
+        assert!(err.contains(why), "{err}");
+    }
+}
+
+#[test]
+fn the_matrix_refuses_an_input_it_does_not_have() {
+    assert_usage(&["matrix", "--in-rate", "48000"]);
+    assert_usage(&["matrix", "--channels", "3"]);
+}
+
+#[test]
 fn unreadable_input_is_an_error_not_a_panic() {
     let dir = std::env::temp_dir().join(format!("dsdm-cli-errors-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -234,6 +330,7 @@ fn unreadable_input_is_an_error_not_a_panic() {
         vec!["modulate", e, o],
         vec!["null", j, e],
         vec!["run", j],
+        vec!["compare-devices", j],
         vec!["gate", j, e],
         vec!["compare", j, e],
     ];
@@ -408,7 +505,23 @@ fn nothing_in_a_suite_is_ignored() {
         ("out_rate = 88200", "out_rate is for"),
         ("class = 'B'\ninput_ext = 'dff'", "input_ext is for"),
         ("source = 'dsd64'", "source = \"dsd64\" is for class B"),
+        ("source = 'dsd256'", "source = \"dsd256\" is for class B"),
+        (
+            "class = 'B'\nsource = 'dsd512'",
+            "use pcm, dsd64, dsd128 or dsd256",
+        ),
         ("input_ext = 'wav'", "input_ext is dsf or dff"),
+        ("in_rate = 44100", "in_rate is for a class B converter"),
+        ("input_format = 'pcm16'", "input_format is for a class B"),
+        (
+            "class = 'B'\ninput_format = 'pcm8'",
+            "input_format has to be pcm16, pcm24",
+        ),
+        ("container = '-v'", "is no name of a container image"),
+        (
+            "container = 'x'\nversion = 'conv -V'",
+            "version is for a command without a container",
+        ),
     ] {
         let (code, err) = try_suite(&format!("[[device]]\n{cli}{device}\n"));
         assert!(
@@ -422,6 +535,7 @@ fn nothing_in_a_suite_is_ignored() {
             "[suite]: there is no key \"profil\"",
         ),
         ("[suite]\nin_rate = 'x'", "in_rate has to be a rate"),
+        ("[suite]\nengine = 'lxc'", "unknown container engine"),
         ("jobs = 3", "suite file: there is no key \"jobs\""),
     ] {
         let (code, err) = try_suite(&format!(
@@ -641,6 +755,7 @@ fn modcheck_compare_refuses_what_it_cannot_compare_with_status_2() {
         vec!["modcheck", "--compare", OK, OK, "--rates", "512"],
         vec!["modcheck", "--compare", OK, OK, "--form", "full"],
         vec!["modcheck", "--compare", OK, OK, "--source", "dsd64"],
+        vec!["modcheck", "--compare", OK, OK, "--noise-modulation"],
         vec!["modcheck", "--compare", OK, OK, "--in-rate", "88200"],
         vec!["modcheck", "--compare", OK, OK, "-o", "x"],
         vec!["modcheck", "--reference", "--stimuli", "x"],

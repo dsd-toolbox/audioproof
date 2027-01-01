@@ -1,3 +1,4 @@
-# Git on Windows changes line ends in what it takes for text: the recorded test data stays as it is.
+# Git on Windows changes line ends in what it takes for text: the recorded test data and the model of ViSQOL stay as they are.
 crates/*/tests/data/** -text
 fuzz/corpus/** -text
+crates/audioproof-visqol/model/** -text

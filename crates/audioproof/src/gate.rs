@@ -1,9 +1,11 @@
 //! Release gate: compare two device results figure by figure (port of `gate.py`).
 //!
 //! The rule behind it: **nothing measured is never a pass.** A figure that is missing, on either side or on both, fails the
-//! gate, unless the test cannot give it for this device or the caller accepts it by name.
+//! gate, unless the test cannot give it for this device or the caller accepts it by name. Silence is no low noise either: a noise
+//! figure that is silent in the new result only has the verdict `silent`, which fails too unless it is accepted.
 
 use crate::error::{Error, Result};
+use crate::levels::{db_of, db_value, noise_of};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -90,8 +92,14 @@ fn get_f64(m: &Value, path: &[&str]) -> Option<f64> {
     for &k in path {
         cur = cur.get(k)?;
     }
-    let v = cur.as_f64()?;
-    v.is_finite().then_some(v)
+    let read = if is_noise(path) { noise_of } else { db_of };
+    read(cur).filter(|v| *v < f64::INFINITY)
+}
+
+/// Is this the level of the noise with a silent input? A converter that mutes its output there has none to read, so silence
+/// never wins this figure.
+pub(crate) fn is_noise(path: &[&str]) -> bool {
+    path[0] == "noise"
 }
 
 /// Why two results cannot be compared: a condition that differs or is not recorded, or a test that failed.
@@ -107,7 +115,15 @@ pub fn check_same_conditions(old: &Value, new: &Value) -> Vec<String> {
         ("run", "profile", "profile"),
         ("run", "tests", "list of tests"),
     ] {
-        match (old[part].get(k), new[part].get(k)) {
+        let read = |r: &Value| -> Option<Value> {
+            let mut v = r[part].get(k)?.clone();
+            // no figure compared here comes from the stress test, which older results do not have
+            if let (true, Some(list)) = (k == "tests", v.as_array_mut()) {
+                list.retain(|t| t != "stress");
+            }
+            Some(v)
+        };
+        match (read(old), read(new)) {
             (None, None) => out.push(format!(
                 "{what} is not recorded in the old result and the new result"
             )),
@@ -116,6 +132,46 @@ pub fn check_same_conditions(old: &Value, new: &Value) -> Vec<String> {
             (Some(a), Some(b)) if a != b => out.push(format!("{what} differs ({a} and {b})")),
             _ => {}
         }
+    }
+    // a result without the entry is one of one channel, as all were before there was a choice
+    let channels = |r: &Value| r["run"].get("channels").cloned().unwrap_or(json!(1));
+    let (a, b) = (channels(old), channels(new));
+    for (name, n) in [("old", &a), ("new", &b)] {
+        if !matches!(n.as_u64(), Some(1 | 2)) {
+            out.push(format!(
+                "the number of channels in the {name} result is {n}, not 1 or 2"
+            ));
+        }
+    }
+    if a != b {
+        out.push(format!("number of channels differs ({a} and {b})"));
+    }
+    // recorded only where it is not the usual one
+    let format = |r: &Value| {
+        let f = r["run"].get("input_format").cloned();
+        f.unwrap_or(json!("pcm32"))
+    };
+    let (a, b) = (format(old), format(new));
+    if a != b {
+        out.push(format!("format of the PCM input differs ({a} and {b})"));
+    }
+    // older results do not have it: there was one decoder
+    let decoder = |r: &Value| {
+        let db = r["run"].get("decoder_stop_band_db").cloned();
+        db.unwrap_or(json!(160))
+    };
+    let (a, b) = (decoder(old), decoder(new));
+    if a != b {
+        out.push(format!("stop band of the decoder differs ({a} and {b} dB)"));
+    }
+    // older results do not have it: there was one modulator
+    let modulator = |r: &Value| {
+        let name = r["run"].get("reference_modulator").cloned();
+        name.unwrap_or(json!("usual"))
+    };
+    let (a, b) = (modulator(old), modulator(new));
+    if a != b {
+        out.push(format!("reference modulator differs ({a} and {b})"));
     }
     for (name, r) in [("old", old), ("new", new)] {
         match r["errors"].as_array() {
@@ -142,7 +198,7 @@ fn not_applicable(r: &Value, test: &str) -> bool {
 }
 
 /// Compare every figure of [`GATE_METRICS`] in two whole results. `scale` widens or narrows the repeatability; a figure named in
-/// `accept` (its key, such as `alias_tones.worst_image_db`) may be missing.
+/// `accept` (its key, such as `alias_tones.worst_image_db`) may be missing, and a noise figure may be silent.
 pub fn compare(old: &Value, new: &Value, scale: f64, accept: &[String]) -> Result<Vec<Value>> {
     if !(scale.is_finite() && scale > 0.0) {
         return Err(Error::Invalid(format!(
@@ -179,8 +235,12 @@ pub fn compare(old: &Value, new: &Value, scale: f64, accept: &[String]) -> Resul
                 (None, None) => absent("not measured"),
                 (None, Some(_)) => absent("new"),
                 (Some(_), None) => absent("missing"),
+                (Some(x), Some(y)) if is_noise(path) && y < x && y == f64::NEG_INFINITY => {
+                    absent("silent")
+                }
                 (Some(x), Some(y)) => {
                     let gain = match better {
+                        _ if x == y => 0.0, // also when both are silent
                         "higher" => y - x,
                         "lower" => x - y,
                         "abs" => x.abs() - y.abs(),
@@ -193,14 +253,14 @@ pub fn compare(old: &Value, new: &Value, scale: f64, accept: &[String]) -> Resul
                     } else {
                         "same"
                     };
-                    (Some(y - x), v)
+                    (Some(if x == y { 0.0 } else { y - x }), v)
                 }
             };
             json!({
                 "label": label,
                 "key": key(path),
-                "old": a,
-                "new": b,
+                "old": a.map(db_value),
+                "new": b.map(db_value),
                 "change": change,
                 "repeatability": tol,
                 "verdict": verdict,
@@ -219,7 +279,7 @@ pub fn passed(rows: &[Value]) -> bool {
 }
 
 pub fn format_table(rows: &[Value], old_name: &str, new_name: &str) -> String {
-    let fmt = |v: &Value| v.as_f64().map_or("-".to_string(), |x| format!("{x:.3}"));
+    let fmt = |v: &Value| db_of(v).map_or("-".to_string(), |x| format!("{x:.3}"));
     let mut lines = vec![format!(
         "{:<38}  {:>10}  {:>10}  {:>10}  {:>8}  verdict",
         "Figure", old_name, new_name, "change", "tol"
@@ -243,7 +303,46 @@ pub fn format_table(rows: &[Value], old_name: &str, new_name: &str) -> String {
     lines.push(if ok {
         "PASS: no figure is worse beyond repeatability, and none is missing without a reason".into()
     } else {
-        "FAIL: a figure is worse beyond repeatability, or was not measured on both sides".into()
+        "FAIL: a figure is worse beyond repeatability, silent in the new result only, or not measured on both sides".into()
     });
     lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A converter with exact silence at its output can be compared, with itself and with a noisy one.
+    #[test]
+    fn exact_silence_is_compared() {
+        let result = |noise: Value| json!({"metrics": {"noise": {"unweighted_dbfs": noise}}});
+        let (silent, noisy) = (result(json!("-inf")), result(json!(-140.0)));
+        let old_form = result(json!(-2997.1));
+        let judged = |old: &Value, new: &Value, accept: &[String]| {
+            let rows = compare(old, new, 1.0, accept).unwrap();
+            let text = format_table(&rows, "old", "new");
+            let row = rows.iter().find(|r| r["key"] == "noise.unweighted_dbfs");
+            assert!(text.contains("-inf"), "{text}");
+            row.unwrap()["verdict"].clone()
+        };
+        let verdict = |old: &Value, new: &Value| judged(old, new, &[]);
+        assert_eq!(verdict(&silent, &silent), "same");
+        assert_eq!(verdict(&silent, &noisy), "worse");
+        // a converter that mutes its output is not a quieter one
+        assert_eq!(verdict(&noisy, &silent), "silent");
+        assert_eq!(verdict(&noisy, &old_form), "silent");
+        assert_eq!(verdict(&old_form, &silent), "same");
+        assert_eq!(verdict(&silent, &old_form), "same");
+        let accept = ["noise.unweighted_dbfs".to_string()];
+        assert_eq!(judged(&noisy, &silent, &accept), "accepted");
+        assert_eq!(judged(&silent, &noisy, &accept), "worse");
+    }
+
+    /// One silent noise figure fails the gate beside figures that are the same, until it is accepted.
+    #[test]
+    fn a_silent_noise_fails_unless_accepted() {
+        let row = |verdict: &str| json!({"verdict": verdict});
+        assert!(!passed(&[row("same"), row("silent")]));
+        assert!(passed(&[row("same"), row("accepted")]));
+    }
 }

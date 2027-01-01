@@ -4,3 +4,8 @@ target-cache/
 fuzz/target/
 fuzz/artifacts/
 report/
+# keys and access data never belong here
+.env
+*.pem
+*.key
+*.p12

@@ -3,18 +3,21 @@
 //! not grow with the DSD rate or record length.
 
 use crate::control::Control;
-use crate::decode::decode_stream;
+use crate::decode::{decode_stream_with, StopBand};
 use crate::dsd::{DsdFile, Kind};
 use crate::encodefile::encode_to_file;
 use crate::error::{Error, Result};
-use crate::modulator::EncodeInfo;
+use crate::floor::Reference;
+use crate::memory::{self, Gate, Place};
+use crate::modulator::{EncodeInfo, Modulator};
 use crate::outformat::{self, AudioFormat};
 use crate::pcm::PcmStream;
 use crate::wav::{write_wav, Subtype};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 /// Converter class under test.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,6 +70,8 @@ pub const PEAK_LIMIT: f64 = 0.7143 * 1.0005;
 pub struct Work {
     dir: tempfile::TempDir,
     n: usize,
+    /// Set when tests run side by side: a converter then waits until there is memory for it.
+    pub(crate) memory: Option<Arc<Gate>>,
 }
 
 /// A new directory in `base`, never one that is already there: a converter's files must not go through a folder or a
@@ -91,11 +96,26 @@ impl Work {
         Ok(Work {
             dir: private_dir(&b, "audioproof-", 12)?,
             n: 0,
+            memory: None,
         })
     }
     pub fn path(&mut self, name: &str) -> PathBuf {
         self.n += 1;
         self.dir.path().join(format!("{}-{name}", self.n))
+    }
+    /// Wait until there is memory to convert `input` beside the other tests.
+    pub(crate) fn enter(
+        &self,
+        input: &Path,
+        rate: Option<u32>,
+        ctl: &dyn Control,
+    ) -> Result<Option<Place>> {
+        let Some(gate) = &self.memory else {
+            return Ok(None);
+        };
+        // a class B converter writes more for the same input at a higher rate
+        let load = std::fs::metadata(input)?.len() * u64::from(rate.unwrap_or(1));
+        gate.enter(load, ctl).map(Some)
     }
 }
 
@@ -112,6 +132,8 @@ pub struct DsdOut {
     /// Every decoding of the stream is multiplied by this: it undoes a level the converter takes away (`gain_db` of the device),
     /// at one place for all measurements.
     gain: f64,
+    /// That of the reference decoder, for every decoding of the stream.
+    stop_band: StopBand,
 }
 
 impl Drop for DsdOut {
@@ -143,6 +165,7 @@ impl DsdOut {
             log: vec![],
             borrowed: false,
             gain: 1.0,
+            stop_band: StopBand::Db160,
         }
     }
     /// A temporary mono file that stands for both channels of a stereo output.
@@ -161,11 +184,57 @@ impl DsdOut {
             log: vec![],
             borrowed: false,
             gain: 1.0,
+            stop_band: StopBand::Db160,
         }
+    }
+    /// The first channel of this stream and the one of `other` as a stereo stream; `side` is the place of the first, 0 or 1. The
+    /// files stay when the value goes.
+    pub(crate) fn beside(&self, other: DsdFile, side: usize) -> Result<Self> {
+        let (f, c) = self.map[0];
+        let mut map = vec![(0, c), (1, 0)];
+        map.rotate_left(side);
+        Ok(DsdOut {
+            files: vec![DsdFile::open(&self.files[f].path)?, other],
+            map,
+            rate: self.rate,
+            log: vec![],
+            borrowed: true,
+            gain: self.gain,
+            stop_band: self.stop_band,
+        })
+    }
+    /// The first channel of this stream, `channels` times side by side. The file stays when the value goes.
+    pub(crate) fn repeated(&self, channels: usize) -> Result<Self> {
+        let (f, c) = self.map[0];
+        Ok(DsdOut {
+            files: vec![DsdFile::open(&self.files[f].path)?],
+            map: vec![(0, c); channels],
+            rate: self.rate,
+            log: vec![],
+            borrowed: true,
+            gain: self.gain,
+            stop_band: self.stop_band,
+        })
+    }
+    /// One channel of a stereo stream.
+    pub(crate) fn only(mut self, ch: usize) -> Result<Self> {
+        if self.map.len() != 2 {
+            return Err(Error::Invalid(format!(
+                "{} channel(s) came back where 2 went in",
+                self.map.len()
+            )));
+        }
+        self.map = vec![self.map[ch]];
+        Ok(self)
     }
     /// The same stream, decoded `db` louder.
     pub fn with_gain_db(mut self, db: f64) -> Self {
         self.gain = 10f64.powf(db / 20.0);
+        self
+    }
+    /// The same stream, decoded with this stop band.
+    pub fn with_stop_band(mut self, stop_band: StopBand) -> Self {
+        self.stop_band = stop_band;
         self
     }
     /// Decode this stream `db` louder than before.
@@ -233,7 +302,7 @@ impl DsdOut {
                 vec![0i8; e - s]
             })
         });
-        for mut p in decode_stream(pieces, n, self.rate, out_rate, passband)? {
+        for mut p in decode_stream_with(pieces, n, self.rate, out_rate, passband, self.stop_band)? {
             if self.gain != 1.0 {
                 p.iter_mut().for_each(|v| *v *= self.gain);
             }
@@ -343,6 +412,30 @@ pub trait Device: Sync {
     fn source_dsd_rate(&self) -> Option<u32> {
         None
     }
+    /// The device gets a second channel beside the one a test plays ([`crate::stereo::measure`]).
+    fn fed_in_stereo(&self) -> bool {
+        false
+    }
+    /// Class B and C: the stop band of the reference decoder that reads what the device writes. The device puts it into its
+    /// [`DsdOut`] itself ([`DsdOut::with_stop_band`]).
+    fn stop_band(&self) -> StopBand {
+        StopBand::Db160
+    }
+    /// Class A: the reference modulator that writes the DSD the device reads.
+    fn modulator(&self) -> Modulator {
+        Modulator::Usual
+    }
+    /// The reference chain the device is measured with, whose floors stand beside its figures.
+    fn reference(&self) -> Reference {
+        Reference {
+            modulator: self.modulator(),
+            stop_band: self.stop_band(),
+        }
+    }
+    /// May the device be given signals above the peak level (71.43 % modulation)? The stress test does not run where not.
+    fn takes_full_scale(&self) -> bool {
+        true
+    }
     /// Class B: convert `x[channel][sample]` at `fs` to DSD files under `work`.
     fn pcm_to_dsd(
         &self,
@@ -376,6 +469,18 @@ pub trait Device: Sync {
             )));
         }
         self.pcm_to_dsd(x, fs, tag, work, ctl)
+    }
+    /// Class B: [`Device::pcm_to_dsd_at`] for samples beyond +-1, which a file of whole numbers cannot hold.
+    fn pcm_to_dsd_float(
+        &self,
+        dsd_rate: u32,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        self.pcm_to_dsd_at(dsd_rate, x, fs, tag, work, ctl)
     }
     /// Class A: convert DSD to PCM `(y[channel], out_rate)`.
     fn dsd_to_pcm(
@@ -521,6 +626,10 @@ impl Device for ReferenceDevice {
     }
     fn extra_rates(&self) -> &[u32] {
         &self.rates
+    }
+    /// The modulator has no overload protection: once it is driven too far, it stays so.
+    fn takes_full_scale(&self) -> bool {
+        self.klass == DeviceClass::A
     }
     fn output_format(&self) -> Option<AudioFormat> {
         (self.klass == DeviceClass::A).then(|| AudioFormat {
@@ -755,6 +864,41 @@ impl Device for CliDevice {
         work: &mut Work,
         ctl: &dyn Control,
     ) -> Result<DsdOut> {
+        let start = |i: &Path, o: &Path, rate, work: &mut Work, ctl: &dyn Control| {
+            run_template(&self.command, i, o, rate, work, ctl)
+        };
+        self.convert(&start, Subtype::Pcm32, dsd_rate, x, fs, tag, work, ctl)
+    }
+    fn pcm_to_dsd_float(
+        &self,
+        dsd_rate: u32,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
+        let start = |i: &Path, o: &Path, rate, work: &mut Work, ctl: &dyn Control| {
+            run_template(&self.command, i, o, rate, work, ctl)
+        };
+        self.convert(&start, Subtype::Float32, dsd_rate, x, fs, tag, work, ctl)
+    }
+}
+
+impl CliDevice {
+    /// [`Device::pcm_to_dsd_at`] with the PCM file in the format `format` and the program started by `start`.
+    #[allow(clippy::too_many_arguments)] // those of the trait, and the two choices
+    pub(crate) fn convert(
+        &self,
+        start: &Start,
+        format: Subtype,
+        dsd_rate: u32,
+        x: &[Vec<f64>],
+        fs: u32,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
         if dsd_rate != self.dsd_rate && !self.command.contains("{rate}") {
             return Err(Error::Invalid(format!(
                 "{} writes DSD at {} Hz only, not at {dsd_rate} Hz: its command has no {{rate}}",
@@ -774,9 +918,9 @@ impl Device for CliDevice {
             let files = reference_modulate(x, fs, rate, tag, work, ctl)?;
             DsdOut::from_mono(files).write_to(&i, Kind::Dsf, ctl)?;
         } else {
-            write_wav(&i, x, fs, Subtype::Pcm32)?;
+            write_wav(&i, x, fs, format)?;
         }
-        run_template(&self.command, &i, &o, Some(dsd_rate), work, ctl)?;
+        start(&i, &o, Some(dsd_rate), work, ctl)?;
         let _ = std::fs::remove_file(&i);
         let f = DsdFile::open(&o)?;
         f.validate()?;
@@ -791,9 +935,22 @@ static COMMAND_TIMEOUT_S: AtomicU64 = AtomicU64::new(3600);
 
 /// How long a converter that is started as a command may take for one file, for the whole program; an hour unless set. After that it
 /// is stopped, and its test has failed.
-pub fn set_command_timeout(t: std::time::Duration) {
+pub fn set_command_timeout(t: Duration) {
     COMMAND_TIMEOUT_S.store(t.as_secs().max(1), Ordering::Relaxed);
 }
+
+/// A converter that failed with one channel is tried once with two, to see whether it takes stereo only. Not one that ran into the
+/// time limit, and not one that took a minute to fail: that would cost the same time again.
+pub(crate) fn failed_soon(took: Duration) -> bool {
+    took.as_secs() < COMMAND_TIMEOUT_S.load(Ordering::Relaxed).min(60)
+}
+
+/// How a converter is started on one file: its input, its output, and the rate it has to write.
+pub(crate) type Start<'a> =
+    dyn Fn(&Path, &Path, Option<u32>, &mut Work, &dyn Control) -> Result<()> + 'a;
+
+/// The time between two looks at a running converter.
+const POLL: Duration = Duration::from_millis(20);
 
 /// Run a converter on one file, without a shell and with nothing to read on its standard input.
 pub(crate) fn run_template(
@@ -804,24 +961,48 @@ pub(crate) fn run_template(
     work: &mut Work,
     ctl: &dyn Control,
 ) -> Result<()> {
+    let words = fill_template(command, &i.to_string_lossy(), &o.to_string_lossy(), rate)?;
+    let place = work.enter(i, rate, ctl)?;
+    let mut watch = |pid| {
+        if let Some(p) = &place {
+            p.saw(memory::peak_kib(pid));
+        }
+    };
+    run_words(&words, work, ctl, POLL, &mut watch).map(|_| ())
+}
+
+/// The words of a command with its file names and its rate.
+pub(crate) fn fill_template(
+    command: &str,
+    i: &str,
+    o: &str,
+    rate: Option<u32>,
+) -> Result<Vec<String>> {
     let words = split_command(command)?;
-    let words: Vec<String> = words
-        .iter()
-        .map(|w| {
-            let w = w
-                .replace("{input}", &i.to_string_lossy())
-                .replace("{output}", &o.to_string_lossy());
-            match rate {
-                Some(r) => w.replace("{rate}", &r.to_string()),
-                None => w,
-            }
-        })
-        .collect();
+    let filled = words.iter().map(|w| {
+        let w = w.replace("{input}", i).replace("{output}", o);
+        match rate {
+            Some(r) => w.replace("{rate}", &r.to_string()),
+            None => w,
+        }
+    });
+    Ok(filled.collect())
+}
+
+/// Run a program to its end and say how long it took. `watch` gets its process number every `poll`.
+pub(crate) fn run_words(
+    words: &[String],
+    work: &mut Work,
+    ctl: &dyn Control,
+    poll: Duration,
+    watch: &mut dyn FnMut(u32),
+) -> Result<Duration> {
     let (prog, args) = words
         .split_first()
         .ok_or_else(|| Error::Invalid("empty device command".into()))?;
     let errp = work.path("stderr");
-    let limit = std::time::Duration::from_secs(COMMAND_TIMEOUT_S.load(Ordering::Relaxed));
+    let limit = Duration::from_secs(COMMAND_TIMEOUT_S.load(Ordering::Relaxed));
+    let kills = memory::kernel_kills();
     let started = std::time::Instant::now();
     let mut child = Command::new(prog)
         .args(args)
@@ -829,14 +1010,14 @@ pub(crate) fn run_template(
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::from(std::fs::File::create(&errp)?))
         .spawn()?;
-    let st = loop {
+    let (st, took) = loop {
         if ctl.cancelled() {
             let _ = child.kill();
             let _ = child.wait();
             return Err(Error::Cancelled);
         }
         if let Some(s) = child.try_wait()? {
-            break s;
+            break (s, started.elapsed());
         }
         if started.elapsed() > limit {
             let _ = child.kill();
@@ -846,16 +1027,22 @@ pub(crate) fn run_template(
                 limit.as_secs()
             )));
         }
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        watch(child.id());
+        std::thread::sleep(poll);
     };
     if !st.success() {
         let e = std::fs::read_to_string(&errp).unwrap_or_default();
-        return Err(Error::Format(format!(
-            "the device command failed ({st}): {}",
-            e.trim().chars().take(400).collect::<String>()
-        )));
+        let e: String = e.trim().chars().take(400).collect();
+        let mut what = match memory::killed(st, kills) {
+            Some(k) => k,
+            None => format!("the device command failed ({st})"),
+        };
+        if work.memory.is_some() && memory::killed(st, None).is_some() {
+            what += "; one test at a time (--jobs 1) needs the least";
+        }
+        return Err(Error::Format(format!("{what}: {e}")));
     }
-    Ok(())
+    Ok(took)
 }
 
 /// Did the converter write about as much as it got? A filter may cost some samples at the ends, and a delay may add some. Much
@@ -954,6 +1141,23 @@ impl Device for CliDeviceA {
         work: &mut Work,
         ctl: &dyn Control,
     ) -> Result<(Vec<Vec<f64>>, u32)> {
+        let start = |i: &Path, o: &Path, rate, work: &mut Work, ctl: &dyn Control| {
+            run_template(&self.command, i, o, rate, work, ctl)
+        };
+        self.convert(&start, dsd, tag, work, ctl)
+    }
+}
+
+impl CliDeviceA {
+    /// [`Device::dsd_to_pcm`] with the program started by `start`.
+    pub(crate) fn convert(
+        &self,
+        start: &Start,
+        dsd: &DsdOut,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<(Vec<Vec<f64>>, u32)> {
         let ext = if self.input_kind == Kind::Dff {
             "dff"
         } else {
@@ -962,7 +1166,7 @@ impl Device for CliDeviceA {
         let i = work.path(&format!("{tag}.{ext}"));
         let o = work.path(&format!("{tag}.wav"));
         dsd.write_to(&i, self.input_kind, ctl)?;
-        run_template(&self.command, &i, &o, None, work, ctl)?;
+        start(&i, &o, None, work, ctl)?;
         let fmt = outformat::audio_format(&o)?;
         *self.last_fmt.lock().unwrap() = Some(fmt);
         let (mut y, fs) = PcmStream::open(&o)?.read_all()?;
@@ -1035,10 +1239,27 @@ impl Device for CliDeviceC {
         work: &mut Work,
         ctl: &dyn Control,
     ) -> Result<DsdOut> {
+        let start = |i: &Path, o: &Path, rate, work: &mut Work, ctl: &dyn Control| {
+            run_template(&self.command, i, o, rate, work, ctl)
+        };
+        self.convert(&start, dsd, tag, work, ctl)
+    }
+}
+
+impl CliDeviceC {
+    /// [`Device::dsd_to_dsd`] with the program started by `start`.
+    pub(crate) fn convert(
+        &self,
+        start: &Start,
+        dsd: &DsdOut,
+        tag: &str,
+        work: &mut Work,
+        ctl: &dyn Control,
+    ) -> Result<DsdOut> {
         let i = work.path(&format!("{tag}-in.dsf"));
         let o = work.path(&format!("{tag}-out.dsf"));
         dsd.write_to(&i, Kind::Dsf, ctl)?;
-        run_template(&self.command, &i, &o, Some(self.target_rate), work, ctl)?;
+        start(&i, &o, Some(self.target_rate), work, ctl)?;
         let _ = std::fs::remove_file(&i);
         let f = DsdFile::open(&o)?;
         f.validate()?;
