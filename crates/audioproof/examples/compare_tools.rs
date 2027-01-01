@@ -335,8 +335,16 @@ fn known_files(folder: &Path) -> Res<Vec<Case>> {
         )?;
     }
     for (name, file, below) in [
-        ("18 and 20 kHz, products -80 and -86 dB", "difference-80.wav", -80.0),
-        ("18 and 20 kHz, products -110 and -116 dB", "difference-110.wav", -110.0),
+        (
+            "18 and 20 kHz, products -80 and -86 dB",
+            "difference-80.wav",
+            -80.0,
+        ),
+        (
+            "18 and 20 kHz, products -110 and -116 dB",
+            "difference-110.wav",
+            -110.0,
+        ),
     ] {
         let (a, p, q) = (0.25, amp(below), amp(below - 6.0));
         case(
@@ -348,8 +356,16 @@ fn known_files(folder: &Path) -> Res<Vec<Case>> {
         )?;
     }
     for (name, file, below) in [
-        ("41 and 7993 Hz, sidebands -80 and -86 dB", "modulation-80.wav", -80.0),
-        ("41 and 7993 Hz, sidebands -110 and -116 dB", "modulation-110.wav", -110.0),
+        (
+            "41 and 7993 Hz, sidebands -80 and -86 dB",
+            "modulation-80.wav",
+            -80.0,
+        ),
+        (
+            "41 and 7993 Hz, sidebands -110 and -116 dB",
+            "modulation-110.wav",
+            -110.0,
+        ),
     ] {
         let (a, p, q) = (0.1, amp(below), amp(below - 6.0));
         case(

@@ -21,9 +21,7 @@
 //!
 //! **Floor.** The test signal is read in the same way before it is converted. No converter can read better than that.
 
-use crate::aes17::{
-    ccir_weighted, dithered, highest_peak, low_pass, notch, undithered, TONE_HZ,
-};
+use crate::aes17::{ccir_weighted, dithered, highest_peak, low_pass, notch, undithered, TONE_HZ};
 use crate::control::Control;
 use crate::error::{Error, Result};
 use crate::levels::{db_of, db_value, SILENT};
@@ -342,9 +340,8 @@ fn levels() -> impl Iterator<Item = f64> {
 /// Two tones that leave just the room for the dither at their peak.
 fn two(pair: &Pair, rate: u32, n: usize) -> Result<Vec<f64>> {
     let most = highest_peak(BITS)?;
-    let turn = |hz: u32, k: usize| {
-        (u64::from(hz) * k as u64 % u64::from(rate)) as f64 / f64::from(rate)
-    };
+    let turn =
+        |hz: u32, k: usize| (u64::from(hz) * k as u64 % u64::from(rate)) as f64 / f64::from(rate);
     Ok((0..n)
         .map(|k| {
             let sum: f64 = pair

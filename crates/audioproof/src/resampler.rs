@@ -714,12 +714,7 @@ pub fn crosstalk_db(driven: &[f64], other: &[f64], hz: f64, rate: u32) -> Option
 /// Crosstalk at each tone, both ways: one channel plays it at -20 dBFS and the other holds dither alone. The figure is
 /// the level in the other channel relative to the level in the driven one: minus infinity where the other one is silent, `null`
 /// where the driven one is. The output comes `delay` seconds late.
-pub(crate) fn crosstalk(
-    with_converter: &Convert,
-    from: u32,
-    to: u32,
-    delay: f64,
-) -> Result<Value> {
+pub(crate) fn crosstalk(with_converter: &Convert, from: u32, to: u32, delay: f64) -> Result<Value> {
     let tones = octaves((0.9 * f64::from(from.min(to)) / 2.0).min(20_000.0));
     let n = (STEP_S * f64::from(from)) as usize;
     let amp = 10f64.powf(CROSSTALK_DBFS / 20.0);

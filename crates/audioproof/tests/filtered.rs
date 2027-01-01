@@ -291,7 +291,10 @@ fn reads_the_products(r: &Value) {
     let m = &r["modulation"];
     let want = db(A * 0.8 * 0.2 * 2f64.sqrt() / at_tone(0.2, 0.8));
     near("modulation", num(&m["imd_db"]), want, 0.01);
-    assert_eq!((&d["at_floor"], &m["at_floor"]), (&false.into(), &false.into()));
+    assert_eq!(
+        (&d["at_floor"], &m["at_floor"]),
+        (&false.into(), &false.into())
+    );
 }
 
 #[test]
@@ -466,9 +469,10 @@ fn a_level_that_falls_behind_ends_the_range() {
     assert_eq!(r["full_scale"]["comes_through"], false);
 }
 
+/// The second harmonic of the size of a sine is 0.42 of its peak: -33 dB at every level with a twentieth of it.
 #[test]
 fn a_stage_that_lets_no_level_through_has_no_maximum() {
-    let r = stage(48_000, |x| x.iter().map(|v| v.signum() * 0.5).collect());
+    let r = stage(48_000, |x| x.iter().map(|v| v + 0.05 * v.abs()).collect());
     let level = &r["maximum_level"];
     assert_eq!(level["found"], false, "{level}");
     assert!(level["why"].as_str().unwrap().contains("at no level"));
