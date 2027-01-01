@@ -133,6 +133,14 @@ impl Reading {
         }
     }
 
+    /// How many samples are read. The two sidebands beat 82 times a second, and only whole beats have their mean power: 5 s.
+    fn len(self) -> usize {
+        match self {
+            Self::Modulation => 5 * FS as usize,
+            _ => LEN,
+        }
+    }
+
     /// The largest difference allowed in a file whose other readings have `limit`.
     fn limit(self, limit: f64) -> f64 {
         match self {
@@ -439,7 +447,7 @@ fn audioproof(path: &Path, what: Reading) -> Res<f64> {
         let [driven, other] = [0, 1].map(|c| &x[c][START..START + LEN]);
         return crosstalk_db(driven, other, 997.0, fs).ok_or_else(|| "a silent channel".into());
     }
-    let (x, fs) = (&x[0][START..START + LEN], fs as f64);
+    let (x, fs) = (&x[0][START..START + what.len()], fs as f64);
     let tone = || an::tone_metrics(x, fs, TONE_HZ, LEN, (20.0, 20_000.0), 9, None);
     // up to eight spectra, averaged, as in a report
     let noise = |lo, hi| an::noise_floor(x, fs, 2 * REPORT, 8, &[(lo, hi)]).0;
@@ -496,7 +504,8 @@ fn after(text: &str, label: &str) -> Res<f64> {
 /// weighting.
 fn sox(program: &str, path: &Path, what: Reading) -> Res<Option<f64>> {
     let meter = |label: &str, filters: &str| -> Res<f64> {
-        let effects = format!("{filters} trim {START}s {LEN}s stat -s 2.147483648");
+        let len = what.len();
+        let effects = format!("{filters} trim {START}s {len}s stat -s 2.147483648");
         let mut args = vec!["-D", path.to_str().ok_or("a path that is not UTF-8")?, "-n"];
         args.extend(effects.split_whitespace());
         let text = run(program, &args)?;
@@ -541,7 +550,7 @@ fn sox(program: &str, path: &Path, what: Reading) -> Res<Option<f64>> {
 /// a decoded DSD file it lets so much noise above 20 kHz through that THD+N reads 3.4 dB too high.
 fn ffmpeg(program: &str, path: &Path, what: Reading) -> Res<f64> {
     let meter = |label: &str, filters: &str| -> Res<f64> {
-        let end = START + LEN;
+        let end = START + what.len();
         let graph = format!(
             "{filters}atrim=start_sample={START}:end_sample={end},astats=measure_overall=none"
         );
