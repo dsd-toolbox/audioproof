@@ -351,7 +351,7 @@ fn unwrap(ph: &[f64]) -> Vec<f64> {
 /// Median of a slice.
 fn median_f64(vals: &[f64]) -> f64 {
     let mut v = vals.to_vec();
-    v.sort_by(|a, b| a.total_cmp(b));
+    v.sort_by(f64::total_cmp);
     let n = v.len();
     if n == 0 {
         f64::NAN
@@ -1083,7 +1083,7 @@ impl Ctx<'_, '_> {
             freqs.retain(|&v| v < 22050.0 * 0.99);
         }
         freqs.push(1000.0);
-        freqs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        freqs.sort_by(f64::total_cmp);
         freqs.dedup();
         let seg = 2 * nfft_for(ir as f64, REF_NFFT);
         let mut x = vec![];
@@ -2720,8 +2720,8 @@ pub(crate) fn measure_once(
     };
     let list: Vec<&str> = STEPS.iter().cloned().filter(|s| want(s)).collect();
     // the longest tests first, so that none is left alone at the end
-    let mut order: Vec<usize> = (0..list.len()).collect();
-    order.sort_by_key(|&i| LONGEST.iter().position(|n| *n == list[i]).unwrap_or(99));
+    let place = |&i: &usize| LONGEST.iter().position(|n| *n == list[i]).unwrap_or(99) as f64;
+    let order = crate::levels::in_order((0..list.len()).collect(), place);
     let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
     let (lat, levels) = (Arc::default(), Levels::default());
     let gate = Arc::new(Gate::new());

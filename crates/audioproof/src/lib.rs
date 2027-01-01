@@ -45,11 +45,13 @@ pub mod repeat;
 pub mod resampler;
 pub mod rng;
 pub mod signals;
+mod split;
 pub mod stereo;
 pub mod stimuli;
 pub mod stress;
 pub mod verify;
 pub mod verify_encoder;
+pub mod voice;
 pub mod wav;
 
 pub use error::{Error, Result};

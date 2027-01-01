@@ -1113,8 +1113,8 @@ pub fn plot_rate_table(rates: &Value) -> Result<String> {
     let obj = rates
         .as_object()
         .ok_or_else(|| err("rates must be an object"))?;
-    let mut keys: Vec<String> = obj.keys().cloned().collect();
-    keys.sort_by_key(|k| rate_sort_key(k));
+    let keys: Vec<String> =
+        crate::levels::in_order(obj.keys().cloned().collect(), |k| rate_sort_key(k) as f64);
     if keys.is_empty() {
         return Err(err("rates table is empty"));
     }

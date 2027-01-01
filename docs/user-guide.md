@@ -132,6 +132,7 @@ These need no stored result:
 | Is my FLAC encoder lossless? | [`audio-verify --encoder`](audio-verify/encoder.md) |
 | How do many converters compare side by side? | [`compare-devices`](options.md#many-converters-in-one-table) |
 | Which of these separated voices or lossy copies seems best to a listener? | [`listener`](options.md#how-it-seems-to-a-listener): an estimate, with limits of your own; it does not replace a measurement |
+| What is wrong with this separated or borrowed voice, and where? | [`voice`](options.md#what-is-wrong-with-a-voice): cuts, left-overs, sharp sounds and level, each with its time |
 | What does my rate converter or my volume, dither or equaliser stage do? | [`resampler`](options.md#rate-converters), [`pcm-stage`](options.md#pcm-stages): figures, no verdict |
 
 A null test subtracts one output from the other after it has aligned them, and gives what is left. Both decoders must write the same sample rate, and the file should be music: a steady tone cannot be aligned.

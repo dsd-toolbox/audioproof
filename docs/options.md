@@ -14,6 +14,7 @@ Every command and option of the `audioproof` program, version 0.4.0 and `main` a
 | `null` | compares two WAV or AIFF files after aligning them, or one DSD file through two or more [decoders](#the-null-test) |
 | `identical` | checks that two WAV, AIFF or FLAC files [hold the same samples](#the-same-samples) |
 | `listener` | says how good a changed sound [seems to a listener](#how-it-seems-to-a-listener), beside what is measured |
+| `voice` | says [what is wrong with a separated or borrowed voice](#what-is-wrong-with-a-voice), and where, without its original |
 | `resampler` | measures a [PCM to PCM rate converter](#rate-converters) |
 | `pcm-stage` | measures a [PCM to PCM stage that keeps the rate](#pcm-stages): bit depth, volume, equaliser, limiter |
 | `signals` | writes the test signals a run feeds a converter, with their hashes |
@@ -180,6 +181,17 @@ See [the modulator check](#the-modulator-check).
 | `--min-2f SCORE` | status 1 when a file gets less from the 2f model, 0 to 100; needs `--seabass` |
 | `-j`, `--jobs N` | files Seabass scores at a time (default: one for each processor core, at most 4) |
 | `--timeout SECONDS` | longest time Seabass may take for one file (default 3600) |
+| `--json FILE` | write the result there |
+
+### voice
+
+`audioproof voice VOICE`. See [what is wrong with a voice](#what-is-wrong-with-a-voice).
+
+| Option | Meaning |
+|---|---|
+| `--bed FILE` | what plays below the voice, from the same moment on |
+| `--own-voice FILE` | the same voice in its own song, to compare sharpness and level with |
+| `--own-bed FILE` | what plays below the voice in its own song; needs `--own-voice` |
 | `--json FILE` | write the result there |
 
 ### resampler
@@ -612,6 +624,8 @@ The scores were made for lossy codecs and separated voices: they do not replace 
 |---|---|---|---|
 | ViSQOL 3.3.3, audio mode | 1 (bad) to 4.73, which a file gets against itself | music through lossy codecs | in the program when it is built with `--features visqol`; the release files are built without it |
 | 2f model | 0 (bad) to 100 | voices and instruments separated from a mix | the program [Seabass](https://github.com/kwatcharasupat/2f-model), which you install: `pip install seabass-2f "setuptools<81"` |
+| Bleedless | 0 (bad) to 100 | what was added to a separated voice: the band, artefacts | in the program |
+| Fullness | 0 (bad) to 100 | what is missing from a separated voice | in the program |
 
 **For a separated voice, use the 2f model.** ViSQOL does not notice music that is left in, so it must not be the only limit there. In six passages of 30 s with a known clean voice, ViSQOL gave the song itself, with nothing separated, 3.32 on average, and the voice that Spleeter took out of it 2.73. The 2f model gave 12.8 and 21.4, and put the song last in all six. A report without a 2f score says so.
 
@@ -620,15 +634,22 @@ The scores were made for lossy codecs and separated voices: they do not replace 
 cargo build --release --locked -p audioproof --features visqol
 ```
 
+**Bleedless and Fullness say in which direction a voice is wrong**, and the report names the second in which the most was added and the one in which the most is missing. The [formula](https://doi.org/10.5334/tismir.366) takes the difference of two mel spectra in dB, and 100 / (1 + the mean of all that is louder) is Bleedless, the same with all that is softer Fullness. So:
+
+- a difference of 1 dB everywhere gives 50, and 9 dB give 10. Usual separated voices get 10 to 40;
+- level counts: a voice that is only turned down loses Fullness. The delay that was measured is taken away first, and only what both files have is compared;
+- the mean is taken over the places that differ, and not over all. So a single click costs a lot of Bleedless when nothing else was added, and a small fault everywhere beside a large one in one place can raise the score. Read both scores with the places that are named, and not as a verdict;
+- the files need the same number of channels, and lengths within 5 ms.
+
 The first file is the original, such as the clean voice before it was mixed. With one changed file the answer is in words. With more it is a table, the best first: sorted by the 2f model with `--seabass`, else by ViSQOL. Null depth, level and delay of the [null test](#the-null-test) stand beside the scores. A score that cannot be given has its reason instead.
 
 Seabass takes about a minute for each file, however short it is, most of it to start. So several files are scored side by side, as many as `--jobs` says: on one computer, four passages of 30 s took 138 s together, and one alone 76 s. Each needs 0.6 to 0.8 GB of memory for up to a minute of stereo sound. On Linux, fewer run side by side when memory is short; the terminal then says how many, and `scores.json` has it under `jobs`. The scores do not depend on it.
 
-For a test, `--min-visqol` and `--min-2f` set limits. Status 0: at least one score, and no limit missed. 1: a file misses a limit, or has no score where a limit asks for one. 2: no file has a score, or a file cannot be read. In `scores.json`, `sounds` has the files in the order of the table, each with `visqol.score`, `two_f.score`, `measured` and, with a limit, `pass` and `exceeded`; `pass` at the top is for all.
+For a test, `--min-visqol` and `--min-2f` set limits. Status 0: at least one score, and no limit missed. 1: a file misses a limit, or has no score where a limit asks for one. 2: no file has a score, or a file cannot be read. In `scores.json`, `sounds` has the files in the order of the table, each with `visqol.score`, `two_f.score`, `split.bleedless`, `split.fullness`, `measured` and, with a limit, `pass` and `exceeded`; `pass` at the top is for all.
 
 What a score can tell, and what it cannot:
 
-- **It is an estimate.** Before you use a limit in a test, let people listen to some of the same clips and see whether the scores order them as the listeners do. No limit is suggested here.
+- **It is an estimate.** Before you use a limit in a test, let people listen to some of the same clips and see whether the scores order them as the listeners do. No limit is suggested here. [How well each score agrees with listeners](known-answers.md#agreement-with-listeners) was measured on 250 passages.
 - **Compare like with like.** Scores rank versions of the same passage. Those of two different passages are not comparable.
 - **Use passages of about ten seconds**, with little silence. ViSQOL needs one second at least, and takes about 500 MB of memory for each minute of stereo sound.
 - **ViSQOL hears one channel**, the mean of all. Swapped channels, or damage in the difference between left and right, do not show. It takes level and delay away first.
@@ -637,6 +658,47 @@ What a score can tell, and what it cannot:
 - **Other sample rates** are converted to 48 kHz, which both models need. A file has to have a rate from 8000 to 768000 Hz; any other is refused with status 2. When the two files have different rates, null depth, level and delay are measured after the conversion, which itself limits the null depth.
 
 [Known answers](known-answers.md#how-a-sound-seems-to-a-listener) has the comparison with the scores that the authors publish.
+
+## What is wrong with a voice
+
+For a voice that was taken out of one song and is to play over another: is the first consonant cut, is there a left-over after the last word, are there sharp "s" sounds, is the voice too quiet? No original is needed.
+
+<!-- docs-run: skip="needs sound files" -->
+```sh
+audioproof voice line.wav --bed new-song.wav --own-voice voice.wav --own-bed band.wav
+```
+
+`line.wav` is the borrowed line as it is to play. Only this file is needed; each of the others lets the command see more:
+
+- `--bed`: what plays below the line, from the same moment on.
+- `--own-voice`: the separated voice of the song that the line comes from, all of it or the passage, before anything was done to it. What the voice does there anyway is then no fault.
+- `--own-bed`: what plays below the voice in that song.
+
+| Finding (`kind`) | What it means | Limit |
+|---|---|---|
+| `cut_start`, `cut_end` | the file, or the sound in it, begins or ends in the middle of a sound. A fade of 10 ms does not hide it | the first or last 2 ms of sound are above the gap threshold: 40 dB below the level of the voice |
+| `left_over` | a short sound after the last word | shorter than 0.3 s, after a gap of 0.2 s or more |
+| `sharp` | a sharp sound: the part above 5 kHz comes within 3 dB of the whole, and is loud | 4 dB above the level of the voice; with `--own-voice`, 3 dB above the loudest sharp sound there |
+| `sharper` | the voice is sharp for a larger share of the time than in its own song | 1.5 times that share and 2 % more; the place is the longest one |
+| `quiet` | the voice is heard, but too quiet | 15 dB below its level for 1.5 s; with `--own-voice`, 15 dB below the level there, for 1 s and 0.3 s longer than it ever is there |
+| `under_bed` | the voice goes under in what plays below it | 12 dB below the bed for 0.6 s; with `--own-bed`, 12 dB lower than usual there, and 0.3 s longer than it ever is there |
+
+Levels are means over 0.3 s, and those of the voice against its bed and its song have the filter of ITU-R BS.1770, near to what an ear hears. The level of the voice is that of its sounding parts. `softest` is the second of singing without a gap that is the softest, by its loudest 0.3 s: the end of a note is always soft and does not count. Each finding has its time in the file.
+
+**Breaks.** With `--bed`, the report also names the places of 0.5 s or more where the music falls 20 dB or more below its level and the voice goes on. They are no fault: a voice separated there is the cleanest. To look for them in a song, give its voice and its band: `audioproof voice voice.wav --bed band.wav`.
+
+Status 0: nothing found. 1: something found. 2: a file cannot be used, or the voice is silent. The JSON has `findings` (each with `kind`, `from_s`, `to_s`, `value_db` and `text`), `breaks`, `starts`, `ends`, `softest`, `sharpness` and `over_bed`; the last two also have the figures of the own song, under `own`.
+
+What it cannot tell:
+
+- **The limits are first guesses.** They were set on voices made for the test, with known faults, and not on what listeners say. Listen to what is named.
+- **A voice that is gone is a gap.** A passage more than 40 dB below the level of the voice counts as silence. Only a comparison with the original finds it: [Fullness](#how-it-seems-to-a-listener).
+- **A cut with a long fade** looks like a soft beginning. So does a cut in a quiet place.
+- **Level needs the same scale.** With `--own-voice`, a line that you turned down on purpose by 15 dB or more is reported as quiet.
+- **A second singer** behind the lead is not looked for.
+- Below a sample rate of 15 kHz there is no figure for sharpness.
+
+[Known answers](known-answers.md#faults-of-a-voice) has the faults that the tests put in.
 
 ## The published test signals
 

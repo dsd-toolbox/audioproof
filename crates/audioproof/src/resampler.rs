@@ -293,7 +293,7 @@ fn analyse_tone(p: &Plan, y: &[f64], i: usize, delay: i64, step: f64) -> Result<
         .map(power)
         .collect();
     // not the median: how it relates to the mean depends on the symmetry of the rounding error
-    noise.sort_unstable_by(f64::total_cmp);
+    noise.sort_by(f64::total_cmp);
     noise.truncate((noise.len() * 99).div_ceil(100));
     let mean = noise.iter().sum::<f64>() / noise.len() as f64;
     let lost = if top(part) < 2.0 * step {
@@ -563,7 +563,7 @@ fn figures(p: &Plan, a: &Analysis, proof: f64) -> Result<Value> {
             stop.push((p.line_hz(t.bin, j), t.lines[j].norm(), floor(t), lands));
         }
     }
-    stop.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let stop = crate::levels::in_order(stop, |s| s.0);
     // the lowest measured frequency from which on everything is at least this much down
     let down_from = |x: f64| {
         stop.iter()
