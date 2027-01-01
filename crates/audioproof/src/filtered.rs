@@ -11,7 +11,8 @@
 //! part is read.
 //!
 //! **Maximum level.** When full scale does not come through, two more files of 997 Hz look for the highest level that does, in steps
-//! of 1 and then of 0.1 dB, and a third one goes down from there in steps of 10 dB.
+//! of 1 and then of 0.1 dB, and a third one goes down from there in steps of 10 dB. The highest level that passes counts, also when
+//! a lower one between did not.
 //!
 //! **Intermodulation** is read from single lines of a spectrum over whole seconds. All tones are whole numbers of Hz, so they fall
 //! on lines, and no window is needed. The floor of a line is the noise in the lines beside it.
