@@ -4,65 +4,76 @@ All notable changes are listed here, newest first. The format follows [Keep a Ch
 
 ## Unreleased
 
+## 0.5.0 - 2027-01-02
+
+New: a stress test at full scale, both channels, many converters in one table, and checks for FLAC encoders, separated voices and lossy copies. It is 0.5.0 and not 0.4.1, because there are new commands and two changes can break a caller.
+
+**No stored result has to be measured again**, if it was made with 0.4.0 and the same options. The analysis version stays 5.
+
+**If your project uses audioproof**, this is what to do when you move from 0.4.0. From an older version, read the section of 0.4.0 too.
+
+- **Your converter may end with status 1 where it had 0.** `quick`, `measure` and `run` now fail a class B or C converter that stands still, falls silent, carries a large offset or ends with an error [at full scale](docs/options.md#the-stress-test), and every converter with a [fault between its channels](docs/options.md#two-channels). So do `pcm-stage` and `resampler` for a fault between the channels, and `resampler` for an output that wraps round at full scale. The terminal says why. This is a fault of the converter, not of the limit. `--only` with a list of tests without `stress` and `crosstalk` looks for neither.
+- **Breaking: a level can be the text `"-inf"` in the JSON files**, where exact silence was a number such as -2997, -400 or -6000. THD, THD+N and SINAD of a silent output are `null`. A program that reads these files has to take both ([exact silence](docs/options.md#exact-silence)).
+- **`gate` and `compare` refuse two results made with different settings**: number of channels, format of the test files, stop band of the decoder, reference modulator. A result of 0.4.0 counts as one with the defaults. Measure both sides with the same options.
+- **`gate` has a new verdict, `silent`**, which fails: the noise of the new result is exact silence, and that of the old one was not. If your converter mutes its output on purpose, name the figure with `--accept` ([the gate](docs/options.md#the-gate)).
+- **`stimuli --check` with a list of 0.4.0 ends with status 1**: 15 files are not in it, 1 for class A and 14 for class B. Write your list again with `stimuli --write FILE`. No file of the old list has changed.
+- **Breaking, library:** `ModcheckOptions` has `source_dsd`, a rate, in place of `source_dsd64`, and the new fields `at_loop`, `input_format`, `floor`, `noise_modulation` and `stop_band`. `Error` has the new variant `StereoOnly`.
+- **Some commands take longer:** `quick`, `measure` and `run` for class B and C, because of the stress test, and `resampler` and `pcm-stage`, because the converter gets more files.
+
+**What does not change:** every figure of 0.4.0, except those under "Fixed"; the limits of `modcheck`; the defaults of every option; Rust 1.85 or newer. No command or option was removed.
+
 ### Added
 
-- `voice`: what is wrong with a separated or borrowed voice, and where, without its original ([how to read it](docs/options.md#what-is-wrong-with-a-voice)): a cut at the start or the end, a left-over after the last word, sharp sounds, a voice that is too quiet or goes under in what plays below it. Each finding has its time in the file. With `--own-voice` and `--own-bed` it compares with the voice in its own song, and with `--bed` it names the places where the music stops and the voice goes on. The limits are first guesses. Status 1 when something is found. Library: the module `voice`.
-- `listener`: Bleedless and Fullness, what was added to a separated voice and what is missing from it, with the second in which each is worst. They are in every build, so a comparison without ViSQOL and Seabass has a score too. [How well each score agrees with listeners](docs/known-answers.md#agreement-with-listeners) is measured.
-- `listener`: how good a changed sound seems to a listener who knows the original, for separated voices and lossy copies, beside level, delay and null depth ([how to read it](docs/options.md#how-it-seems-to-a-listener)). ViSQOL's audio mode is in the program when it is built with `--features visqol`; the 2f model comes from Seabass, a program of its own. Several files make one table, the best first, scored side by side (`--jobs`), and `--min-visqol` and `--min-2f` set limits for a test. For a separated voice the 2f model is the one to use: ViSQOL does not notice music that is left in, and a report without a 2f score says so. The scores [are those the authors publish](docs/known-answers.md#how-a-sound-seems-to-a-listener). They do not replace a measurement and say nothing about a good converter. Library: the module `listener`.
-- `resampler` and `pcm-stage`: THD+N against level and frequency, dynamic range and idle noise as an analyser reads them, through a low-pass, a notch and CCIR-RMS weighting ([how to read them](docs/options.md#thdn-dynamic-range-and-idle-noise-through-filters)). They stand beside the present figures, which do not change, and are not called AES17 figures: [the conditions](docs/aes17.md#the-figures-through-filters). SoX and ffmpeg [read the same](docs/tool-comparison.md). The converter gets one more file, with 45 s of sound. Results get the key `filtered`. Library: the module `filtered`.
-- `resampler` and `pcm-stage`: the maximum level that comes through and THD+N against the output level from there down, difference-frequency distortion (18 and 20 kHz) and modulation distortion (41 and 7993 Hz), in `filtered` beside the figures above and with names of our own too. `pcm-stage` also reads the crosstalk between two channels, in `channels`. The other figures do not change. Library: `filtered::difference_frequency`, `filtered::modulation` and `resampler::crosstalk_db`.
-- The floor beside every figure: `quick`, `measure`, `run` and `modcheck` print what the reference chain reads at the same DSD rate and what the test file reads by itself, and mark a figure within 6 dB of one of them ([how to read it](docs/options.md#the-floor-beside-every-figure)). No figure and no verdict changes. `modcheck` runs the built-in modulator once more for each rate; `--no-floor` leaves that out. Results get the keys `metrics.floors`, and in `modcheck.json` `reference_db`, `test_signal_db` and `at_floor`. Library: the module `floors`, and `ModcheckOptions` has the new field `floor`.
-- The level at the modulator's loop beside every figure of a class B or C converter and in `modcheck`, as `loop input` in dB SACD: that of the test signal and what the converter does to it. `modcheck --at-loop` raises the test signals by `--gain-db`, so that a converter that turns the level down is measured with 0 dB SACD at its loop ([which level](docs/options.md#the-level-at-the-loop)). No figure and no verdict changes without it. Results get the key `loop_input_db_sacd`, and `modcheck.json` also `gain_at`. Library: `ModcheckOptions` has the new field `at_loop`.
-- `--input-format` for `quick`, `measure` and `modcheck`: the samples of the WAV files a class B converter reads. With `float64` the test file does not bound a figure at 192 dB any more ([which format](docs/options.md#the-format-of-the-test-files)). The default stays 32-bit integer, and no figure changes. `modcheck.json` gets the key `input_format`. Library: `ModcheckOptions` has the new field `input_format`.
-- `--stop-band 220` for `quick`, `measure` and `modcheck`: a decoder with a stop band of 220 dB instead of 160 dB, which is the floor of the figures from DSD256 on ([when to use it](docs/options.md#the-stop-band-of-the-decoder)). The reference modulator at DSD256 reads -194 dB THD+N with it and not -178 dB. The default stays 160 dB, and no figure changes. The report names the decoder; results get the keys `run.decoder_stop_band_db` and `metrics.floors.decoder_stop_band_db`, `modcheck.json` gets `decoder_stop_band_db`, and `gate` and `compare` refuse results with different ones. The known answers say [how far down a one-bit stream is read](docs/known-answers.md#from--170-to--200-db) at each rate. Library: `decode::StopBand`, `decode_stream_with`, `decode_stream_f64_with`, `to_rate_with`, `DsdOut::with_stop_band`, `Converter::with_stop_band`, `Device::stop_band`, `floor::encode_decode_with`, `design_floor_with` and `reference_floor_with`, and `ModcheckOptions` has the new field `stop_band`.
-- `--reference-modulator look-ahead` for `quick` and `measure`: the DSD64 that a class A converter reads comes from a modulator that follows 16 bit streams at a time and keeps the best one. The floor at 0 dB SACD is -171 dB THD+N with it and not -147 dB, so it shows more of a very good decoder, and `quick` takes about four times as long ([when to use it](docs/options.md#the-modulator-that-feeds-a-decoder)). The default stays the usual modulator, and no figure changes. The report names the modulator; results of class A get the keys `run.reference_modulator` and `metrics.floors.reference_modulator`, and `gate` and `compare` refuse results with different ones. Library: `modulator::Modulator`, `encode_stream_by`, `encode_to_file_by`, `floor::Reference`, `Converter::with_modulator`, `Device::modulator` and `Device::reference`.
-- `modcheck --noise-modulation`: the noise in the audio band at silence and beside a tone from -100 to 0 dB SACD, in eight runs for each level, with the floors beside it and the change from level to level ([how to read it](docs/options.md#the-noise-against-the-level)). It is not judged. `modcheck.json` gets the key `noise_modulation` for each rate. Library: `ModcheckOptions` has the new field `noise_modulation`.
-- DSD128 and DSD256 as `--source` of `modcheck`, `quick` and `measure`, and as `source` in a suite file, for a converter from DSD to DSD that a DSD64 source would hide ([a DSD source](docs/options.md#a-dsd-source)). Library: `ModcheckOptions::source_dsd`, a rate, takes the place of `source_dsd64`, and `modcheck::SOURCE_RATES` has the names.
-- `resampler`: two channels with different signals, so that swapped, mixed or copied channels, a late channel and crosstalk are found, and signals at full scale, with peaks 3 dB above it between the samples, and 3 dB above it ([rate converters](docs/options.md#rate-converters)). Results get the keys `channels` and `full_scale`; a fault between the channels or an output that wraps round ends with status 1. The other figures do not change.
-- A table of [AES17 against audioproof](docs/aes17.md): every measurement of AES17-2020 with its clause, and what audioproof does the same, differently or not at all.
-- Library: the module `aes17`, with filters and test signals that AES17-2020 asks for: low-pass, notch, CCIR-RMS weighting and a dithered 997 Hz sine. No figure changes.
-- `compare-devices FILE.toml`: every converter of a suite file is measured with the same signals, and one table (Markdown, CSV and JSON) has them all, sorted, with the level, speed and memory of each and the floor of the method beside them ([many converters in one table](docs/options.md#many-converters-in-one-table)).
-- Suite file: `in_rate` and `input_format` for a class B converter that reads only some PCM files, such as 16 bits at 44.1 kHz. `gate` and `compare` refuse results with different input formats.
-- Suite file: `container` starts a converter in a container without network, with `podman` or `docker` ([how](docs/options.md#a-converter-in-a-container)).
-- Library: the modules `compare_devices` and `converter`, and `Subtype::name`.
-- `--channels 2` for `measure`, `quick` and `pcm-stage`, and `channels = 2` in a suite file: the converter gets stereo with another signal in each channel, both are measured, and the less good one is reported beside the difference ([two channels](docs/options.md#two-channels)). It takes about two and a half times as long, and up to four times with a slow converter.
-- A check between the channels, in the crosstalk test and in `pcm-stage`: order, gain, delay, polarity and length, and whether the noise is shared. The result is in `channels`.
-- A [stress test](docs/options.md#the-stress-test) for class B and C, `stress`, in `quick`, `measure` and `run`: six signals at full scale and 6 dB above it, the noise, level, offset and longest run of equal bits during each, and how long the converter needs to come back. The profile `full` plays all PCM rates from 44.1 to 384 kHz. The built-in modulator is not given it.
-- A page with the [known answer](docs/known-answers.md) that each figure is tested against, and the allowed error.
-- A [comparison with SoX and ffmpeg](docs/tool-comparison.md) on the same files, with every difference, and one command that repeats it: `sh scripts/compare-tools.sh`.
-- A page with the [OpenSSF criteria](docs/openssf.md) that the project meets, with the evidence, and those that are open.
-- One more test signal for class A, `channels`, and 14 for class B: `channels` and those of the stress test. `audioproof stimuli --check` with a list of 0.4.0 reports them as not in the list.
-- Known answers for [loudness, loudness range and true peak](docs/known-answers.md#loudness-and-peaks-of-a-file) with the signals of EBU Tech 3341 and 3342, and for [whole sweeps, image rejection and stability](docs/known-answers.md#whole-sweeps-images-and-stability). The comparison with ffmpeg has loudness and true peak too. No figure changes.
-- Known answers [from -170 to -200 dB](docs/known-answers.md#from--170-to--200-db): the decoder and the analyser read a harmonic, noise and a 21 kHz line at DSD64, DSD128 and DSD256 as they are. The documentation now says that from DSD256 on the stop band of the decoder, and not the modulator, is the floor. No figure changes.
-- The [floor of the decoder alone](docs/known-answers.md#the-floor-of-the-decoder-alone), without the modulator, at DSD64 to DSD1024: -178 dB or lower with the usual stop band of 160 dB, below -235 dB with 220 dB. No figure changes.
-- The [OpenSSF criteria](docs/openssf.md) of the Baseline, level 2: those that are met, and those that are not.
-- `audio-verify --encoder`: [is what a FLAC encoder writes really lossless?](docs/audio-verify/encoder.md) The encoder gets WAV files that are hard to encode, and each FLAC file is read by the built-in strict reader and by the official FLAC program, where that is installed.
-- The strict FLAC reader takes 32-bit audio, so `identical`, `flac-decode` and `audio-verify` do too.
-- Library: the module `verify_encoder`, `flac::inspect` and `flac::inspect_limited`.
-- Library: the module `stress`, `Device::takes_full_scale` and `Device::pcm_to_dsd_float`.
-- A software bill of materials (CycloneDX) for each release file, with an attestation ([the files](CONTRIBUTING.md#the-files)).
-- The Linux release files can be [built again bit for bit](CONTRIBUTING.md#build-a-release-file-again). The program no longer has the home folder of its builder in it.
-- `matrix --in-rate` and `--channels 2`, for a converter that does not take mono PCM at 88.2 kHz ([the matrix](docs/options.md#the-matrix)). Library: `matrix::run_with`, `matrix::Input` and `matrix::signals_at`.
-- Library: the module `stereo`, `pcm_stage::run_channels`, `Device::fed_in_stereo` and `Error::StereoOnly`.
+Testing a converter:
+
+- [Stress test](docs/options.md#the-stress-test) for class B and C: signals at full scale and 6 dB above it, and whether the converter comes back after them.
+- [Two channels](docs/options.md#two-channels): `--channels 2` measures both. Order, gain, delay, polarity and length are always compared where the converter gets stereo.
+- [`compare-devices`](docs/options.md#many-converters-in-one-table): many converters, the same signals, one sorted table with speed, memory and the floor of the method.
+- [A converter in a container](docs/options.md#a-converter-in-a-container) without network: `container` in the suite file.
+- [The floor beside every figure](docs/options.md#the-floor-beside-every-figure): what the method reads by itself, and a mark where a figure is close to it.
+- For very good converters, a lower floor: [`--input-format float64`](docs/options.md#the-format-of-the-test-files), [`--stop-band 220`](docs/options.md#the-stop-band-of-the-decoder) and [`--reference-modulator look-ahead`](docs/options.md#the-modulator-that-feeds-a-decoder).
+- `modcheck`: [the level at the modulator's loop](docs/options.md#the-level-at-the-loop), with `--at-loop`, and [the noise against the level](docs/options.md#the-noise-against-the-level), with `--noise-modulation`.
+- [DSD128 and DSD256 as `--source`](docs/options.md#a-dsd-source), for a converter from DSD to DSD.
+- Suite file: [`in_rate` and `input_format`](docs/options.md#the-suite-file) for a converter that reads only some PCM files. `matrix` has `--in-rate` and `--channels 2` for the same.
+
+PCM converters and stages:
+
+- `resampler`: [swapped, mixed or late channels, crosstalk, and signals at and above full scale](docs/options.md#rate-converters).
+- `resampler` and `pcm-stage`: [THD+N, dynamic range, idle noise, maximum level and intermodulation through filters](docs/options.md#thdn-dynamic-range-and-idle-noise-through-filters), as an analyser reads them. They are not AES17 figures.
+
+Files, voices and encoders:
+
+- [`listener`](docs/options.md#how-it-seems-to-a-listener): how good a separated voice or a lossy copy seems to a listener who knows the original.
+- [`voice`](docs/options.md#what-is-wrong-with-a-voice): what is wrong with a separated voice, and where, without its original.
+- [`audio-verify --encoder`](docs/audio-verify/encoder.md): is what a FLAC encoder writes really lossless?
+- `identical`, `flac-decode` and `audio-verify` read FLAC files with 32 bits.
+
+Reasons to trust the figures:
+
+- [Known answers](docs/known-answers.md): the signal each figure is tested against, and the allowed error, down to -200 dB.
+- [AES17-2020 against audioproof](docs/aes17.md), clause by clause: what is the same, different or missing.
+- [Comparison with SoX and ffmpeg](docs/tool-comparison.md) on the same files, with every difference.
+- [OpenSSF criteria](docs/openssf.md): those that are met, with the evidence, and those that are open.
+- A [bill of materials](CONTRIBUTING.md#the-files) for each release file. The Linux files can be [built again bit for bit](CONTRIBUTING.md#build-a-release-file-again).
+
+Library:
+
+- New modules: `aes17`, `compare_devices`, `converter`, `filtered`, `floors`, `listener`, `stereo`, `stress`, `verify_encoder` and `voice`. [Library](docs/library.md#entry-points) says what each does and names the new functions of the others.
 
 ### Changed
 
-- **A class B or C converter that fails at full scale ends with status 1**: an output that stands still, carries a large constant offset or falls silent, or a converter that ends with an error. The sentence starts with `FAIL`, on the terminal and in `results.json`. No figure of the other tests changes, and `gate` and `compare` still take results of 0.4.0.
-- **A fault between the channels ends with status 1**: swapped or mixed channels, more than 0.01 dB or 0.02 microseconds between them, one inverted, or one that ends earlier. Before, only the crosstalk figures showed some of these, with status 0.
-- `matrix`: a converter that refuses its input is told from a broken one. The row says which input it does not take, which one it takes, and the options for that.
-- `--jobs` is the most tests at a time, and no longer always the number: on Linux, a converter waits when there is no memory for it beside the others, and the terminal says so ([how](docs/options.md#command-line-options)). No figure depends on it.
-- A converter that takes stereo only gets one sentence that names `--channels 2`, and no longer a failure for every test. No `results.json` is written then, and `run` removes the one of an earlier run.
-- The program is smaller, by 13 % on Linux x86-64: it is compiled as one unit, and the parts that do not calculate the signals are built for size. No figure changes, and the tests take as long as before.
+- `matrix` says which input a converter refuses and which one it takes, and no longer calls it broken.
+- A converter that takes stereo only gets one sentence that names `--channels 2`. Before, every test failed.
+- `--jobs` is the most tests at a time: on Linux, [a converter waits](docs/options.md#command-line-options) when there is no memory for it beside the others.
+- The Linux x86-64 program is 13 % smaller.
 
 ### Fixed
 
-- The floor beside the SINAD at the peak level of a class A converter counted runs in which the reference modulator had overloaded, which read anything, up to +65 dB THD+N. They are left out, as in the figure itself. With the modulator that looks ahead 3 runs in 100 do that; the figures of the usual one do not change where none did.
-- **Exact digital silence** read as a large finite number, such as -2997 dBFS. It is `"-inf"` in the results now, a text because JSON has no such number, and `-inf` in the tables ([silence](docs/options.md#exact-silence)). THD, THD+N and SINAD of a silent output are `null`, not a perfect figure. `gate` and `compare` take both.
-- `resampler`, `pcm-stage` and single-bit impulse floor (`onebit`): exact zero read as `-400`, `-300` or `-6000` dB instead of `"-inf"`.
-- **A converter that mutes quiet input** was rated better for its noise. Exact silence never wins a noise figure now: `gate` and `compare` have the verdict `silent` for it, `gate` fails unless the figure is accepted, and `compare-devices` puts it last.
-- A converter that was killed for lack of memory (signal 9 or status 137) is reported as out of memory. Before, the report had only the number.
-- A cgroup v2 memory limit without a readable `memory.stat` still counts, and a converter killed for lack of memory is no longer retried with other inputs in `matrix` or with stereo in `measure`.
-- `file`: at DSD256 and above, a loud tone in the audio band leaked into the noise of 20 to 50 kHz, which then read too high: by 10 to 25 dB at DSD256, and by about 60 dB at DSD512. The spectrum of files above DSD64 now has a window that does not leak, and lines 43 Hz apart, as DSD64 has. Files at DSD64 read as before.
+- **`file` at DSD256 and above**: a loud tone leaked into the noise from 20 to 50 kHz, which read 10 to 25 dB too high at DSD256 and about 60 dB at DSD512. Files at DSD64 read as before.
+- **A converter that mutes quiet input** was rated better for its noise. Silence never wins a noise figure now.
+- **Exact silence** read as a large finite number. It is `-inf` now.
+- A converter killed for lack of memory is reported as out of memory. Before, there was only a number.
+- The floor beside the SINAD at the peak level, class A, counted runs in which the reference modulator had overloaded.
 
 ## 0.4.0 - 2026-12-25
 

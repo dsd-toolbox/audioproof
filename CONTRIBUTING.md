@@ -78,9 +78,9 @@ The recorded reference results come from the last Python version, 0.1.4. No chec
 
 ### Before the tag
 
-A release candidate tag such as `v0.4.0-rc1` starts the release gate. The final tag is made on the same commit, and only when the gate and the checks on GitHub are green there. The gate runs:
+A release candidate tag such as `v0.5.0-rc1` starts the release gate. The final tag is made on the same commit, and only when the gate and the checks on GitHub are green there. The gate runs:
 
-1. **One version everywhere:** `Cargo.toml`, `audioproof --version`, the top section of the [changelog](CHANGELOG.md) and the tag. Both packages build. The program has [the same bytes](#build-a-release-file-again) when it is built in another folder, under another home folder.
+1. **One version everywhere:** `Cargo.toml`, `audioproof --version`, the top section of the [changelog](CHANGELOG.md) and the tag. All packages build. The program has [the same bytes](#build-a-release-file-again) when it is built in another folder, under another home folder.
 2. **Every test** in a release build, and the library without the command line. That includes the limits for program size, number of dependencies and peak memory, and the quick profile against recorded results for class A, B and C.
 3. **The full profile** of the built-in decoder and modulator, with the rate table at DSD128 and DSD256, against the stored results of 0.1.4.
 4. **Five minutes of fuzzing** for each file reader.
@@ -97,7 +97,7 @@ The checks on GitHub cover Linux on x86-64 and ARM, and Windows; macOS runs ever
 The final tag starts `release.yml` on GitHub. It runs the whole test suite on each system, builds the program there, and makes a **draft** release with:
 
 - one archive each for Linux x86-64, Linux ARM (both glibc 2.34 or newer) and Windows x86-64; the Windows program is not signed. Each has the licence texts of the Rust crates in the program
-- a software bill of materials for each archive, `NAME.cdx.json` (CycloneDX 1.6), in releases after 0.4.0: every Rust crate with its version, licence and checksum, which crate needs which, the SHA-256 of the program, and the version of the compiler
+- a software bill of materials for each archive, `NAME.cdx.json` (CycloneDX 1.6), from 0.5.0: every Rust crate with its version, licence and checksum, which crate needs which, the SHA-256 of the program, and the version of the compiler
 - `SHA256SUMS` for all of them, and build provenance: `gh attestation verify FILE --repo dsd-toolbox/audioproof`. With `--predicate-type https://cyclonedx.org/bom`, the same command shows that the archive has an attested bill of materials; the downloaded `NAME.cdx.json` itself is checked like every other file, by its sum and its provenance
 - the section of this version from the changelog, and below it "Tested before release": what was run on this commit, counted from the job records
 
@@ -109,7 +109,7 @@ A manual run of `release.yml` is a dry run: the same tests, files and image, and
 
 ### Build a release file again
 
-The Linux archives of releases after 0.4.0 can be built again, bit for bit. Two things have to be the same: the commit, and the compiler and linker. The folder, the home folder and the user do not matter.
+From 0.5.0, the Linux archives can be built again, bit for bit. Two things have to be the same: the commit, and the compiler and linker. The folder, the home folder and the user do not matter.
 
 1. Open `NAME.cdx.json` of the release. `metadata.tools` has the versions of `rust`, `gcc`, `binutils` and `glibc-devel` that made the program.
 2. Start the container image that [release.yml](.github/workflows/release.yml) names at that tag (`ubi9/ubi@sha256:...`), on the same kind of processor.
